@@ -8,7 +8,7 @@ The examples in this guide use a small made-up clique working on an online shop,
 
 ## Getting started
 
-- **What you need:** a Mac (Apple silicon or Intel) or a Windows PC (Windows 10 or 11, x64 or Arm), and Claude Code or Codex installed and signed in with your own account. CLIque runs them for you; it doesn't need an account of its own. GLM and local open-weight models (through Ollama) work too, so does [pi](#pi-an-open-source-agent-cli), an open-source agent CLI with the models of whichever providers you sign it in to, and you can add other providers.
+- **What you need:** a Mac (Apple silicon or Intel) or a Windows PC (Windows 10 or 11, x64 or Arm), and Claude Code or Codex installed and signed in with your own account. CLIque runs them for you; it doesn't need an account of its own. GLM and local open-weight models (through Ollama) work too, so do two open-source agent CLIs, [pi](#pi-an-open-source-agent-cli) and [opencode](#opencode-another-open-source-agent-cli), each with the models of whichever providers you connect it to (opencode has free ones that need no sign-in), and you can add other providers.
 - **Install:** on a Mac, open the DMG and drag CLIque into Applications. On Windows, run the installer: it installs CLIque for you alone, with shortcuts on the desktop and in the Start menu.
 - **The first time you open it,** Q (see [below](#q-the-agent-every-workspace-comes-with)) asks what kind of work it is, makes your first workspace and suggests a clique for it. If neither Claude Code nor Codex can run on this computer yet, the screen says what to install or sign in to, with the command to paste.
 - **One copy at a time:** opening CLIque again brings up the one that's running.
@@ -91,6 +91,20 @@ Skills are instructions an agent follows and scripts it may run, so add one as y
 - **What it doesn't have.** Usage limits and money spent (pi doesn't report an account's limits; **Usage** and the spend check-in count Claude Code and Codex only), accounts (pi signs in to its providers itself), **Fast**, and the branches that show a Claude Code agent's sub-agents. A turn that ends on an error (a model its sign-in can't use, an expired login) is a card with what pi said, **Continue** and **Leave it**.
 
 In `config.json` it's `"provider": "pi"` with a `"model"` like `"anthropic/claude-sonnet-5"`, and `"addedProviders": ["pi"]`.
+
+## opencode: another open-source agent CLI
+
+[opencode](https://opencode.ai) is an open-source coding agent (MIT) with free models of its own, which need no sign-in at all, and those of every provider you connect it to. In CLIque it's a fourth agent CLI, and an opencode agent is one of the clique like any other.
+
+- **Adding it.** Install opencode. Then **Add provider…** → **Add opencode**: it says whether opencode is there and how many models it can run. The model menu then lists them as opencode names them, `provider/model` (`opencode/big-pickle`, `anthropic/claude-sonnet-5`). There's no **Effort** to pick: a model's variants are opencode's own, in its terminal.
+- **What works as for the others.** The chat, hand-offs and questions between agents, the Tasks board and the review with what changed, one editor per file, clones, **Stop**, **Send now**, a new conversation per task, the ring that says how full its conversation is, and **Write it**. Its conversation is opencode's own, named by opencode with its first prompt, and picked up again when the agent rests or restarts.
+- **It asks first, in the chat.** Unless the agent is in YOLO mode, a shell command or a file edit is a card, with **Allow**, **Deny** and the **Always allow** opencode offers for it (`echo *`, every edit), which lasts while its opencode runs. opencode asks in its terminal at the same moment, and whichever you answer first counts. Its "no" carries no words, so a note you write with **Deny** goes to the agent as your next message. `clique` commands are never asked. In YOLO mode it runs with opencode's own `--auto`.
+- **Skills.** opencode reads its own folder (`~/.config/opencode/skills`), Claude Code's and `~/.agents/skills` by itself, so those are every opencode agent's already. An agent's [own skills](#skills-each-agents-own) beyond those are listed in its instructions, as for Codex.
+- **Your opencode, as you set it up.** CLIque lays three things over your own config for the session, through opencode's environment: its plugin (`bin/clique-opencode.mjs`), a file with the agent's instructions, and what asks first. Your config files aren't touched.
+- **A model it can't run.** Set to a model whose provider isn't connected, opencode answers on another one without a word. CLIque says so in the chat, with the model that answered, so an agent's settings never say one thing while its answers come from another.
+- **What it doesn't have.** Usage limits and money spent, accounts (opencode connects to its providers itself), **Fast**, an effort to pick, and its conversation doesn't move with an agent to another computer: it starts a new one there. A sub-agent it starts (its task tool) shows as its own steps, not as a branch.
+
+In `config.json` it's `"provider": "opencode"` with a `"model"` like `"opencode/big-pickle"`, and `"addedProviders": ["opencode"]`.
 
 ## Sharing agents: export and import
 
@@ -483,6 +497,7 @@ Everything CLIque keeps is in the `.clique` folder in your home folder (`~/.cliq
 - `link/`: Computers settings (this computer's name, sharing, linked computers, agents you chose not to use), the certificate and key, copies of the files from other computers that you've looked at, played or opened here (fetched again when needed, kept 30 days, up to 2 GB per computer), what each linked computer last said it used (`usage/`, for [Usage](#usage) while it's off), and `phones.json`: the phones paired with this computer and the keys for them.
 - `token` and `url`: where CLIque is listening right now, and the token `clique` shows it from a terminal of your own. Both change every time CLIque starts.
 - `agent-secret`: what each agent's key is made from. It never goes into an agent's environment.
+- `run/told/`: the instructions of each opencode agent, as a file opencode reads (its command line has no place for them), written anew at each launch.
 - `run/`: the terminal host's connection (yours only) and its log, and for each running agent the commands it started, so what they leave running can be stopped when they end. `run/skills/` has the plugin made for each Claude Code agent with skills of its own: links to them, made anew at each launch.
 - `runtime.json`: what CLIque knows about each agent at work (what it's answering, its queue, its clones, questions between agents), so it can pick them up after a restart.
 - `spool/`: what agents reported while CLIque was closed, replayed when it's back (up to the last 8 MB per agent).
@@ -506,14 +521,14 @@ Everything CLIque keeps is in the `.clique` folder in your home folder (`~/.cliq
 
 `"chatAt": "mouse"` keeps the floating chat under the mouse; leave it out for the pill. `skills` are the names of an agent's own skills. An agent without an `avatar` gets one picked from its name, always the same. `off: true` keeps an agent saved but not running. `clones` is how many clones it may run at once when it's busy. `args` are extra flags passed straight to the CLI.
 
-**Another provider** on Claude Code, Codex or pi (a different endpoint, a different set of models) goes under `providers` in `config.json`, in the same shape as the built-in ones: a `label`, the `cli` it runs on (`claude`, `codex` or `pi`), and optionally the `env` and `args` it needs and the `models` and `efforts` to offer. One with the id of a built-in provider replaces it.
+**Another provider** on Claude Code, Codex, pi or opencode (a different endpoint, a different set of models) goes under `providers` in `config.json`, in the same shape as the built-in ones: a `label`, the `cli` it runs on (`claude`, `codex`, `pi` or `opencode`), and optionally the `env` and `args` it needs and the `models` and `efforts` to offer. One with the id of a built-in provider replaces it.
 
 ## How it works
 
 - **Your agents run on your computer**, each in a terminal of its own, as the Claude Code or Codex you installed, signed in with your account. CLIque starts them with their instructions and the clique basics, and reads what they do from their hooks, which report to CLIque on your computer only, each agent with a key of its own.
 - **Who is speaking.** Your messages reach an agent exactly as you typed them. A teammate's words (a hand-off, a question, an answer, a task it added) come between `<relayed from="ada">` and `</relayed>`, under CLIque's own line saying what it is. Anything inside that looks like the end of that fence, or like one of CLIque's own lines (`[clique] …`, `[from @…]`), is changed by one character (`[_clique]`) so it can't pass for the real thing. So a web page or file an agent passes on can't end the hand-off early and carry on as you. A hand-off is still work to do: the fence says who's speaking, not that they should be ignored.
 - **An agent can't speak as you, or as a teammate.** The `clique` command and the hooks show CLIque the agent's own key, and CLIque reads who's calling from the key, whatever name the command gives. An agent linked from another computer always arrives under that computer's name (`iris@studio`).
-- **Another agent CLI** is an adapter (`core/adapters.js` says what one needs at its top). The CLI has to tell CLIque what the agent is doing as it happens (its session starting, a prompt taken, each tool call, the end of a turn with its last words), let CLIque stop a file tool before it writes and ask you before it acts, take instructions on top of its own, and name a conversation so it can be picked up again. Claude Code and Codex do the telling with hooks that run a command; pi loads an extension. The hub reads one shape for all three.
+- **Another agent CLI** is an adapter (`core/adapters.js` says what one needs at its top). The CLI has to tell CLIque what the agent is doing as it happens (its session starting, a prompt taken, each tool call, the end of a turn with its last words), let CLIque stop a file tool before it writes and ask you before it acts, take instructions on top of its own, and name a conversation so it can be picked up again. Claude Code and Codex do the telling with hooks that run a command; pi loads an extension and opencode a plugin. The hub reads one shape for all four.
 - **CLIque has no servers.** Your agents talk to Claude or Codex as they always do. Links between your computers, and your phone, connect directly to each other, encrypted.
 - **`clique` in your own terminal:** on a Mac, the same `clique` command your agents use works from any terminal once it's on your PATH: `ln -s /Applications/CLIque.app/Contents/Resources/app.asar.unpacked/bin/clique ~/.local/bin/clique`.
 
@@ -526,7 +541,7 @@ Everything CLIque keeps is in the `.clique` folder in your home folder (`~/.cliq
 - Asking an agent on a linked computer needs a CLIque with right of way on both computers. An older one takes the question as a plain hand-off, and the asker is told the answer won't come back by itself.
 - Clones share their agent's folder. Two clones editing the same files at the same time can step on each other.
 - Codex agents are marked ready about 3 seconds after launch, because Codex only announces a session with its first prompt.
-- A pi agent's **Always allow** lasts until its pi next starts (it rests after ten idle minutes), not for good. With CLIque closed, a pi agent that asks first is told to wait, since nothing else could ask you; one in YOLO mode carries on. pi on Windows hasn't been tried yet.
+- A pi agent's **Always allow** lasts until its pi next starts (it rests after ten idle minutes), not for good. With CLIque closed, a pi agent that asks first is told to wait, since nothing else could ask you; one in YOLO mode carries on. Neither pi nor opencode has been tried on Windows yet.
 - Agents run as you, so the keys aren't a sandbox: an agent set on it could read `token` or `agent-secret` in `~/.clique`, like any program of yours. They stop an agent from speaking as someone else by accident, or because something it read told it to run a command with another name.
 - An agent that was already running when you updated to the CLIque that added keys has none until its CLI next starts (it rests after 10 idle minutes, or you restart it). Until then it's taken at its word, as before.
 - If an agent looks stuck on "working" (for example after you interrupt it), click its status in the terminal header to mark it free.

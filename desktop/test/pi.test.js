@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clique-pi-home-')))
 process.env.HOME = process.env.USERPROFILE = HOME
+delete process.env.XDG_CONFIG_HOME // (opencode's folder is ~/.config/opencode here)
 delete process.env.PI_CODING_AGENT_DIR
 process.env.CLIQUE_HOME = path.join(HOME, '.clique')
 fs.mkdirSync(process.env.CLIQUE_HOME, { recursive: true })

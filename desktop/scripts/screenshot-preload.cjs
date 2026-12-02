@@ -269,15 +269,17 @@ const PROVIDERS = {
   // behind Add provider… until added (core/providers.js OPTIONAL): Ollama, and Pi, an agent CLI of its own
   local: { label: 'Ollama', cli: 'codex', models: ['gpt-oss:20b', 'qwen3-coder'], efforts: [], added: false, optional: true },
   pi: { label: 'Pi', cli: 'pi', models: ['anthropic/claude-sonnet-5', 'openai-codex/gpt-6-luna', 'google/gemini-3-pro', 'zai/glm-5.1', 'ollama/qwen3-coder'], efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], added: false, optional: true },
+  opencode: { label: 'opencode', cli: 'opencode', models: ['opencode/big-pickle', 'opencode/glm-5.3-flash-free', 'anthropic/claude-sonnet-5', 'openrouter/qwen3-coder'], efforts: [], added: false, optional: true },
 }
 // The skills on the demo's computers, as the hub answers skills() (core/skills.js): a few of CLIque's own, the ones
 // in each CLI's folder, and one in the folder they share.
 const SKILL_SOURCES = [
   { id: 'clique', label: 'CLIque', owns: [], dir: '~/.clique/skills' },
-  { id: 'claude', label: 'Claude Code', owns: ['claude'], dir: '~/.claude/skills' },
+  { id: 'claude', label: 'Claude Code', owns: ['claude', 'opencode'], dir: '~/.claude/skills' },
   { id: 'codex', label: 'Codex', owns: ['codex'], dir: '~/.codex/skills' },
   { id: 'pi', label: 'Pi', owns: ['pi'], dir: '~/.pi/agent/skills' },
-  { id: 'agents', label: 'Shared (~/.agents)', owns: ['codex', 'pi'], dir: '~/.agents/skills' },
+  { id: 'opencode', label: 'opencode', owns: ['opencode'], dir: '~/.config/opencode/skills' },
+  { id: 'agents', label: 'Shared (~/.agents)', owns: ['codex', 'pi', 'opencode'], dir: '~/.agents/skills' },
 ]
 const skill = (name, from, description, also = []) => ({ name, description, from, also })
 const SKILLS = [
@@ -1268,7 +1270,7 @@ window.clique = {
     // Add provider… (ui/setup.js): what each one needs, as core/providers.js checkProvider answers, and adding one
     if (action === 'setup') {
       const [op, id] = args
-      if (op === 'provider') return { glm: { id, key: false }, local: { id, running: true }, pi: { id, installed: true, models: PROVIDERS.pi.models.length } }[id]
+      if (op === 'provider') return { glm: { id, key: false }, local: { id, running: true }, pi: { id, installed: true, models: PROVIDERS.pi.models.length }, opencode: { id, installed: true, models: PROVIDERS.opencode.models.length } }[id]
       if (op === 'add' || op === 'remove') return void (Object.assign(state.providers[id], { added: op === 'add' }), emit())
       return state.setup
     }

@@ -8,7 +8,8 @@
 //   ~/.claude/skills    Claude Code's own
 //   ~/.codex/skills     Codex's own
 //   ~/.pi/agent/skills  pi's own
-//   ~/.agents/skills    the shared folder Codex, pi and others read
+//   ~/.config/opencode/skills   opencode's own (it reads Claude Code's folder and the shared one too)
+//   ~/.agents/skills    the shared folder Codex, pi, opencode and others read
 // So a skill you wrote for one CLI can be given to an agent on another.
 //
 // How an agent gets its skills depends on its CLI (see give):
@@ -42,8 +43,11 @@ export const SOURCES = [
   { id: 'claude', label: 'Claude Code', owns: ['claude'] },
   { id: 'codex', label: 'Codex', owns: ['codex'] },
   { id: 'pi', label: 'Pi', owns: ['pi'] },
-  { id: 'agents', label: 'Shared (~/.agents)', owns: ['codex', 'pi'] },
+  { id: 'opencode', label: 'opencode', owns: ['opencode'] },
+  { id: 'agents', label: 'Shared (~/.agents)', owns: ['codex', 'pi', 'opencode'] },
 ]
+// opencode reads Claude Code's skill folder too, as well as its own and the shared one.
+SOURCES.find((s) => s.id === 'claude').owns.push('opencode')
 
 // Where each source is on this computer.
 export function sourceDirs({ env = process.env, home = os.homedir(), library = LIBRARY } = {}) {
@@ -52,6 +56,7 @@ export function sourceDirs({ env = process.env, home = os.homedir(), library = L
     claude: path.join(ownHome('claude', env), 'skills'),
     codex: path.join(ownHome('codex', env), 'skills'),
     pi: path.join(env.PI_CODING_AGENT_DIR ? String(env.PI_CODING_AGENT_DIR).replace(/^~(?=[\\/]|$)/, home) : path.join(home, '.pi', 'agent'), 'skills'),
+    opencode: path.join(env.XDG_CONFIG_HOME ? String(env.XDG_CONFIG_HOME) : path.join(home, '.config'), 'opencode', 'skills'),
     agents: path.join(home, '.agents', 'skills'),
   }
 }

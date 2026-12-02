@@ -1785,8 +1785,8 @@ const SHOTS = {
     await js(win, click('.ed-tabs [data-tab=setup]'))
     win.destroy()
   },
-  // Add provider…: GLM, Ollama and Pi, each with what it needs; Pi added; then an agent's model menu with Pi's models
-  // under it, and the agent on one of them (its thinking levels as the effort).
+  // Add provider…: GLM, Ollama, Pi and opencode, each with what it needs; Pi and opencode added; then an agent's model
+  // menu with their models under them, and the agent on one of Pi's (its thinking levels as the effort).
   async providers(theme) {
     const win = await dashboard(theme, 'clique')
     await js(win, 'openAddProvider()')
@@ -1794,6 +1794,8 @@ const SHOTS = {
     await save(win, `providers-${theme}`)
     if (await js(win, "return Boolean(document.querySelector('[data-add=pi]'))")) {
       await js(win, click('[data-add=pi]'))
+      await sleep(400)
+      await js(win, click('[data-add=opencode]'))
       await sleep(500)
       await save(win, `providers-added-${theme}`)
     }
@@ -1812,6 +1814,14 @@ const SHOTS = {
       await sleep(500)
       await save(win, `providers-pi-agent-${theme}`)
     } else await js(win, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+    // ...and on one of opencode's: no effort to pick (a model's variants are opencode's own)
+    await js(win, click('[data-act=model]'))
+    await sleep(400)
+    if (await js(win, "return [...document.querySelectorAll('.ed-model-menu [role=menuitem]')].some((b) => b.textContent.includes('opencode/big-pickle'))")) {
+      await js(win, "[...document.querySelectorAll('.ed-model-menu [role=menuitem]')].find((b) => b.textContent.includes('opencode/big-pickle')).click()")
+      await sleep(500)
+      await save(win, `providers-opencode-agent-${theme}`)
+    }
     win.destroy()
   },
   // A new agent: a random creature and an empty name to type.

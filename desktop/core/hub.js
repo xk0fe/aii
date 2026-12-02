@@ -7,7 +7,7 @@ import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { SYSTEM_AGENT, SYSTEM_AGENT_CHOICES, systemAgentHello } from './system-agent.js'
 import { adapters, ASK_WAIT, RESUME_ASK, TRUST } from './adapters.js'
-import { providersFrom, expandEnv, discoverCodex, discoverPi, isOffered } from './providers.js'
+import { providersFrom, expandEnv, discoverCodex, discoverPi, discoverOpencode, isOffered } from './providers.js'
 import { accountsIn, accountOf, accountEnv, accountArgs, accountDir, prepare as prepareAccount } from './accounts.js'
 import { sessionOf, sessionRoot } from './sessions.js'
 import { generatePrompt, quickAsk } from './promptgen.js'
@@ -431,6 +431,14 @@ export class Hub extends EventEmitter {
       this.cfg.discoveringPi ??= discoverPi().then((pi) => {
         if (!pi?.models.length) return void (this.cfg.discoveringPi = null) // (not there, or signed in to nothing yet: asked again next time)
         this.cfg.discovered.pi = pi
+        this.loadConfig()
+      })
+    }
+    // ...and opencode the same
+    if (this.url && isOffered('opencode', this.config)) {
+      this.cfg.discoveringOpencode ??= discoverOpencode().then((oc) => {
+        if (!oc?.models.length) return void (this.cfg.discoveringOpencode = null)
+        this.cfg.discovered.opencode = oc
         this.loadConfig()
       })
     }
@@ -917,8 +925,15 @@ export class Hub extends EventEmitter {
     a.outWait = null
     // waited for its model on an account, and has another model or account now: no more waiting
     if (a.carry?.until && (this.familyOf(a, model) !== a.carry.model || this.usageKey(a) !== a.carry.key)) this.setCarry(a, { id: a.carry.id, msgs: a.carry.msgs ?? [] })
-    const { file, args, readyAfter, trust, env: extraEnv } = adapter(model === a.model ? a : { ...a, model }, { resume, session, attachments: ATTACHMENTS, bin: this.bin, checks: a.checks, skills: this.skillsFor(a, provider) })
-    a.sessionId = resume ?? session // the conversation this process runs (see onStatusLine)
+    const { file, args, readyAfter, trust, env: extraEnv, write } = adapter(model === a.model ? a : { ...a, model }, { resume, session, attachments: ATTACHMENTS, bin: this.bin, checks: a.checks, skills: this.skillsFor(a, provider), scratch: path.join(HOME, 'run', 'told', this.ws) })
+    // what its CLI reads from a file rather than its command line (opencode's instructions)
+    try {
+      for (const [to, text] of write ?? []) (fs.mkdirSync(path.dirname(to), { recursive: true }), fs.writeFileSync(to, text))
+    } catch (e) {
+      return fail(`can't start: its instructions couldn't be written (${e.message})`)
+    }
+    // the conversation this process runs (see onStatusLine). opencode names a new one itself: known from its first prompt
+    a.sessionId = resume ?? (provider.cli === 'opencode' ? null : session)
     this.stopPick(a, { stale: true })
     Object.assign(a, { readyAfter, trust, trustAsk: false, trustNo: false, boot: '', upAt: 0, resumeAsk: null, promptAt: 0 }) // see onOutput
     a.resumeWatch = resume && RESUME_ASK[provider.cli] ? { ask: RESUME_ASK[provider.cli], screen: '' } : null
@@ -2013,6 +2028,16 @@ export class Hub extends EventEmitter {
     this.changed()
   }
 
+  // opencode says which model takes each prompt. Not the one the agent was started on: opencode couldn't run that one
+  // (its provider isn't connected, there's no such model) and took another without a word, or you picked one in its
+  // terminal. Either way its settings say one thing and its answers come from another: said once.
+  sayOtherModel(a, model) {
+    if (this.providerOf(a)?.cli !== 'opencode' || !a.ranModel || model === a.ranModel) return void (a.otherModel = null)
+    if (a.otherModel === model) return
+    a.otherModel = model
+    this.post({ kind: 'event', from: a.name, text: `is answering on ${model}, not ${a.ranModel} as it's set: opencode took another model. If that wasn't you in its terminal, it can't run ${a.ranModel} here: connect its provider there (/connect), or pick another model in its settings` })
+  }
+
   // Claude Code's status line: remember how full the context is, and answer with the line it shows.
   onStatusLine(name, s) {
     const a = this.agents.get(name)
@@ -2659,6 +2684,7 @@ export class Hub extends EventEmitter {
     // (not SessionStart: a question can come up after it, and stay)
     if (!e.agent_id && ['UserPromptSubmit', 'PostToolUse', 'Stop', 'StopFailure'].includes(e.hook_event_name)) this.movedOn(a)
     if ((a.stopping || a.halted) && !e.agent_id && this.afterStop(a, e)) return // you stopped it: see interrupt
+    if (e.hook_event_name === 'UserPromptSubmit' && e.model && !e.agent_id) this.sayOtherModel(a, String(e.model))
     if (e.hook_event_name === 'SessionStart' || e.hook_event_name === 'UserPromptSubmit') {
       // past any trust question: one still up was answered after all (a late redraw can bring its card back)
       if (a.trustAsk && !e.agent_id) this.stopPick(a, { by: 'terminal' }), this.trustAnswered(a)
@@ -3230,6 +3256,8 @@ export class Hub extends EventEmitter {
     if (reply.terminal) return this.settle(id, '', { by: 'terminal', handedOver: true }, true)
     const { output, answer } = decide(q.entry.ask, q.input, q.cli, reply)
     this.settle(id, JSON.stringify(output), { by: 'you', ...answer })
+    // opencode's "no" carries no words: what you wrote with it goes to the agent as your next message instead
+    if (q.cli === 'opencode' && !answer.allow && answer.note) Promise.resolve().then(() => this.send({ from: 'you', to: q.name, text: answer.note, mentions: false })).catch(() => {})
   }
 
   settle(id, output, answer, stillWaiting = false) {
@@ -6300,7 +6328,8 @@ function askOf({ tool_name: tool = '', tool_input: input = {}, permission_sugges
     Bash: { title: 'Run a command', code: clip(input.command), detail: input.description },
     // Claude Code's PowerShell tool, on Windows: a command like any other to whoever answers
     PowerShell: { title: 'Run a command', code: clip(input.command), detail: input.description },
-    Edit: { title: `Edit ${name}`, code: firstLines(`- ${String(input.old_string ?? '').split('\n').join('\n- ')}\n+ ${String(input.new_string ?? '').split('\n').join('\n+ ')}`, 40), detail: file },
+    // (opencode asks with the diff it's about to make: shown as it is)
+    Edit: { title: `Edit ${name}`, code: input.diff ? firstLines(input.diff, 40) : firstLines(`- ${String(input.old_string ?? '').split('\n').join('\n- ')}\n+ ${String(input.new_string ?? '').split('\n').join('\n+ ')}`, 40), detail: file },
     MultiEdit: { title: `Edit ${name}`, code: firstLines((input.edits ?? []).map((x) => `- ${x.old_string}\n+ ${x.new_string}`).join('\n'), 40), detail: file },
     Write: { title: `Write ${name}`, code: firstLines(input.content, 30), detail: file },
     NotebookEdit: { title: `Edit ${name}`, code: firstLines(input.new_source, 30), detail: file },
