@@ -313,6 +313,7 @@ const TASK = {
     ],
     by: { milo: { tokens: 50000, added: 200, removed: 30 }, ada: { tokens: 9000, added: 12, removed: 8 } },
     files: { 'a.ts': 3, 'b.ts': 1 },
+    lines: { 'a.ts': [12, 3] }, // (b.ts: edited, and as it was when the turn ended)
   },
 }
 
@@ -334,7 +335,8 @@ test('several agents: each has a row with its own time and share, the one who di
   assert.deepEqual(x.agents.map((a) => [a.name, a.role, a.work / MIN, a.you / MIN, a.triage / MIN]), [['milo', 'did', 36, 10, 0], ['ada', 'helped', 8, 0, 0], ['june', 'triaged', 0, 0, 1]])
   assert.equal(x.agents[0].tokens, 50000)
   assert.equal(x.agents[1].added, 12)
-  assert.deepEqual(x.files[0], { file: 'a.ts', n: 3 })
+  // each file with how often it was edited, and what came and went in it once that's known (core/changes.js)
+  assert.deepEqual(x.files, [{ file: 'a.ts', n: 3, lines: [12, 3] }, { file: 'b.ts', n: 1, lines: null }])
   // two at work at once is working once: the task's own strip has no minute twice
   assert.equal(x.phases.work, 36 * MIN)
   // ...and an agent held up on you while a teammate works on: that stretch is yours, as its own row says

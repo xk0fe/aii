@@ -14,6 +14,7 @@ import { followWindow } from '../core/follow.js'
 import { serveSandbox } from '../core/sandbox.js'
 import { serveFiles, FILES_SCHEME } from '../core/linkfiles.js'
 import { sampleFiles } from './sample-files.mjs'
+import { sampleChanges } from './sample-changes.mjs'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'clique-shots-'))
@@ -2549,8 +2550,8 @@ const SHOTS = {
     win.destroy()
   },
   // The review: what came back, one task at a time, with who was on it and where its time went. First the one waiting
-  // longest for you (three agents on it, 21 minutes of it waiting on you); then a landed one (a clone, a tester, sent
-  // back once); then what's missing, written under it.
+  // longest for you (three agents on it, 21 minutes of it waiting on you), and what it changed, line by line; then a
+  // landed one (a clone, a tester, sent back once); then what's missing, written under it.
   async review(theme) {
     const win = await dashboard(theme, 'tasks')
     await js(win, "localStorage.setItem('clique.tasks.view', 'board'); localStorage.setItem('clique.tasks.done', '0')")
@@ -2562,6 +2563,12 @@ const SHOTS = {
     await js(win, click('.rv-row[data-rv-open="5"]'))
     await sleep(500)
     await save(win, `review-${theme}`)
+    // what it changed, line by line: D, or a click on a file in the receipt's list
+    await js(win, click('[data-rv=diff]'))
+    await sleep(500)
+    await save(win, `review-diff-${theme}`)
+    await js(win, click('[data-rv=receipt]'))
+    await sleep(200)
     await js(win, click('.rv-row[data-rv-open="1"]'))
     await sleep(500)
     await save(win, `review-landed-${theme}`)
@@ -3734,6 +3741,7 @@ app.whenReady().then(async () => {
   // a file (scripts/screenshot-preload.cjs ?cache=) is answered as for one that's here
   serveFiles(protocol, { dirs: [path.join(tmp, 'files', 'attachments'), FILES_CACHE], files: null })
   ipcMain.handle('files', (_e, action, file) => ({ ok: action === 'fileState' ? { here: fs.existsSync(file), computer: LINK.name } : true }))
+  ipcMain.handle('changes', (_e, key) => sampleChanges(key)) // what a demo task changed, for the review's diff
   // A shot that no longer finds its way around the app mustn't cost every shot after it: it's named, the rest go on,
   // and the run ends with an error so it doesn't pass for a full set.
   const broken = []

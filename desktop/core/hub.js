@@ -15,6 +15,7 @@ import { pathKey, resolveCommand, which, withTools } from './launch.js'
 import { Tickets, ticketLine, ticketText, fixPrompt, triagePrompt, quickTriagePrompt, readTriage, TASK_HELP, KINDS, priorityOf, PRIORITY_NAME } from './tickets.js'
 import { Schedules, inRepo } from './schedules.js'
 import { addSpan, addStep, addFile, addCheck, addShare, addHelper, renameWho, inFolder, isCheck } from './tasktime.js'
+import { Changes } from './changes.js'
 import { fromStatusLine, fromCodexLog, codexLog, againstLimit, tokens as tokenCount, limitsFrom, codexLimitsFrom, limitName, spentFrom, codexSpent } from './context.js'
 import { callResult } from './transcript.js'
 import { screenOf, dialogOf, keyToward, screenTail } from './screen.js'
@@ -104,6 +105,8 @@ const RESERVED = new Set(['you', 'any', 'clique', 'crew']) // (crew: what the ap
 // an unquoted # starts a comment in the shell, and `clique post` is all that arrives
 const POST_USAGE = 'usage: clique post <channel> "message" (the name alone: an unquoted # starts a shell comment)'
 const SUB_TOOLS = new Set(['Agent', 'Task']) // Claude Code's sub-agent tool ("Task" in older versions)
+// The tools that run a shell command (Claude Code's Bash and PowerShell, Codex's shell): what they change, no file tool announces.
+const SHELL_TOOLS = /^(Bash|PowerShell|shell|exec_command|local_shell)$/i
 const SUB_LINGER = 6000 // a finished sub-agent stays in the live view this long
 // A clone with nothing to do waits this long before it goes away, in case a teammate's answer is on its way.
 const CLONE_LINGER = 5 * 60000
@@ -272,6 +275,11 @@ export class Hub extends EventEmitter {
     this.turnedAway = new Set() // "who:file" told this turn that a file is taken, so the chat says it once
     this.saving = Promise.resolve() // feed.jsonl appends, one after another (an answer must land after its card)
     this.tickets = new Tickets(this.at('tickets.json'))
+    // what each task changed, for its review (core/changes.js): kept as long as the task is on the board
+    this.changes = new Changes(this.at('changes'))
+    this.changes.sweep(this.tickets.all.map((t) => t.id))
+    this.wrote = new Map() // a file (see fileKey) -> { task, at }: the last file tool to write it, and for which task
+    this.keeping = Promise.resolve() // what tasks changed, written down one turn's end after another (see keepAfter)
     this.schedules = new Schedules(this.at('schedules.json')) // messages to send later, or on a repeat (core/schedules.js)
     this.stalls = new Map() // task id -> { at, told }: CLIque reminded its agent at `at`, or (told) called you
     // Each agent's current conversation: when it started, tasks in it, compactions, and how full it is.
@@ -2673,6 +2681,7 @@ export class Hub extends EventEmitter {
         // conversation's. The turn's time is that task's (CLIque typing the prompt already counted as the turn's start).
         // Something typed into a turn that's under way (your "continue" after an API error) is still that turn's.
         if (taken || a.taskNow === undefined || (a.status !== 'working' && a.status !== 'waiting')) a.taskNow = this.taskFor(a, taken ? (a.serving ?? []) : [])
+        this.watchTree(a, e.cwd) // (a turn on a task: its folder's working tree, as it stands before the turn touches it)
         this.readCodexContext(a, e)
         return this.setStatus(a, 'working')
       }
@@ -3343,6 +3352,7 @@ export class Hub extends EventEmitter {
       } else if (a.taskNow !== undefined) {
         a.taskLast = a.taskNow // its turn is over (what it spent in it can still be reported: see addSpend)
         a.taskNow = undefined
+        if (a.taskLast?.kind === 'work') this.keepAfter(a.taskLast.id) // ...and what it changed is as it left it
       }
     }
     if (a.system && (status === 'stopped' || status === 'off')) this.systemAgentHandOver(a)
@@ -4286,7 +4296,71 @@ export class Hub extends EventEmitter {
       // free, or its own already: it's this agent's now (one answering the holder edits under the holder's lease)
       if (!held || this.mine(held, name) || !there?.holding(there.agents.get(held.name), held)) this.leases.set(key, { name, ws: this.ws, at: Date.now() })
     }
+    this.keepBefore(a, files)
     return ''
+  }
+
+  // ---- what a task changed, for its review (core/changes.js) -----------------------------------------------------
+
+  // What a turn on a task is about to write, as it stands: the task's review shows each file against how it ends up.
+  // files: editedFiles' answer, the files the tool call names. Whoever writes a file with its file tools is written
+  // down too, so what one task's agent wrote isn't taken for another's that works in the same folder (see findChanges).
+  keepBefore(a, files) {
+    const task = a.taskNow?.kind === 'work' ? a.taskNow.id : null
+    for (const key of files.keys()) {
+      this.wrote.delete(key) // (the newest last: the oldest go first once there are too many)
+      this.wrote.set(key, { task, at: Date.now() })
+    }
+    for (const key of this.wrote.keys()) {
+      if (this.wrote.size <= 5000) break
+      this.wrote.delete(key)
+    }
+    if (task === null) return
+    const cwd = expand(a.cwd)
+    for (const file of files.values()) {
+      this.changes.before(task, file, inFolder(file, cwd))
+      this.changes.root(task, path.dirname(file)).catch(() => {}) // a worktree it made for the task: what its shell changes there counts too
+    }
+  }
+
+  // A turn on a task began, or took a step: the working tree it's in is the task's from now, as it stands at this
+  // moment, so what the agent changes there from the shell can be told from what was there (core/changes.js). `dir`:
+  // where a step ran, when its hook says (an agent that moved into a worktree).
+  watchTree(a, dir) {
+    if (a.taskNow?.kind !== 'work') return
+    this.changes.root(a.taskNow.id, expand(a.cwd)).catch(() => {})
+    if (typeof dir === 'string' && dir && path.isAbsolute(dir)) this.changes.root(a.taskNow.id, dir).catch(() => {})
+  }
+
+  // What a task's working trees say changed that no file tool announced (a heredoc, sed -i, a formatter). A file some
+  // other task's file tools wrote since this one got there is that task's, not this one's.
+  findChanges(t) {
+    const who = this.agents.get(t.fixer ?? t.owner)
+    const cwd = who ? expand(who.cwd) : ''
+    return this.changes.find(t.id, {
+      name: (file) => inFolder(file, cwd),
+      skip: (file, since) => {
+        const w = this.wrote.get(fileKey(file))
+        return Boolean(w && w.task !== t.id && w.at >= since)
+      },
+    })
+  }
+
+  // A turn on a task is over: its files as they stand now are what it changed them to. The task keeps how many lines
+  // came and went in each (time.lines), so the review's list says so before anything is opened. One task's after
+  // another's: git is asked first, which takes a moment.
+  keepAfter(id) {
+    this.keeping = this.keeping.then(async () => {
+      const t = this.tickets.all.find((x) => x.id === id)
+      if (!t) return
+      await this.findChanges(t)
+      const lines = this.changes.after(id)
+      if (!lines || JSON.stringify(t.time?.lines ?? {}) === JSON.stringify(lines)) return
+      ;(t.time ??= { spans: [] }).lines = lines
+      this.saveTicketsSoon()
+      this.changed()
+    }).catch(() => {})
+    return this.keeping
   }
 
   // The hub of the workspace a lease's holder works in. CLIque sets this, to find any workspace's; on its own, a hub knows
@@ -4916,6 +4990,10 @@ export class Hub extends EventEmitter {
     const cwd = expand(a.cwd)
     for (const file of editedFiles(e, cwd).values()) addFile(t, inFolder(file, cwd))
     if (isCheck(e)) addCheck(t, a.name, text, ms)
+    // where the step ran: a worktree it moved into is the task's too, and the commit a shell command left it on is
+    // written down in case the worktree is gone by the end of the turn (core/changes.js)
+    this.watchTree(a, e.cwd)
+    if (SHELL_TOOLS.test(String(e.tool_name ?? '')) && typeof e.cwd === 'string' && path.isAbsolute(e.cwd)) this.changes.tip(t.id, e.cwd).catch(() => {})
     this.saveTicketsSoon()
   }
 
@@ -5126,7 +5204,7 @@ export class Hub extends EventEmitter {
     return `#${t.id} went to @${next.name}${started || this.space.autofix ? ', who starts on it now' : ''}\n`
   }
 
-  // What the Tasks board can do. op: file, edit, note, dispatch, accept, sendBack, move, dup, remove.
+  // What the Tasks board can do. op: file, edit, note, dispatch, accept, sendBack, move, dup, remove, changes.
   // (works / broken are the names from when it was the Bugs board.)
   async ticket(op, id, arg) {
     op = { works: 'accept', broken: 'sendBack' }[op] ?? op
@@ -5159,7 +5237,12 @@ export class Hub extends EventEmitter {
       case 'dup':
         return void this.postTask(t, 'you', 'dup', `#${this.tickets.dup(t.id, arg, 'you').id}`)
       case 'remove':
+        this.changes.drop(t.id)
         return void this.tickets.remove(t.id)
+      case 'changes': // what it changed, line by line, for its review (core/changes.js)
+        await this.keeping // (a turn that just ended is still being written down)
+        if (t.status === 'fixing') await this.findChanges(t) // still under way: as far as it is right now
+        return { files: this.changes.diff(t.id), more: this.changes.more(t.id) }
     }
     throw new Error(`unknown task action "${op}"`)
   }
@@ -5219,12 +5302,12 @@ export class Hub extends EventEmitter {
         }
         case 'remove':
           changed.push(...picked)
-          for (const t of picked) this.tickets.remove(t.id)
+          for (const t of picked) (this.changes.drop(t.id), this.tickets.remove(t.id))
           said = `deleted ${plural(changed.length)}`
           break
         case 'clear':
           changed.push(...this.tickets.all.filter((t) => t.status === 'done'))
-          for (const t of changed) this.tickets.remove(t.id)
+          for (const t of changed) (this.changes.drop(t.id), this.tickets.remove(t.id))
           said = `cleared ${plural(changed.length, 'done task')}`
           break
         default:

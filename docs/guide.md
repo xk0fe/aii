@@ -255,6 +255,10 @@ Handing an agent task after task fills one conversation with unrelated work, and
    - **Where the time went**, from the moment it was added: waiting to start, triage, in the queue, working, waiting on you, between turns, waiting for review. The time that waited on you is in Berry, because that's the part you can shorten. Under it are the longest steps: a test run, a helper, a question that sat.
    - **What you asked for** beside **what came back**; **what changed** (the files, and how many lines); **how it was checked** (the agent's own words, from `clique task done … --checked "…"`, and the tests and builds CLIque saw run); and **what it took** (tokens, helpers, questions, times sent back).
 
+   **What changed, line by line.** A task that changed files has a second view beside its receipt: press `D`, switch to **What changed** under its title, or click a file in the receipt's list (it opens at that file). Each file shows as it was before the task first touched it against how the task left it: the lines that went in red, the lines that came in green, numbered both ways, with a few unchanged lines around each change. Click a file's header to fold it; a long diff opens with its later files folded. **Accept** and **Send back** work from there too, and `D` or `Esc` goes back to the receipt.
+
+   It shows what the task did, not what git's history says: uncommitted, committed, on another branch or in a worktree the agent made, it's the same diff. CLIque knows a task's files two ways. An agent's file tools ask CLIque before they write, and the file is copied as it stands right then. For what an agent changes from the shell (a heredoc, `sed -i`, a formatter, a generator), CLIque writes down where the folder's git working tree stands as the task's first turn begins (its commit, and a copy of every file that already differs from it, so your own uncommitted work is never taken for the task's), and when a turn ends it asks git what differs now. Only git's read commands run, and nothing in your repository is touched. The first copy stays through every round of **Send back**, so a task sent back twice still shows everything it changed. While a task is under way it shows its files as they stand right now. The receipt's list says what came and went in each file (`+7 −1`) once a turn on the task has ended.
+
    **Accept** (`A`) lands it and brings up the next one. **Send back** (`S`, write what's missing, Enter) returns it with your note, into the same conversation, so the agent keeps everything it tried. `J` and `K` step through the list, **Details** opens the task's description, notes and history, and `Esc` goes back to the board. At the foot of the list, **Where the time goes** adds up the last tasks that landed: how long a task takes, and how much of that waited on you.
 
    Time is kept from the version that has the review on: a task worked on before says so. An agent on a linked computer isn't timed yet: its task shows how long it was under way, not who did what.
@@ -435,6 +439,7 @@ Everything CLIque keeps is in the `.clique` folder in your home folder (`~/.cliq
 - `arrived.json`: the conversation files that came with an agent moved here from another computer, and how long each was then. What they held was used on that computer, which counts it; [Usage](#usage) here counts from there on.
 - `stats.json`: each agent's work experience (the day by day part for the last 60 days).
 - `tickets.json`: the Tasks board (every open task, and the last 200 done).
+- `changes/<task>/`: what each task on the board changed, for [its review](#tasks-one-conversation-per-task): every file it changed, as it stood before the task and as the task left it, and the files that already differed from their commit when it began (text files up to 512 KB, 60 files and 16 MB a task). It goes when the task does.
 - `conversations.json`: each agent's current conversation: when it started, tasks in it, compactions and how full it is.
 - `feed.jsonl`: the chat. CLIque keeps its last 300 lines (up to 2 MB of them), and every older line still in use: a question waiting for your answer, a message still queued for an agent, what an agent is answering.
 - `board.md`: the shared notes (`clique note`); the last 200 are kept.
@@ -453,7 +458,7 @@ Everything CLIque keeps is in the `.clique` folder in your home folder (`~/.cliq
 - `runtime.json`: what CLIque knows about each agent at work (what it's answering, its queue, its clones, questions between agents), so it can pick them up after a restart.
 - `spool/`: what agents reported while CLIque was closed, replayed when it's back (up to the last 8 MB per agent).
 - `logs/clique.log`: what went wrong that nobody saw, kept under 1 MB (the one before is `clique.old.log`).
-- `workspaces/<id>/`: a workspace's own copies of the files about a project (`feed.jsonl`, `board.md`, `tickets.json`, `sessions.json`, `conversations.json`, `reads.json`, `stats.json`, `spend.json`, `savers.json`, `runtime.json`, `spool/` and `run/`). A workspace an older CLIque left keeps them in `.clique` itself.
+- `workspaces/<id>/`: a workspace's own copies of the files about a project (`feed.jsonl`, `board.md`, `tickets.json`, `changes/`, `sessions.json`, `conversations.json`, `reads.json`, `stats.json`, `spend.json`, `savers.json`, `runtime.json`, `spool/` and `run/`). A workspace an older CLIque left keeps them in `.clique` itself.
 
 ```json
 {
@@ -485,7 +490,7 @@ Everything CLIque keeps is in the `.clique` folder in your home folder (`~/.cliq
 
 - With CLIque closed, agents keep working but can't hand work to each other or ask each other anything, and a question card can't reach you: Claude Code asks in its terminal instead. What their hooks report meanwhile is kept and replayed when CLIque is back.
 - If the terminal host itself goes (it's stopped, or it crashes), the agents' CLIs go with it. They resume their conversations on the next launch, but a turn that was in flight is lost.
-- One editor per file covers the file tools (Claude Code's Edit and Write, Codex's patches), not a file an agent rewrites from the shell (`sed -i`, `>`).
+- One editor per file covers the file tools (Claude Code's Edit and Write, Codex's patches), not a file an agent rewrites from the shell (`sed -i`, `>`). The review's **What changed** does see those, through git; in a folder that's no git repository it knows only what the file tools wrote. It never lists a file git ignores, names a file that isn't text or is over 512 KB without its lines, and keeps 60 files a task (it says how many more changed). Two agents changing files from the shell in one folder at the same time each show the other's shell-made changes too (what their file tools write is told apart). A task on a linked computer shows what that computer kept for it; what an agent on another computer than the task's did for it isn't kept yet, as its time isn't.
 - A question reaches a busy agent at its next step. One that's in a single long command (a ten-minute build) sees it when that ends.
 - Asking an agent on a linked computer needs a CLIque with right of way on both computers. An older one takes the question as a plain hand-off, and the asker is told the answer won't come back by itself.
 - Clones share their agent's folder. Two clones editing the same files at the same time can step on each other.

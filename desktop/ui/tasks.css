@@ -380,10 +380,52 @@
 .bubble.rv-md { background: transparent; padding: 0; max-height: none; overflow: visible; font-size: 13px; user-select: text; -webkit-mask-image: none; cursor: auto; }
 .bubble.rv-md.rv-say { padding: 10px 12px; border-radius: var(--r-card); background: var(--fill); }
 .rv-files { display: flex; flex-direction: column; }
-.rv-file { display: flex; align-items: baseline; gap: 12px; padding: 5px 0; font: 12px var(--mono); }
+.rv-file { display: flex; align-items: baseline; gap: 12px; width: 100%; margin: 0; padding: 5px 0; border: 0; border-radius: 0; background: none; color: inherit; font: 12px var(--mono); text-align: left; cursor: pointer; }
 .rv-file + .rv-file { box-shadow: inset 0 1px 0 var(--line); }
 .rv-file span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-.rv-file small { flex: none; font: 12px var(--ui); color: var(--fg2); }
+.rv-file small { flex: none; font: 12px var(--ui); color: var(--fg2); font-variant-numeric: tabular-nums; }
+.rv-file:hover span { text-decoration: underline; text-underline-offset: 2px; }
+.rv-file:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--r-tag); }
+
+/* A task's two views, under its title: the receipt, and what changed (review.js rvTabsHTML) */
+.rv-tabs { align-self: flex-start; margin-top: 4px; }
+.rv-tabs button { font-size: 12px; }
+
+/* What changed, line by line (review.js rvDiffHTML): a block per file, folded with its header. Lines that came are
+   green and lines that went are red, as a diff is read everywhere. It's the one place the review uses them, each line
+   has its sign too, and the tints are quiet enough to sit on the page's greys. */
+.rv { --df-add: #1A7F37; --df-add-bg: rgba(31, 136, 61, .11); --df-cut: #C4281C; --df-cut-bg: rgba(217, 45, 32, .09); }
+@media (prefers-color-scheme: dark) {
+  .rv { --df-add: #4AC26B; --df-add-bg: rgba(63, 185, 80, .16); --df-cut: #FF7B72; --df-cut-bg: rgba(248, 81, 73, .16); }
+}
+.rv-diff { gap: 10px; }
+.rv-diff .section-label { margin-bottom: 0; }
+.df-wait { padding: 4px 0; }
+.df-file { border-radius: var(--r-card); box-shadow: inset 0 0 0 1px var(--line); background: var(--surface); }
+.df-file summary { position: sticky; top: -18px; z-index: 1; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px 0 8px; border-radius: var(--r-card); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font: 12px var(--mono); cursor: pointer; list-style: none; user-select: none; }
+.df-file summary::-webkit-details-marker { display: none; }
+.df-file[open] > summary { border-radius: var(--r-card) var(--r-card) 0 0; }
+.df-file summary:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.df-chev { display: grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--fg2); transition: transform var(--t-quick) var(--out); }
+.df-chev svg { width: 12px; height: 12px; }
+.df-file[open] .df-chev { transform: rotate(90deg); }
+.df-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.df-tag { flex: none; height: 18px; padding: 0 6px; border-radius: var(--r-tag); background: var(--fill); font: 500 11px/18px var(--ui); color: var(--fg2); }
+.df-n { flex: none; display: inline-flex; gap: 8px; font: 12px var(--ui); font-variant-numeric: tabular-nums; }
+.df-n b { font-weight: 500; }
+.df-n .add { color: var(--df-add); }
+.df-n .cut { color: var(--df-cut); }
+.df-none { padding: 10px 12px 12px; }
+.df-body { padding: 4px 0 6px; font: 12px/1.55 var(--mono); tab-size: 4; overflow: hidden; border-radius: 0 0 var(--r-card) var(--r-card); }
+.df-line { display: grid; grid-template-columns: 4ch 4ch 1ch minmax(0, 1fr); column-gap: 8px; padding: 0 12px 0 8px; }
+.df-line i { font-style: normal; text-align: right; color: var(--fg3); user-select: none; font-variant-numeric: tabular-nums; }
+.df-line b { font-weight: 400; text-align: center; user-select: none; color: var(--fg3); }
+.df-line span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.df-line.add { background: var(--df-add-bg); }
+.df-line.add b { color: var(--df-add); }
+.df-line.cut { background: var(--df-cut-bg); }
+.df-line.cut b { color: var(--df-cut); }
+.df-gap { padding: 2px 12px 2px 8px; color: var(--fg3); font: 12px var(--ui); text-align: center; user-select: none; box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line); margin: 4px 0; }
 .rv-checks li { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: 13px; }
 .rv-checks svg { width: 14px; height: 14px; flex: none; align-self: center; color: var(--fg2); }
 .rv-checks span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
