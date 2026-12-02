@@ -1,0 +1,15 @@
+
+>> you -> pax: Run the shell command `sleep 45` and then tell me it finished.
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+   -> Stop
+   .. pax: idle
+   -- clique: you stopped @pax
+after Stop: idle; replies: 0 (none: its turn was stopped)
+
+>> you -> pax: Reply with the single word ready.
+   .. pax: working
+   .. pax: idle
+<< pax: ready
+session file to clean: /Users/k0fe/.pi/agent/sessions/--Volumes-KINGSTON1TB-Developer-RelocatedProjects-HomeProgrammingProjects-aii-desktop-dist-lw--/2026-12-02T02-44-05-505Z_92973413-f742-4852-813b-f1cb684bcb35.jsonl

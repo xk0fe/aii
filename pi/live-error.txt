@@ -1,0 +1,11 @@
+
+>> you -> pax: Reply with the single word ready.
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+   .. pax: waiting
+   ?? card: Stopped on an API error (error): Codex error: The 'gpt-5.4-mini' model is not supported when using Codex with a ChatGPT account. | stuck
+   -> Leave it
+   (answering: pick Continue or Leave it)
+status after the error: waiting
+session file to clean: /Users/k0fe/.pi/agent/sessions/--Volumes-KINGSTON1TB-Developer-RelocatedProjects-HomeProgrammingProjects-aii-desktop-dist-lw--/2026-12-02T02-45-54-511Z_132a5448-7ee0-4dc0-bbfe-be2ff60fd314.jsonl

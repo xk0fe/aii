@@ -1,0 +1,16 @@
+
+>> you -> pax: Run these three shell commands one at a time, each as its own tool call: `echo one`, then `echo two`, then `echo three`. Then reply with the three words.
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+   .. pax: waiting
+   ?? card: Run a command | echo one | always: Always allow Bash(echo:*) this session
+   -> Always allow Bash(echo:*) this session
+   .. pax: working
+   .. pax: working (Bash · echo one)
+   .. pax: working (Bash · echo two)
+   .. pax: working (Bash · echo three)
+   .. pax: idle
+<< pax: one two three
+cards: 1 (three commands, one question)
+session file to clean: /Users/k0fe/.pi/agent/sessions/--Volumes-KINGSTON1TB-Developer-RelocatedProjects-HomeProgrammingProjects-aii-desktop-dist-lw--/2026-12-02T02-42-42-549Z_f2517c81-5eaf-4fcc-ae28-57dba0e51c08.jsonl

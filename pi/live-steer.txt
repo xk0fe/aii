@@ -1,0 +1,13 @@
+
+>> you -> pax: Run the shell command `sleep 12`, then tell me the name of the file in the cart folder that rounds money.
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+
+>> you -> pax: Also: end your reply with the word BANANA.
+   .. pax: working (Bash · sleep 12)
+   .. pax: working (Bash · find . -type d -iname '*cart*' -print; find . -type f | grep)
+   .. pax: idle
+<< pax: `cart/money.js` BANANA
+the reply has what was added mid-turn: true  queued left: 0
+session file to clean: /Users/k0fe/.pi/agent/sessions/--Volumes-KINGSTON1TB-Developer-RelocatedProjects-HomeProgrammingProjects-aii-desktop-dist-lw--/2026-12-02T02-44-22-109Z_c30e0971-e49d-4911-937b-a508c62c30a0.jsonl

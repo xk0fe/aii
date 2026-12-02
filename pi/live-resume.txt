@@ -1,0 +1,17 @@
+
+>> you: Remember this word for later: kiwi-77. Reply only: ok
+   .. starting
+   .. idle
+   .. working
+   .. idle
+<< pax: ok
+   -> restart (its conversation: 279b129f-5170-43e9-81c5-e58d299ef1ab)
+   .. starting
+   .. idle
+
+>> you: Which word did I ask you to remember? Reply with just the word.
+   .. working
+   .. idle
+<< pax: kiwi-77
+picked up where it was: true  same conversation: true
+session file to clean: /Users/k0fe/.pi/agent/sessions/--Volumes-KINGSTON1TB-Developer-RelocatedProjects-HomeProgrammingProjects-aii-desktop-dist-lw--/2026-12-02T03-02-04-831Z_279b129f-5170-43e9-81c5-e58d299ef1ab.jsonl

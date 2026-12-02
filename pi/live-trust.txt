@@ -1,0 +1,13 @@
+
+>> you: What is the project word? Reply with just the word, or "unknown".
+   .. starting
+   .. waiting
+   ?? card: Trust this folder | /Volumes/KINGSTON1TB/Developer/RelocatedProjects/HomeProgrammingProjects/aii/desktop/dist/lw | It has settings, extensions or skills of its own for pi (.pi, .agents/skills). Allow, and pi loads them here f
+   -> Allow
+   .. idle
+   .. working
+   .. idle
+<< pax: MANGO-9
+the project's own extension was loaded after Allow: true
+pi remembers it: lw=true
+session file to clean: /Users/k0fe/.pi/agent/sessions/--Volumes-KINGSTON1TB-Developer-RelocatedProjects-HomeProgrammingProjects-aii-desktop-dist-lw--/2026-12-02T03-06-21-164Z_2fadafb7-f74b-4a41-88fc-451c301b0e10.jsonl
