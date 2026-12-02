@@ -2772,7 +2772,7 @@ function drawImport() {
     <div class="imp" data-i="${a.index}">
       <input type="checkbox" class="switch" data-take checked>
       ${avatarHTML({ name: a.seed, avatar: a.avatar }, { size: 40, mood: 'still' })}
-      <div class="imp-what"><input type="text" class="imp-name field" data-name value="${esc(a.name)}" spellcheck="false" title="Its name here"><small title="${esc(a.area)}">${esc(a.area || 'no area')} · ${esc(brain(a))}${a.yolo ? ' · YOLO' : ''}${a.images ? ` · ${a.images} reference image${a.images > 1 ? 's' : ''}` : ''}</small></div>
+      <div class="imp-what"><input type="text" class="imp-name field" data-name value="${esc(a.name)}" spellcheck="false" title="Its name here"><small title="${esc(a.area)}">${esc(a.area || 'no area')} · ${esc(brain(a))}${a.yolo ? ' · YOLO' : ''}${a.images ? ` · ${a.images} reference image${a.images > 1 ? 's' : ''}` : ''}${a.skills?.length ? ` · <span title="${esc(`Its skills come with it: ${a.skills.join(', ')}. One this computer already has by that name is kept as it is.`)}">${a.skills.length} skill${a.skills.length > 1 ? 's' : ''}</span>` : ''}</small></div>
       <div class="imp-fields">
         <input type="text" class="imp-folder field" data-folder placeholder="Folder (home if empty)${a.folder ? `, it worked in …/${esc(a.folder)}` : ''}" spellcheck="false">
         ${places.length > 1 ? `<select class="field" data-home title="Which computer it runs on">${places.map((p) => `<option value="${esc(p.slug)}">on ${esc(p.name)}</option>`).join('')}</select>` : ''}

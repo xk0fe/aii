@@ -1753,7 +1753,7 @@ const SHOTS = {
     })
     win.destroy()
   },
-  // The agent's sheet: no scrolling, one tab at a time.
+  // The agent's sheet: no scrolling, one tab at a time (Skills is a list, and scrolls when it's long).
   async detail(theme) {
     const win = await dashboard(theme, 'clique')
     await js(win, click('[data-mode=cards]'))
@@ -1761,11 +1761,27 @@ const SHOTS = {
     await js(win, click('.pcard[data-name="Iris"]'))
     await sleep(1200)
     await save(win, `detail-${theme}`)
-    for (const tab of ['instructions', 'look', 'stats']) {
+    for (const tab of ['instructions', 'skills', 'look', 'stats']) {
       await js(win, click(`.ed-tabs [data-tab=${tab}]`))
       await sleep(600)
       await save(win, `detail-${tab}-${theme}`)
     }
+    // Skills: the ones Claude Code gives every agent unfolded, then one of the others switched on (Save lights up)
+    await js(win, `${click('.ed-tabs [data-tab=skills]')}`)
+    await sleep(400)
+    await js(win, click('[data-act=skills-has]'))
+    await sleep(300)
+    await js(win, click('[data-skill="release-notes"]'))
+    await sleep(400)
+    await save(win, `detail-skills-given-${theme}`)
+    // Find a skill narrows every group; Add skill brings one in, switched on for this agent
+    await js(win, `const box = document.querySelector('[data-skill-q]'); box.focus(); box.value = 'release'; box.dispatchEvent(new Event('input', { bubbles: true }))`)
+    await sleep(300)
+    await save(win, `detail-skills-find-${theme}`)
+    await js(win, `const box = document.querySelector('[data-skill-q]'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); ${click('[data-act=skills-has]')}`)
+    await js(win, click('[data-act=add-skill]'))
+    await sleep(500)
+    await save(win, `detail-skills-added-${theme}`)
     await js(win, click('.ed-tabs [data-tab=setup]'))
     win.destroy()
   },

@@ -263,10 +263,34 @@ if (FIXTURE === 'clones') {
 
 const PROVIDERS = {
   // meter: what each one's CLI reports of an agent's use, for the spend check-in (core/providers.js). GLM has none.
-  claude: { label: 'Claude', models: ['fable', 'opus', 'sonnet', 'haiku'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], meter: { unit: 'usd', presets: [2, 5, 10, 25] } },
-  codex: { label: 'Codex', models: ['gpt-6-luna', 'gpt-6'], efforts: ['low', 'medium', 'high'], fastByDefault: false, meter: { unit: 'tokens', presets: [2e6, 5e6, 10e6, 25e6] } },
-  glm: { label: 'GLM', models: ['glm-5'], efforts: [], missing: ['ZAI_API_KEY'] },
+  claude: { label: 'Claude', cli: 'claude', models: ['fable', 'opus', 'sonnet', 'haiku'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], meter: { unit: 'usd', presets: [2, 5, 10, 25] } },
+  codex: { label: 'Codex', cli: 'codex', models: ['gpt-6-luna', 'gpt-6'], efforts: ['low', 'medium', 'high'], fastByDefault: false, meter: { unit: 'tokens', presets: [2e6, 5e6, 10e6, 25e6] } },
+  glm: { label: 'GLM', cli: 'claude', models: ['glm-5'], efforts: [], missing: ['ZAI_API_KEY'] },
 }
+// The skills on the demo's computers, as the hub answers skills() (core/skills.js): a few of CLIque's own, the ones
+// in each CLI's folder, and one in the folder they share.
+const SKILL_SOURCES = [
+  { id: 'clique', label: 'CLIque', owns: [], dir: '~/.clique/skills' },
+  { id: 'claude', label: 'Claude Code', owns: ['claude'], dir: '~/.claude/skills' },
+  { id: 'codex', label: 'Codex', owns: ['codex'], dir: '~/.codex/skills' },
+  { id: 'agents', label: 'Shared (~/.agents)', owns: ['codex'], dir: '~/.agents/skills' },
+]
+const skill = (name, from, description, also = []) => ({ name, description, from, also })
+const SKILLS = [
+  skill('accessibility-pass', 'agents', 'Check a screen against WCAG AA: contrast, focus order, labels, hit areas. Use before a screen goes to review.'),
+  skill('api-testing', 'claude', 'Test an API endpoint with real auth and real data. Use when an endpoint is new or changed.'),
+  skill('brand-guide', 'clique', "The shop's brand: colours, type, spacing and tone of voice. Use for anything a customer sees."),
+  skill('code-review', 'claude', 'Review a pull request for bugs, security and maintainability, with inline suggestions.'),
+  skill('commit', 'claude', 'Make a production-ready commit: checks, cleanup and a message in the house style.'),
+  skill('db-query', 'claude', 'Query staging or production PostgreSQL and chart the results.'),
+  skill('figma-handoff', 'clique', 'Turn a Figma frame into a spec the frontend can build: sizes, states, tokens and what moves.'),
+  skill('humanizer', 'claude', 'Remove signs of AI-generated writing from a text.'),
+  skill('playwright-flows', 'codex', 'Record a checkout flow in Playwright and replay it on Chrome and Safari.'),
+  skill('release-notes', 'clique', "Write release notes from merged pull requests, in the shop's voice."),
+  skill('status-update', 'claude', 'Format a brain-dump of work into a compact team status update.', ['codex']),
+]
+const SKILLS_OF = { Iris: ['brand-guide', 'figma-handoff', 'accessibility-pass'], June: ['release-notes'], Theo: ['playwright-flows'] }
+for (const a of AGENTS) if (SKILLS_OF[a.name]) a.skills = SKILLS_OF[a.name]
 
 const ESC = '\x1b['
 const TERM = [
@@ -1237,6 +1261,9 @@ window.clique = {
     if (action === 'schedule') return scheduleAction(...args)
     // moving an agent to another computer: its folders there, then the move itself
     if (action === 'folders') return (FOLDERS[args[0] ?? ''] ?? []).map(([path, label]) => ({ path, label }))
+    if (action === 'skills') return { skills: SKILLS, sources: SKILL_SOURCES }
+    if (action === 'addSkill') return (SKILLS.push(skill('checkout-copy', 'clique', 'How the checkout speaks: short, plain, no blame. Use for any text on the way to paying.')), 'checkout-copy')
+    if (action === 'removeSkill') return void SKILLS.splice(SKILLS.findIndex((x) => x.name === args[0]), 1)
     if (action === 'folderInfo') {
       const full = pathOn(HOMES[args[0] ?? ''] ?? '/Users/you')(String(args[1]).replace(/^~/, '/Users/you'))
       return { exists: (FOLDERS[args[0] ?? ''] ?? []).some(([p]) => p === full), path: full }

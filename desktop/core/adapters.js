@@ -75,7 +75,8 @@ const BUILD_CHECK = {
 `,
   none: '',
 }
-const prompt = (a, checks = 'full') => `You are "${a.cloneOf ?? a.name}", one of several AI agents working side by side in terminals as a clique, coordinated by the user.${
+// skills: what its instructions say of the skills its CLI can't be handed any other way (core/skills.js skillsIndex)
+const prompt = (a, checks = 'full', skills = '') => `You are "${a.cloneOf ?? a.name}", one of several AI agents working side by side in terminals as a clique, coordinated by the user.${
   a.cloneOf ? `\nThis copy of ${a.cloneOf} is its clone "${a.name}": ${a.cloneOf} was busy, so CLIque started you to take on another task at the same time. Teammates reach you as ${a.name}, and your own work counts as ${a.cloneOf}'s. Other copies of ${a.cloneOf} may be working in the same folder right now: stick to your task, and leave changes you didn't make alone.` : ''
 }
 Your area: ${a.area || 'general'}.
@@ -130,7 +131,7 @@ ${BUILD_CHECK[checks] ?? BUILD_CHECK.full}- Work in your folder, on the branch c
 Files listed under a message are its attachments, copies CLIque keeps of what was attached (screenshots, mockups,
 documents): open them before you start.${
   a.prompt ? `\n\nYour instructions:\n${a.prompt}` : ''
-}${a.images?.length ? `\n\nReference images for your area (open them when relevant):\n${a.images.join('\n')}` : ''}`
+}${a.images?.length ? `\n\nReference images for your area (open them when relevant):\n${a.images.join('\n')}` : ''}${skills ? `\n\n${skills}` : ''}`
 
 // TOML basic strings accept JSON string escaping.
 const toml = (s) => JSON.stringify(s)
@@ -145,6 +146,8 @@ export function ruleDir(dir, platform = process.platform) {
 }
 
 // platform and bin (where CLIque's bin/ is) say how the hooks reach CLIque: see claudeHook.
+// skills: the agent's own skills as its CLI takes them (core/skills.js): { plugin: the folder Claude Code loads as a
+// plugin, dirs: where those skills really are (it may read their files), index: the list for a CLI's instructions }.
 export const TRUST = {
   // "Is this a project you created or one you trust? … ❯ No, exit  Yes, I trust this folder" (numbered "1. No, exit"
   // before 2.1.318), and no SessionStart until it's answered. The question itself has to be there: moving the
@@ -160,7 +163,7 @@ export const TRUST = {
 export const RESUME_ASK = { claude: /Resumethisconversation\?/ }
 
 export const adapters = {
-  claude(a, { resume, session, attachments, platform = process.platform, bin, checks }) {
+  claude(a, { resume, session, attachments, platform = process.platform, bin, checks, skills }) {
     const where = { platform, bin }
     const on = (matcher) => [{ ...(matcher && { matcher }), hooks: [claudeHook('hook', 0, where)] }]
     const settings = {
@@ -171,7 +174,8 @@ export const adapters = {
       // from Claude Code 2.1.326 a folder added that way is a question every new session asks before it starts,
       // "Adding a new directory … Yes, add it", and an agent that never starts never takes what's queued for it.)
       permissions: {
-        allow: ['Bash(clique *)', 'Bash(crew *)', ...(platform === 'win32' ? ['PowerShell(clique *)', 'PowerShell(crew *)'] : []), `Read(${ruleDir(attachments, platform)}/**)`],
+        // ...and so do the files of the skills it was given: a skill's SKILL.md points at scripts and references beside it
+        allow: ['Bash(clique *)', 'Bash(crew *)', ...(platform === 'win32' ? ['PowerShell(clique *)', 'PowerShell(crew *)'] : []), `Read(${ruleDir(attachments, platform)}/**)`, ...(skills?.dirs ?? []).map((dir) => `Read(${ruleDir(dir, platform)}/**)`)],
         deny: ['SendMessage'],
       },
       hooks: {
@@ -200,15 +204,17 @@ export const adapters = {
         ...(a.effort ? ['--effort', a.effort] : []),
         ...(a.yolo ? ['--dangerously-skip-permissions'] : []),
         '--settings', JSON.stringify(settings),
-        '--append-system-prompt', prompt(a, checks),
+        '--append-system-prompt', prompt(a, checks, skills?.index), // (its skills listed there only when no plugin could be made of them)
         // Render the prompt fresh on every request, so edited instructions apply to a resumed conversation too.
         '--system-prompt-snapshot', 'off',
+        // its own skills, as a plugin for this session alone: they show up as clique:<name>
+        ...(skills?.plugin ? ['--plugin-dir', skills.plugin] : []),
         ...(resume ? ['--resume', resume] : ['--session-id', session]),
       ],
     }
   },
 
-  codex(a, { resume, platform = process.platform, checks }) {
+  codex(a, { resume, platform = process.platform, checks, skills }) {
     const where = { platform }
     const events = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop', 'Interrupt']
     const ask = `[{hooks=[{type="command",command=${toml(codexHook('ask', CODEX_WAIT, where))},timeout=${CODEX_WAIT},statusMessage="Waiting for your answer in CLIque's chat"}]}]`
@@ -225,7 +231,8 @@ export const adapters = {
         ...(a.tier ? ['-c', `service_tier=${toml(a.tier)}`] : []), // "fast" = fast mode
         // `clique` talks to the hub over localhost: workspace-write (untrusted folders default to read-only) with network on.
         ...(a.yolo ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true']),
-        '-c', `developer_instructions=${toml(prompt(a, checks))}`,
+        // (its own skills go in its instructions, the way Codex lists the ones in its folder: it has no switch for more)
+        '-c', `developer_instructions=${toml(prompt(a, checks, skills?.index))}`,
         '-c', 'check_for_update_on_startup=false',
         ...events.flatMap((e) => ['-c', `hooks.${e}=[{hooks=[{type="command",command=${toml(codexHook('hook', 0, where))}}]}]`]),
         '-c', `hooks.PermissionRequest=${ask}`,
