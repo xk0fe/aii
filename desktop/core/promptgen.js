@@ -31,6 +31,23 @@ const run = (name, argv, opts) =>
 // pi, asked one thing: it prints the answer and exits (its input is closed by run, or it would wait for more of it).
 const PI_ONCE = ['-p', '--no-session', '--no-tools', '--no-extensions', '--no-skills', '--no-prompt-templates', '--no-themes']
 
+// What `opencode run --format json` printed, a JSON event a line: its words are the text parts. With none and an error
+// among them (a model it can't run: opencode still exits 0), that's what went wrong.
+export function opencodeSaid(out) {
+  let failed = ''
+  const text = String(out ?? '').split('\n').flatMap((line) => {
+    try {
+      const e = JSON.parse(line)
+      if (e.type === 'error') failed ||= String(e.error?.data?.message || e.error?.name || 'an error')
+      return e.type === 'text' && typeof e.part?.text === 'string' ? [e.part.text] : []
+    } catch {
+      return []
+    }
+  }).join('').trim()
+  if (!text && failed) throw new Error(`opencode: ${failed}`)
+  return text
+}
+
 const tidy = (text) => text.trim().replace(/^```\w*\n?|\n?```$/g, '').replace(/^"([\s\S]*)"$/, '$1').trim()
 
 export async function generatePrompt(agent, provider, teammates) {
@@ -41,6 +58,7 @@ export async function generatePrompt(agent, provider, teammates) {
 
   // pi: one answer and out, with no tools, nothing kept, none of your extensions; the project's AGENTS.md still informs it
   if (provider.cli === 'pi') return tidy(await run('pi', [...PI_ONCE, '--thinking', 'low', ...(agent.model ? ['--model', agent.model] : []), ...(provider.args ?? []), '--', prompt], { cwd, env }))
+  if (provider.cli === 'opencode') return tidy(opencodeSaid(await run('opencode', ['run', '--format', 'json', ...(agent.model ? ['-m', agent.model] : []), ...(provider.args ?? []), prompt], { cwd, env })))
   if (provider.cli === 'codex') {
     const out = path.join(os.tmpdir(), `clique-prompt-${process.pid}-${Date.now()}.txt`)
     await run('codex', ['exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '-o', out,
@@ -61,6 +79,7 @@ export async function quickAsk(provider, { prompt, model, timeout = 90000 }) {
   const env = cleanEnv({ ...process.env, ...expandEnv(provider.env) })
   try {
     if (provider.cli === 'pi') return { text: await run('pi', [...PI_ONCE, '--no-context-files', '--thinking', 'low', ...(model ? ['--model', model] : []), ...(provider.args ?? []), '--', prompt], { cwd, env, timeout }), cost: 0, tokens: 0 }
+    if (provider.cli === 'opencode') return { text: opencodeSaid(await run('opencode', ['run', '--format', 'json', ...(model ? ['-m', model] : []), ...(provider.args ?? []), prompt], { cwd, env, timeout })), cost: 0, tokens: 0 }
     if (provider.cli === 'codex') {
       const out = path.join(cwd, 'answer.txt')
       const log = await run('codex', ['exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '--json', '-o', out,

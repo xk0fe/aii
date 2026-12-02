@@ -48,6 +48,14 @@ export const BUILT_IN = {
     models: [],
     efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], // pi's thinking levels
   },
+  // opencode: an open-source coding agent (github.com/sst/opencode), with free models of its own and those of every
+  // provider you connect it to. Its models are "provider/model", as `opencode models` lists them.
+  opencode: {
+    label: 'opencode',
+    cli: 'opencode',
+    models: [],
+    efforts: [], // (a model's variants are opencode's to pick, in its terminal)
+  },
   // Open-weight models on your machine through Ollama, driven by Codex.
   local: {
     label: 'Ollama',
@@ -131,6 +139,27 @@ export function discoverPi({ run = execFile, env = process.env } = {}) {
   })
 }
 
+// opencode says which models it can run right now, one "provider/model" a line: its own free ones, and those of the
+// providers you connected. -> { models } or null when opencode isn't there.
+export function discoverOpencode({ run = execFile, env = process.env } = {}) {
+  return new Promise((resolve) => {
+    let oc
+    try {
+      oc = resolveCommand('opencode', ['models'], env)
+    } catch {
+      return resolve(null)
+    }
+    const done = (err, stdout) => resolve(err ? null : { models: opencodeModels(stdout) })
+    try {
+      const child = run(oc.file, oc.args, { timeout: 30000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, env }, done)
+      child?.stdin?.end()
+    } catch (e) {
+      done(e)
+    }
+  })
+}
+export const opencodeModels = (text) => [...new Set(String(text ?? '').split(/\r?\n/).map((line) => line.trim()).filter((line) => /^[\w.-]+\/[\w.:@/-]+$/.test(line)))].slice(0, PI_MODELS_MAX)
+
 // `pi --list-models`, read: every row after the header is a provider and a model.
 export function piModels(text) {
   const rows = String(text ?? '').split(/\r?\n/).map((line) => line.trim().split(/\s+/))
@@ -144,7 +173,7 @@ export const PI_MODELS_MAX = 200
 // Claude and Codex always, and providers of your own (config.json "providers"). GLM, Ollama and Pi wait behind "Add
 // provider…" until you add one (config.json "addedProviders": ["glm"]); one an agent of yours already runs on (a shared
 // agent's, or a workspace's own) counts as added, so it stays where it was.
-export const OPTIONAL = ['glm', 'local', 'pi']
+export const OPTIONAL = ['glm', 'local', 'pi', 'opencode']
 
 const listOf = (v) => (Array.isArray(v) ? v : [])
 
@@ -195,7 +224,12 @@ export function keepProvidersInUse(cfg) {
 // Pi itself, installed and signed in;
 // Ollama the Ollama app running on this computer, where Codex reaches it (its port, unless CODEX_OSS_PORT or
 // CODEX_OSS_BASE_URL moves it). The CLI each runs through is the first-run check's (core/setup.js).
-export async function checkProvider(id, { env = process.env, fetch = globalThis.fetch, timeout = 1500, pi = discoverPi } = {}) {
+export async function checkProvider(id, { env = process.env, fetch = globalThis.fetch, timeout = 1500, pi = discoverPi, opencode = discoverOpencode } = {}) {
+  // opencode: installed (its free models need no sign-in, so it can always run something)
+  if (id === 'opencode') {
+    const found = await opencode({ env })
+    return { id, installed: Boolean(found), models: found?.models.length ?? 0 }
+  }
   if (id === 'glm') return { id, key: Boolean(env.ZAI_API_KEY) }
   // Pi: installed, and signed in to at least one provider (it lists a model only when it could run it)
   if (id === 'pi') {

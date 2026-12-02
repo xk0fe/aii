@@ -11,6 +11,7 @@ import path from 'node:path'
 
 const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clique-skills-home-')))
 process.env.HOME = process.env.USERPROFILE = HOME // ~/.claude/skills, ~/.codex/skills and ~/.agents/skills are in here
+delete process.env.XDG_CONFIG_HOME // (opencode's folder is ~/.config/opencode here)
 delete process.env.CLAUDE_CONFIG_DIR
 delete process.env.CODEX_HOME
 process.env.CLIQUE_HOME = path.join(HOME, '.clique')
@@ -274,7 +275,7 @@ test('an agent starts with its own skills: Claude Code with the plugin made for 
   assert.deepEqual([snap.providers.claude.cli, snap.providers.codex.cli], ['claude', 'codex'])
   const here = hub.skillsHere()
   assert.deepEqual(here.skills.map((s) => [s.name, s.from]), [['coupon-rules', 'clique'], ['humanizer', 'claude'], ['status-update', 'codex']])
-  assert.deepEqual(here.sources.map((s) => [s.id, s.owns, s.dir]), [['clique', [], LIBRARY], ['claude', ['claude'], DIRS.claude], ['codex', ['codex'], DIRS.codex], ['pi', ['pi'], path.join(HOME, '.pi/agent/skills')], ['agents', ['codex', 'pi'], DIRS.agents]])
+  assert.deepEqual(here.sources.map((s) => [s.id, s.owns, s.dir]), [['clique', [], LIBRARY], ['claude', ['claude', 'opencode'], DIRS.claude], ['codex', ['codex'], DIRS.codex], ['pi', ['pi'], path.join(HOME, '.pi/agent/skills')], ['opencode', ['opencode'], path.join(HOME, '.config/opencode/skills')], ['agents', ['codex', 'pi', 'opencode'], DIRS.agents]])
 })
 
 test('a skill that is not on this computer: said once in the chat, and the agent starts without it', () => {

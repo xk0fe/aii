@@ -644,6 +644,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
     { id: 'local', name: 'Ollama', by: 'Open models on this computer, through Codex', needs: 'Needs the Ollama app installed and running.', cli: 'codex' },
     // an agent CLI of its own, not models through one of the two (cli: null: it needs neither)
     { id: 'pi', name: 'Pi', by: 'An open-source coding agent, with the models of every provider you sign it in to', needs: 'Needs pi installed, and signed in to a model provider (/login in pi).', cli: null },
+    { id: 'opencode', name: 'opencode', by: 'An open-source coding agent, with free models of its own and every provider you connect', needs: 'Needs opencode installed. Its free models need no sign-in; /connect in opencode adds a provider.', cli: null },
   ]
 
   function providerLines(p) {
@@ -658,6 +659,11 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
         ? [false, 'pi isn’t installed here, or isn’t on your PATH.', 'https://github.com/earendil-works/pi', 'Get pi']
         : c.models ? [true, `pi is here, with ${c.models} model${c.models === 1 ? '' : 's'} it can run.`] : [false, 'pi is here, but signed in to no provider yet. Open pi in a terminal and type /login, then check again.'])
     }
+    if (c && p.id === 'opencode') {
+      lines.push(!c.installed
+        ? [false, 'opencode isn’t installed here, or isn’t on your PATH.', 'https://opencode.ai', 'Get opencode']
+        : [true, `opencode is here, with ${c.models} model${c.models === 1 ? '' : 's'} it can run.`])
+    }
     if (p.cli && status()?.checked && !ready(p.cli)) lines.push([false, `It runs through ${p.cli === 'claude' ? 'Claude Code' : 'Codex'}, which isn’t ready on this computer yet.`])
     if (!c) lines.push([null, 'Checking…'])
     return lines
@@ -669,7 +675,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
     if (!sheet.open) return
     const providers = state?.providers ?? {}
     morph(sheet, `<h2 class="sheet-title">Add a provider</h2>
-      <p class="lead">Claude Code and Codex are always in the model menu. These add other models run through them, and Pi, an agent CLI of its own.</p>
+      <p class="lead">Claude Code and Codex are always in the model menu. These add other models run through them, and two more agent CLIs, both open source.</p>
       <div class="sheet-body"><div class="group-list su-plist">${PROVIDERS.map((p) => {
         const { added, optional } = providers[p.id] ?? {}
         // one of your own in config.json's providers stays: only what Add put there can be removed

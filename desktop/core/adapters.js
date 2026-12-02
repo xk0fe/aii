@@ -17,6 +17,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { toolsDir } from './launch.js'
 import { SPOOL_MAX } from './keep.js'
 
@@ -58,7 +59,8 @@ const codexHook = (kind, seconds, { platform }) => (platform === 'win32' ? `cliq
 // How long each CLI's hook waits, in seconds. Claude shows its own dialog meanwhile (answer in either place), so
 // it can wait a day. Codex shows nothing until the hook is done: after half an hour it asks in its terminal.
 // pi asks through CLIque alone (it has no permission prompts of its own), so its card waits as long as Claude's.
-export const ASK_WAIT = { claude: 86400, codex: 1800, pi: 86400 }
+// opencode asks in its terminal as well, like Claude Code: its card can wait as long.
+export const ASK_WAIT = { claude: 86400, codex: 1800, pi: 86400, opencode: 86400 }
 const CLAUDE_WAIT = ASK_WAIT.claude
 const CODEX_WAIT = ASK_WAIT.codex
 // Claude Code's status line tells CLIque how full the context is (bin/clique-status). Yours keeps showing if you
@@ -274,6 +276,33 @@ export const adapters = {
         '-e', path.join(bin, 'clique-pi.mjs'),
         // its own skills, each as pi takes one more: they show up among its skills like any other
         ...(skills?.paths ?? []).flatMap((dir) => ['--skill', dir]),
+      ],
+    }
+  },
+
+  // opencode (github.com/sst/opencode, MIT): an open-source coding agent with free models of its own and every provider
+  // you connect it to. It has no hooks that run a command: it loads plugins, so CLIque's side is one
+  // (bin/clique-opencode.mjs). Everything it needs for the session rides in on its config, which opencode takes from
+  // its environment and lays over your own: the plugin, a file of instructions (the clique basics and the agent's own;
+  // `scratch` is where CLIque keeps it, `write` what the hub puts there before it starts), and what asks first.
+  // opencode names a new conversation itself: its id comes with its first prompt, and -s picks it up again.
+  opencode(a, { resume, bin, checks, skills, scratch }) {
+    const told = path.join(scratch, `${String(a.name).replace(/[^\w.@-]+/g, '_')}.md`)
+    const config = {
+      plugin: [pathToFileURL(path.join(bin, 'clique-opencode.mjs')).href],
+      instructions: [told],
+      // not in YOLO mode: a command or an edit asks (in the chat, and in its terminal); `clique` is how it talks to its
+      // teammates, and never does
+      ...(!a.yolo && { permission: { edit: 'ask', bash: { '*': 'ask', 'clique *': 'allow' } } }),
+    }
+    return {
+      file: 'opencode',
+      env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config), CLIQUE_ASK_WAIT: String(ASK_WAIT.opencode) },
+      write: [[told, prompt(a, checks, skills?.index)]],
+      args: [
+        ...(resume ? ['-s', resume] : []),
+        ...(a.model ? ['-m', a.model] : []),
+        ...(a.yolo ? ['--auto'] : []), // (its own switch for "don't ask")
       ],
     }
   },
