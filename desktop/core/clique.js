@@ -1988,6 +1988,8 @@ export class Clique extends EventEmitter {
       // folders there, for picking where an agent works
       folderInfo: (dir) => folderInfo(dir),
       folders: (like) => folders(h, like),
+      // the skills there, for the sheet of an agent that runs there (core/skills.js)
+      skills: () => h.skillsHere(),
     }
     if (!Object.hasOwn(allowed, fn)) throw new Error(`"${fn}" isn't available over CLIque Link`)
     return allowed[fn](...args)
@@ -2020,7 +2022,7 @@ export class Clique extends EventEmitter {
   importPreview(pack) {
     return pack.agents.map((a, index) => ({
       index, name: this.freeName(a.name, ''), area: a.area, provider: a.provider, model: a.model, effort: a.effort, yolo: a.yolo,
-      avatar: a.avatar, seed: a.name, folder: a.folder, images: a.images?.length ?? 0, hasPrompt: Boolean(a.prompt),
+      avatar: a.avatar, seed: a.name, folder: a.folder, images: a.images?.length ?? 0, skills: Array.isArray(a.skills) ? a.skills.map(String) : [], hasPrompt: Boolean(a.prompt),
     }))
   }
 
@@ -2115,6 +2117,20 @@ export class Clique extends EventEmitter {
   folders(home, name) {
     const like = name ? (this.snapshot().agents.find((a) => a.name === name)?.cwd ?? null) : null
     return home ? this.linkCall(this.link(home), 'folders', [like]) : folders(this.here, like)
+  }
+
+  // The skills on a computer (home '' = this one), for an agent's sheet: an agent's skills are looked for where it
+  // runs (core/skills.js). Adding one to CLIque's own, or taking one out, is done on the computer itself.
+  skills(home) {
+    return home ? this.linkCall(this.link(home), 'skills', []) : this.here.skillsHere()
+  }
+
+  addSkill(dir) {
+    return this.here.addSkill(dir)
+  }
+
+  removeSkill(name) {
+    return this.here.removeSkill(name)
   }
 
   // ---- computers: sharing this one, linking others, choosing which agents to use -------------

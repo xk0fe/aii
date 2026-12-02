@@ -16,6 +16,7 @@ import { Tickets, ticketLine, ticketText, fixPrompt, triagePrompt, quickTriagePr
 import { Schedules, inRepo } from './schedules.js'
 import { addSpan, addStep, addFile, addCheck, addShare, addHelper, renameWho, inFolder, isCheck } from './tasktime.js'
 import { Changes } from './changes.js'
+import { SOURCES, NAME as SKILL_NAME, listSkills, resolveSkills, pluginFor, skillsIndex, sourceDirs, addSkill, removeSkill } from './skills.js'
 import { fromStatusLine, fromCodexLog, codexLog, againstLimit, tokens as tokenCount, limitsFrom, codexLimitsFrom, limitName, spentFrom, codexSpent } from './context.js'
 import { callResult } from './transcript.js'
 import { screenOf, dialogOf, keyToward, screenTail } from './screen.js'
@@ -100,7 +101,7 @@ export const openConfig = (also) => new Config(CONFIG, DEFAULTS, {
     also?.(data)
   },
 })
-const AGENT_KEYS = ['system', 'area', 'prompt', 'images', 'provider', 'cli', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'off', 'avatar', 'contextLimit', 'onContextLimit', 'clones', 'shared', 'account']
+const AGENT_KEYS = ['system', 'area', 'prompt', 'images', 'skills', 'provider', 'cli', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'off', 'avatar', 'contextLimit', 'onContextLimit', 'clones', 'shared', 'account']
 const RESERVED = new Set(['you', 'any', 'clique', 'crew']) // (crew: what the app called itself in chats before its rename)
 // an unquoted # starts a comment in the shell, and `clique post` is all that arrives
 const POST_USAGE = 'usage: clique post <channel> "message" (the name alone: an unquoted # starts a shell comment)'
@@ -780,7 +781,7 @@ export class Hub extends EventEmitter {
   }
 
   launchKey(a) {
-    return a && JSON.stringify([this.providerOf(a)?.id, this.modelOf(a), a.effort, a.tier, a.cwd, a.args, a.yolo, a.area, a.prompt, a.images, this.accountOf(a)?.id ?? ''])
+    return a && JSON.stringify([this.providerOf(a)?.id, this.modelOf(a), a.effort, a.tier, a.cwd, a.args, a.yolo, a.area, a.prompt, a.images, this.accountOf(a)?.id ?? '', a.skills ?? []])
   }
 
   relaunchWhenFree(a) {
@@ -908,7 +909,7 @@ export class Hub extends EventEmitter {
     a.outWait = null
     // waited for its model on an account, and has another model or account now: no more waiting
     if (a.carry?.until && (this.familyOf(a, model) !== a.carry.model || this.usageKey(a) !== a.carry.key)) this.setCarry(a, { id: a.carry.id, msgs: a.carry.msgs ?? [] })
-    const { file, args, readyAfter, trust, env: extraEnv } = adapter(model === a.model ? a : { ...a, model }, { resume, session, attachments: ATTACHMENTS, bin: this.bin, checks: a.checks })
+    const { file, args, readyAfter, trust, env: extraEnv } = adapter(model === a.model ? a : { ...a, model }, { resume, session, attachments: ATTACHMENTS, bin: this.bin, checks: a.checks, skills: this.skillsFor(a, provider) })
     a.sessionId = resume ?? session // the conversation this process runs (see onStatusLine)
     this.stopPick(a, { stale: true })
     Object.assign(a, { readyAfter, trust, trustAsk: false, trustNo: false, boot: '', upAt: 0, resumeAsk: null, promptAt: 0 }) // see onOutput
@@ -953,6 +954,56 @@ export class Hub extends EventEmitter {
       this.setStatus(a, 'stopped')
       this.post({ kind: 'event', from: a.name, text: `failed to start: ${e.message}` })
     }
+  }
+
+  // ---- skills (core/skills.js): each agent's own, on top of the ones its CLI gives every agent ----------------------
+
+  // An agent's own skills, as its CLI takes them at launch: for Claude Code a plugin made for this agent alone (a folder
+  // of links, made anew each time), for Codex a list in its instructions. One its CLI gives every agent anyway needs
+  // nothing; one that's no skill on this computer is said once in the chat, and the agent starts without it.
+  // -> { plugin, dirs } or { index } for the adapter, or undefined when there's nothing to hand over
+  skillsFor(a, provider) {
+    const names = a.skills ?? []
+    const key = `${this.ws}-${a.name}`
+    const cli = provider.cli ?? 'claude'
+    let r = { give: [], has: [], missing: [] }
+    try {
+      if (names.length) r = resolveSkills(names, cli) // (an agent with none of its own: nothing is looked for)
+    } catch {}
+    const missing = r.missing.join(', ')
+    if (missing && a.skillsMissing !== missing) {
+      this.post({ kind: 'event', from: a.name, text: `starts without ${r.missing.length === 1 ? `its skill ${missing}, which isn't` : `${r.missing.length} of its skills (${missing}), which aren't`} on this computer. Add ${r.missing.length === 1 ? 'it' : 'them'} under Skills in its sheet, or take ${r.missing.length === 1 ? 'it' : 'them'} off its list` })
+    }
+    a.skillsMissing = missing
+    if (cli !== 'claude') return r.give.length ? { index: skillsIndex(r.give) } : undefined
+    try {
+      const plugin = pluginFor(key, r.give)
+      // dirs: where it may read their files. A skill is read through its link in the plugin (that's the folder Claude Code
+      // names to the agent as the skill's own), and the folder it really is counts too.
+      return plugin ? { plugin, dirs: [plugin, ...r.give.map((s) => fs.realpathSync(s.dir))] } : undefined
+    } catch {
+      return r.give.length ? { index: skillsIndex(r.give) } : undefined // no plugin could be made: they're listed for it instead
+    }
+  }
+
+  // Every skill on this computer, for an agent's sheet: where each comes from, and which CLIs give it to every agent
+  // by themselves (their own folder's). Read when asked: a skill added in Finder a moment ago is there.
+  skillsHere() {
+    const dirs = sourceDirs()
+    return {
+      skills: listSkills().map(({ name, description, from, also }) => ({ name, description, from, also })),
+      sources: SOURCES.map((s) => ({ id: s.id, label: s.label, owns: s.owns, dir: dirs[s.id] })),
+    }
+  }
+
+  // Add skill…: a folder with a SKILL.md, copied into CLIque's own (~/.clique/skills). -> its name
+  addSkill(dir) {
+    return addSkill(dir)
+  }
+
+  // One of CLIque's own skills goes. Agents that had it keep its name on their list, and start without it.
+  removeSkill(name) {
+    removeSkill(name)
   }
 
   // ---- accounts (core/accounts.js): which sign-in an agent runs on ----------------------------------------------
@@ -5851,10 +5902,11 @@ export class Hub extends EventEmitter {
       autopilot: this.space.autopilot,
       theme: this.config.theme,
       providers: Object.fromEntries(
-        Object.values(this.providers).map((p) => [p.id, { label: p.label, models: p.models, efforts: p.efforts, modelEfforts: p.modelEfforts, missing: p.missing, fastByDefault: p.fastByDefault, ...(p.meter && { meter: p.meter }) }]),
+        // (cli: which CLI runs it, which decides what skills its agents have by themselves: ui/collection.js)
+        Object.values(this.providers).map((p) => [p.id, { label: p.label, cli: p.cli ?? 'claude', models: p.models, efforts: p.efforts, modelEfforts: p.modelEfforts, missing: p.missing, fastByDefault: p.fastByDefault, ...(p.meter && { meter: p.meter }) }]),
       ),
       agents: this.ordered().map((a) => ({
-        name: a.name, ...(a.system && { system: true }), area: a.area, prompt: a.prompt, images: a.images, provider: this.providerOf(a)?.id ?? a.provider, model: a.model, effort: a.effort, cwd: a.cwd,
+        name: a.name, ...(a.system && { system: true }), area: a.area, prompt: a.prompt, images: a.images, skills: a.skills, provider: this.providerOf(a)?.id ?? a.provider, model: a.model, effort: a.effort, cwd: a.cwd,
         tier: a.tier, fast: this.providerOf(a)?.fastByDefault === undefined ? undefined : a.tier ? a.tier === 'fast' : this.providerOf(a).fastByDefault,
         args: (a.args ?? []).join(' '), avatar: a.avatar, status: this.parked && !a.off && a.status === 'off' ? 'parked' : a.status, since: a.since, activity: a.activity,
         queue: a.inbox.length, yolo: Boolean(a.yolo), pending: Boolean(a.relaunch), on: !a.off, ...this.standInShown(a), stats: this.statsOf(a), nearLimit: this.nearLimit(this.usageKey(a)),
@@ -5909,6 +5961,7 @@ function clean(patch) {
   for (let [k, v] of Object.entries(patch)) {
     if (typeof v === 'string') v = v.trim()
     if (k === 'args' && typeof v === 'string') v = v ? v.split(/\s+/) : undefined
+    if (k === 'skills') v = Array.isArray(v) ? [...new Set(v.map(String).filter((n) => SKILL_NAME.test(n)))] : undefined // (names, each once)
     out[k] = v === '' || v === false || v === null || (Array.isArray(v) && !v.length) ? undefined : v
   }
   return out

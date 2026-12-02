@@ -55,18 +55,33 @@ On Windows, ⌘ is Ctrl, and ⌥ and ⌃ are Alt: `⌥⇧Space` is Alt+Shift+Spa
 ## The clique collection
 
 - **Every card shows its area** under the name, so you can see who does what at a glance. Compact cards show the creature, the name and what it's doing; hover for the rest.
-- **Click a card** to open its sheet. On the left is who it is: its creature (click it to change its look), name, area, a glance at its work and how full its conversation is, with **Terminal** and **More** (export, move, remove). On the right, four tabs that each fit on the screen without scrolling. The tab you used last opens next time. `⌘S` saves, `Esc` closes.
+- **Click a card** to open its sheet. On the left is who it is: its creature (click it to change its look), name, area, a glance at its work and how full its conversation is, with **Terminal** and **More** (export, move, remove). On the right, five tabs that each fit on the screen without scrolling (Skills is a list, and scrolls when it's long). The tab you used last opens next time. `⌘S` saves, `Esc` closes.
   - **Setup**: the brain (provider, model and effort; the options shown depend on the provider, and Codex lists its live models and each model's effort levels), YOLO, Fast and power side by side, the computer it runs on (**Move…**), its folder and extra CLI flags, its context limit, and **Clones**: how many clones it may run at once when it's busy (see below).
   - **Instructions**: what the agent should know about its job, on top of the clique basics. Press **Write it** and the agent's own brain (Claude or Codex) drafts them from its name and area, including what to hand off to which teammate. The draft runs in the agent's folder, so it can pick up the project's CLAUDE.md or AGENTS.md. It takes **reference images** too, such as mockups, brand guides or screenshots: **+ Reference image**, or paste or drop them on the instructions. The agent opens them when relevant.
+  - **Skills**: the agent's own skills, on top of the ones its CLI gives every agent (see [Skills](#skills-each-agents-own)).
   - **Look**: body, color, eyes, mouth, accessories and blush, each shown as a tiny version of the agent, with the big one on the left as the preview. Or **Shuffle**.
   - **Stats**: its level and number, how it compares with the rest of the clique, and its last two weeks.
-- **Save** applies the changes. If you changed something the agent launches with (area, instructions, brain, folder, flags, YOLO), the agent restarts and resumes its session. Edited instructions apply to the ongoing conversation too. If it's in the middle of a task, it waits until it's free first.
+- **Save** applies the changes. If you changed something the agent launches with (area, instructions, skills, brain, folder, flags, YOLO), the agent restarts and resumes its session. Edited instructions apply to the ongoing conversation too. If it's in the middle of a task, it waits until it's free first.
 - **Select** turns on bulk mode. Pick cards, or press **All**, then set provider, model, effort, YOLO or power for all of them at once, or **Export** them.
 - **+ New agent** opens a blank sheet with a random creature. Pick the computer it should run on under **Setup**.
 
+## Skills: each agent's own
+
+A skill is a folder with a `SKILL.md` in it: instructions for one kind of work (how the shop's coupons work, how a release goes out, the brand's colours and tone), with whatever scripts and references it brings. An agent reads one when a task calls for it, so a skill costs a line of context until it's used. Claude Code and Codex each give every session the skills in their own folder. CLIque adds a list per agent, so an agent gets the skills for its job and nobody else carries them: Iris has the brand guide, Theo the Playwright flows, and Ada neither.
+
+- **The Skills tab** of an agent's sheet lists the skills on the computer it runs on, in three groups. **Its skills** are the ones switched on for it. **Skills to give it** are the rest it could have. Folded at the bottom are the ones its CLI gives every agent anyway (the skills in Claude Code's own folder, for a Claude agent): nothing to switch, they're listed so you know what it has. **Find a skill** narrows all three. Switch one on or off and **Save**: the agent starts again with its new set as soon as it's free, in the same conversation.
+- **Where skills are looked for**, in this order: `~/.clique/skills` (the ones you add in CLIque), `~/.claude/skills` (Claude Code's own), `~/.codex/skills` (Codex's own) and `~/.agents/skills` (the folder Codex shares with other tools). So a skill you wrote for one CLI can be given to an agent on the other, without copying it.
+- **Add skill** takes a folder with a `SKILL.md` in it, copies it into `~/.clique/skills` and switches it on for the agent whose sheet you're in. Adding a folder of the same name again replaces the copy, which is how you update one. The bin on a skill's row (CLIque's own only) removes it from there; a skill in a CLI's folder is yours to manage where it is.
+- **How an agent gets them.** Claude Code is started with a plugin made for that agent alone (`--plugin-dir`, a folder of links in `~/.clique/run/skills`, made anew at each launch): its skills show up as `clique:<name>` and work like any other skill, and it may read their files without asking. Codex has no such switch, so its extra skills are listed in the agent's instructions the way Codex lists its own: a name, what it's for, and the file to read when a task matches. A clone has its original's skills.
+- **A skill that isn't on the computer** (you removed it, or the agent came from somewhere else) stays on the agent's list, marked **Not on this Mac**. The agent starts without it, and the chat says so once.
+- **On another computer.** An agent's skills are looked for where it runs. Its sheet lists that computer's skills; adding and removing is done there. An agent you **move** takes its skills along: the ones the other computer hasn't got are written into its `~/.clique/skills`.
+- **In an agent pack.** A `.clique` file carries its agents' skills with their files (up to 4 MB and 300 files a skill), and the import says how many come with each agent. One the computer already has by that name is kept as it is.
+
+Skills are instructions an agent follows and scripts it may run, so add one as you'd install a program: read it first. In `config.json` an agent's are `"skills": ["brand-guide", "figma-handoff"]`.
+
 ## Sharing agents: export and import
 
-An agent pack is a `.clique` file holding one or more agents: name, area, instructions, reference images, brain (provider, model, effort, fast), YOLO, extra flags and look, plus any custom provider they use. Folders, sessions and work experience stay behind.
+An agent pack is a `.clique` file holding one or more agents: name, area, instructions, reference images, skills, brain (provider, model, effort, fast), YOLO, extra flags and look, plus any custom provider they use. Folders, sessions and work experience stay behind.
 
 - **Export:** open an agent and press **Export**, or **Select** several and press **Export** in the bar. The file is saved where you choose and shown in Finder (Explorer on Windows).
 - **Import:** press **Import** on the Agents page, drop a `.clique` file on the window, or double-click one. For each agent you choose whether to take it, what to call it (names already in use get a free one), which folder it works in and which computer it runs on. Imported agents start switched off, so you can look them over before they run. A pack never overrides providers you already have.
@@ -450,11 +465,12 @@ Everything CLIque keeps is in the `.clique` folder in your home folder (`~/.cliq
 - `history.json`: what Claude Code and Codex used each day, read from their own logs for [Usage](#usage). Only numbers, per day, model, folder and agent: no messages. It keeps the days of logs Claude Code has since cleaned up.
 - `savers.json`: what each [token saver](#token-savers) counted, day by day for the last 90 days, and the clique's spend under each mix of savers that was on.
 - `spend.json`: the last running totals each agent's CLI reported (so nothing is counted twice) and the clique's spend per hour of each day, for the last 60 days.
+- `skills/`: the [skills](#skills-each-agents-own) you added in CLIque, a folder each, for the agents you give them to.
 - `attachments/`: what you've attached to messages, tasks and instructions (pictures, documents), and the files agents attach to theirs (up to 2 GB of those: past that the oldest go). One that no chat, task or agent refers to any more is removed 60 days after it was added.
 - `link/`: Computers settings (this computer's name, sharing, linked computers, agents you chose not to use), the certificate and key, copies of the files from other computers that you've looked at, played or opened here (fetched again when needed, kept 30 days, up to 2 GB per computer), what each linked computer last said it used (`usage/`, for [Usage](#usage) while it's off), and `phones.json`: the phones paired with this computer and the keys for them.
 - `token` and `url`: where CLIque is listening right now, and the token `clique` shows it from a terminal of your own. Both change every time CLIque starts.
 - `agent-secret`: what each agent's key is made from. It never goes into an agent's environment.
-- `run/`: the terminal host's connection (yours only) and its log, and for each running agent the commands it started, so what they leave running can be stopped when they end.
+- `run/`: the terminal host's connection (yours only) and its log, and for each running agent the commands it started, so what they leave running can be stopped when they end. `run/skills/` has the plugin made for each Claude Code agent with skills of its own: links to them, made anew at each launch.
 - `runtime.json`: what CLIque knows about each agent at work (what it's answering, its queue, its clones, questions between agents), so it can pick them up after a restart.
 - `spool/`: what agents reported while CLIque was closed, replayed when it's back (up to the last 8 MB per agent).
 - `logs/clique.log`: what went wrong that nobody saw, kept under 1 MB (the one before is `clique.old.log`).
@@ -468,13 +484,14 @@ Everything CLIque keeps is in the `.clique` folder in your home folder (`~/.cliq
   "chatAt": "mouse",
   "agents": [
     { "name": "iris", "area": "product design", "provider": "claude", "model": "opus", "effort": "high", "cwd": "~/Projects/storefront",
+      "skills": ["brand-guide", "figma-handoff"],
       "avatar": { "body": "heart", "color": "pink", "eyes": "sparkle", "mouth": "cat", "hat": "bow", "cheeks": true } },
     { "name": "theo", "area": "testing", "provider": "codex", "effort": "high", "yolo": true, "clones": 2, "cwd": "~/Projects/storefront" }
   ]
 }
 ```
 
-`"chatAt": "mouse"` keeps the floating chat under the mouse; leave it out for the pill. An agent without an `avatar` gets one picked from its name, always the same. `off: true` keeps an agent saved but not running. `clones` is how many clones it may run at once when it's busy. `args` are extra flags passed straight to the CLI.
+`"chatAt": "mouse"` keeps the floating chat under the mouse; leave it out for the pill. `skills` are the names of an agent's own skills. An agent without an `avatar` gets one picked from its name, always the same. `off: true` keeps an agent saved but not running. `clones` is how many clones it may run at once when it's busy. `args` are extra flags passed straight to the CLI.
 
 **Another provider** on Claude Code or Codex (a different endpoint, a different set of models) goes under `providers` in `config.json`, in the same shape as the built-in ones: a `label`, the `cli` it runs on (`claude` or `codex`), and optionally the `env` and `args` it needs and the `models` and `efforts` to offer. One with the id of a built-in provider replaces it.
 

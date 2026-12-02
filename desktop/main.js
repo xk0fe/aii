@@ -860,6 +860,15 @@ const actions = {
   // agent you're placing (the folder at its current path comes first, if it's there).
   folderInfo: (home, dir) => clique.folderInfo(home, dir),
   folders: (home, name) => clique.folders(home, name),
+  // Skills, per agent (core/skills.js): skills(home) is every skill on a computer ('' = this one), for an agent's sheet.
+  // addSkill() asks for a folder with a SKILL.md and copies it into CLIque's own (addSkill(dir) takes one dropped on
+  // the sheet); removeSkill(name) takes one of CLIque's own out; showSkill(name) shows where one is.
+  skills: (home) => clique.skills(home),
+  addSkill: async (dir) => {
+    dir ??= (await dialog.showOpenDialog(dash, { title: 'Add a skill', message: 'A skill is a folder with a SKILL.md in it', buttonLabel: 'Add skill', properties: ['openDirectory'] })).filePaths[0]
+    return dir ? clique.addSkill(dir) : null
+  },
+  removeSkill: (name) => clique.removeSkill(name),
 
   // CLIque Link: share this computer, link others, choose which of their agents to use here.
   link: async (op, ...args) => {

@@ -1,14 +1,14 @@
 // The clique as a collection: one line saying how things are on top, then a card per agent, grouped by the computer
 // each one runs on, in your order (turning one off or on never moves its card). Cards come big
 // or compact (compact by default once the clique outgrows a screen), or as a Stats table. Click a card to open its
-// sheet: who it is on the left (creature, name, area, a few facts), everything you can set on the right, in four
+// sheet: who it is on the left (creature, name, area, a few facts), everything you can set on the right, in five
 // tabs. "Select" (in the header's ⋯) turns on bulk mode to change many agents at once.
 /* global stopButton, glowBedHTML, reduceMotion, DUR, EASE, shownName, pageHead, markSVG, powerSwitch, patchSVG, firstRoomHTML, poseOf, statusWord, askTypes, brainWords, helpersText, activityWords, clique, store, esc, statusClass, nameHTML, clonesOf, cloneTag, displayName, contextRing, contextTip, ctxLevel, usageLine, tokenCount, plural, money, spentText, linesText, spendLine, spendTip, SPEND_NOTE, avatarHTML, avatarOf, colorOf, randomAvatar, statusText, mountAttach, morph, segmented, bounce, celebrate, duration, levelOf, ago, cliqueGroups, grouped, popMenu, PARTS, COLORS, ICONS, wsTile, hasWorkspaces, shortPath, needsYou, needText, runningSubs, brainShort, brainLabel, keys, commandKey, THIS_COMPUTER, tildePath, oops, errorLine */
 
 const LIGHT = new Set(['yellow', 'lime', 'mint', 'sky', 'peach'])
 const pad = (n) => String(n).padStart(3, '0')
 const slug = (s) => String(s ?? '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
-const FIELDS = ['name', 'area', 'prompt', 'images', 'provider', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'contextLimit', 'onContextLimit', 'clones', 'account']
+const FIELDS = ['name', 'area', 'prompt', 'images', 'skills', 'provider', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'contextLimit', 'onContextLimit', 'clones', 'account']
 // How many clones an agent may run at once (core/hub.js MAX_CLONES).
 const CLONES = [1, 2, 3, 4, 5]
 // Context limits offered as one tap (only those below the model's window, at most four); any other can be typed.
@@ -22,6 +22,7 @@ const qualified = (name, home) => (home ? `${name}@${home}` : name)
 const TABS = [
   { id: 'setup', label: 'Setup', icon: ICONS.brain },
   { id: 'instructions', label: 'Instructions', icon: ICONS.doc },
+  { id: 'skills', label: 'Skills', icon: ICONS.skill },
   { id: 'look', label: 'Look', icon: ICONS.palette },
   { id: 'stats', label: 'Stats', icon: ICONS.chart },
 ]
@@ -67,6 +68,10 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
   let draft = null
   let tab = 'setup'
   let advOpen = false // the Setup tab's Advanced fold
+  // the Skills tab (see drawSkills): the skills on the computer the agent runs on, asked for when the tab is shown
+  let skillsData = null // { home, skills: [{ name, description, from, also }], sources: [{ id, label, owns, dir }] }, or { home, error }
+  let skillsHasOpen = false // the fold of the ones its CLI gives every agent
+  let skillsQuery = ''
   let modelTyping = false // the Model row is a text field (a model the menu doesn't list)
   let reopen = null // name to open once it shows up in state (after add/rename)
   let stage = false // a new agent opens as a stage (drawStage), until More settings turns it into the sheet
@@ -451,11 +456,11 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     if (!force && editing && name !== editing && dirty() && !confirm('Discard your changes?')) return
     const a = name && agentNamed(name)
     original = a
-      ? { name: a.seed ?? a.name, home: a.home ?? '', area: a.area ?? '', prompt: a.prompt ?? '', images: a.images ?? [], provider: a.provider ?? 'claude', model: a.model ?? '', effort: a.effort ?? '', tier: a.tier ?? '', cwd: a.cwd ?? '', args: a.args ?? '', yolo: a.yolo, on: a.on, avatar: avatarOf(a), contextLimit: a.contextLimit ?? '', onContextLimit: a.onContextLimit ?? 'fresh', clones: a.clones || '', account: a.account ?? '' }
+      ? { name: a.seed ?? a.name, home: a.home ?? '', area: a.area ?? '', prompt: a.prompt ?? '', images: a.images ?? [], skills: a.skills ?? [], provider: a.provider ?? 'claude', model: a.model ?? '', effort: a.effort ?? '', tier: a.tier ?? '', cwd: a.cwd ?? '', args: a.args ?? '', yolo: a.yolo, on: a.on, avatar: avatarOf(a), contextLimit: a.contextLimit ?? '', onContextLimit: a.onContextLimit ?? 'fresh', clones: a.clones || '', account: a.account ?? '' }
       : null
     draft = original
       ? structuredClone(original)
-      : { name: '', home: '', area: '', prompt: '', images: [], provider: 'claude', model: '', effort: '', tier: '', cwd: '', args: '', yolo: store.get('clique.yolo') === '1', on: true, avatar: randomAvatar(), contextLimit: '', onContextLimit: 'fresh', clones: '', shared: '', account: '' }
+      : { name: '', home: '', area: '', prompt: '', images: [], skills: [], provider: 'claude', model: '', effort: '', tier: '', cwd: '', args: '', yolo: store.get('clique.yolo') === '1', on: true, avatar: randomAvatar(), contextLimit: '', onContextLimit: 'fresh', clones: '', shared: '', account: '' }
     if (home !== undefined && !a) draft.home = home
     editing = a ? a.name : ':new'
     stage = !a && !force
@@ -465,6 +470,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     if (selecting) setSelecting(false)
     // reopening after a save keeps the sheet as you left it: Advanced unfolded, scrolled where it was
     if (!force) advOpen = false
+    if (!force) (skillsHasOpen = false), (skillsQuery = '')
     modelTyping = false
     const scrolled = force && sheet.classList.contains('open') ? card.querySelector('.ed-pane.on')?.scrollTop ?? 0 : 0
     const opening = !sheet.classList.contains('open')
@@ -599,7 +605,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     // Q comes with every workspace (core/system-agent.js): you pick his brain, and the rest is who he is
     const sys = Boolean(live?.system)
     card.classList.toggle('ed-system', sys)
-    if (sys && (tab === 'instructions' || tab === 'look')) tab = 'setup'
+    if (sys && (tab === 'instructions' || tab === 'look' || tab === 'skills')) tab = 'setup'
     card.innerHTML = `
       <aside class="ed-id">
         <div class="ed-top"><span class="pd-state"></span></div>
@@ -615,7 +621,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
       </aside>
       <div class="ed-main">
         <header class="ed-head">
-          <div class="seg ed-tabs" role="tablist">${TABS.filter((t) => !sys || t.id === 'setup' || t.id === 'stats').map((t) => `<button role="tab" data-tab="${t.id}" ${t.id === 'stats' && !live ? 'disabled' : ''}>${t.icon}<span>${t.label}</span></button>`).join('')}</div>
+          <div class="seg ed-tabs" role="tablist">${TABS.filter((t) => !sys || t.id === 'setup' || t.id === 'stats').map((t) => `<button role="tab" data-tab="${t.id}" ${t.id === 'stats' && !live ? 'disabled' : ''}>${t.icon}<span>${t.label}</span>${t.id === 'skills' ? '<i class="n sk-count"></i>' : ''}</button>`).join('')}</div>
           <button class="icon sheet-x ed-close" data-act="back" title="Close (Esc)" aria-label="Close">${ICONS.close}</button>
         </header>
         <div class="ed-panes">
@@ -636,6 +642,10 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
             <div class="ed-pane-head"><p>Its system prompt, on top of the clique basics: what it owns, its bar, when to hand off.</p><button class="btn" data-act="write" title="Its own brain drafts them from its name and area">${ICONS.sparkles}<span>Write it</span></button></div>
             <textarea class="pd-prompt" data-k="prompt" placeholder="Leave it empty, or press Write it for a first draft from the name and area." aria-label="Instructions">${esc(d.prompt)}</textarea>
             <div class="refs"><div class="thumbs refs-thumbs"></div><button type="button" class="btn" data-ref title="Mockups, brand guides, screenshots: paste or drop them on the instructions too">${ICONS.plus}<span>Reference image</span></button></div>
+          </section>
+          <section class="ed-pane" data-pane="skills">
+            <div class="ed-pane-head"><p class="sk-lead"></p><button class="btn" data-act="add-skill">${ICONS.plus}<span>Add skill</span></button></div>
+            <div class="sk-body"></div>
           </section>
           <section class="ed-pane" data-pane="look">
             <div class="ed-pane-head"><p>Every option shows ${esc(d.name || 'it')} wearing it.</p><button class="btn" data-act="shuffle">${ICONS.dice}<span>Shuffle</span></button></div>
@@ -658,6 +668,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     drawWhere()
     drawFlags()
     drawLook()
+    drawSkills()
     drawAvatar()
     const prompt = card.querySelector('.pd-prompt')
     mountAttach({
@@ -679,6 +690,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     segmented(card.querySelector('.ed-tabs'), (b) => b.dataset.tab === tab)
     for (const p of card.querySelectorAll('.ed-pane')) p.classList.toggle('on', p.dataset.pane === tab)
     card.dataset.tab = tab // on Look, an agent that's off shows its colours: they're what you're choosing
+    if (tab === 'skills') loadSkills() // (asked each time it's shown: a skill made a moment ago is there)
   }
 
   function setTab(next) {
@@ -687,6 +699,100 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     if (editing !== ':new') store.set('clique.edTab', next)
     drawTab()
     if (next === 'instructions') card.querySelector('.pd-prompt')?.focus({ preventScroll: true })
+  }
+
+  // ---- Skills: the agent's own, on top of the ones its CLI gives every agent (core/skills.js) ----------------------
+  // A skill is a folder with a SKILL.md: instructions for one kind of work, read when a task calls for it. The tab
+  // lists the skills on the computer the agent runs on, in three groups: the agent's own (its switches on), the ones it
+  // could be given, and, folded, the ones its CLI gives every agent anyway (its own folder's: nothing to switch).
+  const cliOf = () => providerOf(draft.provider).cli ?? 'claude'
+  const cliName = () => ({ claude: 'Claude Code', codex: 'Codex' })[cliOf()] ?? providerOf(draft.provider).label
+  const skillComesWith = (skill) => [skill.from, ...(skill.also ?? [])].some((id) => skillsData?.sources?.find((s) => s.id === id)?.owns.includes(cliOf()))
+  const whereName = () => (draft.home ? (linkedHere(state.computers ?? {}).find((l) => l.slug === draft.home)?.name ?? draft.home) : THIS_COMPUTER)
+
+  async function loadSkills() {
+    const home = draft?.home ?? ''
+    const asked = editing
+    try {
+      const got = await clique.call('skills', home)
+      if (editing !== asked) return
+      skillsData = { home, ...got }
+    } catch (err) {
+      if (editing !== asked) return
+      // (a linked computer on a CLIque from before agents had skills of their own)
+      skillsData = { home, error: home && /isn't available over/.test(String(err?.message)) ? `${whereName()} runs an older CLIque, which has no skills per agent. Update it there.` : errorLine(err) }
+    }
+    drawSkills()
+  }
+
+  function drawSkills() {
+    const host = card.querySelector('.sk-body')
+    if (!host || !draft) return
+    const mine = draft.skills ?? []
+    const count = card.querySelector('.sk-count')
+    if (count) count.textContent = mine.length || ''
+    const who = draft.name.trim() || 'this agent'
+    card.querySelector('.sk-lead').textContent = `A skill is a folder of instructions for one kind of work, read when a task calls for it. Give ${who} the ones for its job: nobody else carries them.`
+    const add = card.querySelector('[data-act=add-skill]')
+    add.disabled = Boolean(draft.home)
+    add.title = draft.home ? `Skills are added on the computer they're on: do it on ${whereName()}` : 'A folder with a SKILL.md in it, copied into CLIque’s own skills'
+    const data = skillsData?.home === (draft.home ?? '') ? skillsData : null
+    if (!data) return void morph(host, '<p class="sk-note">Looking for skills…</p>')
+    if (data.error) return void morph(host, `<p class="sk-note">${esc(data.error)}</p>`)
+    const all = data.skills
+    const byName = new Map(all.map((s) => [s.name, s]))
+    const label = (id) => data.sources.find((s) => s.id === id)?.label ?? id
+    const q = skillsQuery.trim().toLowerCase()
+    const hit = (s) => !q || s.name.includes(q) || (s.description ?? '').toLowerCase().includes(q)
+    const own = mine.map((name) => byName.get(name) ?? { name, missing: true }).filter(hit)
+    const more = all.filter((s) => !mine.includes(s.name) && !skillComesWith(s) && hit(s))
+    const has = all.filter((s) => !mine.includes(s.name) && skillComesWith(s) && hit(s))
+    const row = (s, on, { fixed = false } = {}) => {
+      const anyway = on && !s.missing && skillComesWith(s)
+      const tag = s.missing ? `<em class="sk-tag needs">Not on ${esc(whereName())}</em>` : anyway ? `<em class="sk-tag" title="It’s in ${esc(cliName())}’s own folder, so every ${esc(cliName())} agent has it">${esc(cliName())} gives it this anyway</em>` : `<em class="sk-tag">${esc(label(s.from))}</em>`
+      const gone = s.from === 'clique' && !draft.home ? `<button type="button" class="icon sk-x" data-skill-remove="${esc(s.name)}" title="Remove it from CLIque’s skills" aria-label="Remove ${esc(s.name)} from CLIque’s skills">${ICONS.trash}</button>` : ''
+      return `<label class="sk-row${s.missing ? ' missing' : ''}${fixed ? ' fixed' : ''}"><span class="sk-t"><b>${esc(s.name)}</b><small title="${esc(s.description ?? '')}">${esc(s.missing ? 'It starts without this one. Add the skill here, or switch it off.' : s.description || 'No description in its SKILL.md.')}</small></span>${tag}${gone}${fixed ? '' : `<input type="checkbox" class="switch" data-skill="${esc(s.name)}" ${on ? 'checked' : ''} aria-label="${esc(s.name)}">`}</label>`
+    }
+    const group = (title, rows, n) => (rows.length ? `<h4 class="section-label">${title}<small>${n ?? rows.length}</small></h4><div class="ed-list group-list sk-list">${rows.join('')}</div>` : '')
+    const search = all.length + mine.length > 8 || q ? `<label class="field sk-search">${ICONS.search}<input type="search" data-skill-q value="${esc(skillsQuery)}" placeholder="Find a skill" spellcheck="false" autocomplete="off" aria-label="Find a skill"></label>` : ''
+    const none = !own.length && !more.length && !has.length
+    morph(host, `${search}
+      ${group(`${esc(draft.name.trim() || 'Its')}${draft.name.trim() ? '’s' : ''} skills`, own.map((s) => row(s, true)))}
+      ${!own.length && !q ? `<p class="sk-note">None of its own yet.${more.length ? ' Switch one on below, or add one.' : ' Add one: a folder with a SKILL.md in it.'}</p>` : ''}
+      ${group('Skills to give it', more.map((s) => row(s, false)))}
+      ${has.length ? `<div class="ed-adv group-list sk-has ${skillsHasOpen ? 'open' : ''}">
+          <button type="button" class="ed-adv-head" data-act="skills-has" aria-expanded="${skillsHasOpen}"><i class="ed-adv-chev">${ICONS.chevron}</i><b>${esc(cliName())} gives every agent ${has.length} ${q ? 'of these' : 'more'}</b><span class="ed-adv-sum">${q ? '' : 'the ones in its own folder'}</span></button>
+          ${skillsHasOpen ? `<div class="sk-list">${has.map((s) => row(s, false, { fixed: true })).join('')}</div>` : ''}
+        </div>` : ''}
+      ${none ? `<p class="sk-note">${q ? 'No skill matches.' : `No skills on ${esc(whereName())} yet.`}</p>` : ''}`)
+  }
+
+  // Add skill…: a folder with a SKILL.md, copied into CLIque's own, and given to this agent.
+  async function addSkillHere() {
+    const msg = card.querySelector('.pd-msg')
+    msg.textContent = ''
+    try {
+      const name = await clique.call('addSkill')
+      if (!name) return
+      if (!draft.skills.includes(name)) draft.skills = [...draft.skills, name]
+      syncSave()
+      await loadSkills()
+    } catch (err) {
+      msg.textContent = errorLine(err)
+    }
+  }
+
+  async function removeSkillHere(name) {
+    const users = state.agents.filter((a) => !a.home && (a.skills ?? []).includes(name) && a.name !== editing).map((a) => displayName(a))
+    if (!confirm(`Remove "${name}" from CLIque’s skills? Its folder in ~/.clique/skills is deleted.${users.length ? ` ${users.join(', ')} ${users.length === 1 ? 'has' : 'have'} it too, and will start without it.` : ''}`)) return
+    try {
+      await clique.call('removeSkill', name)
+      draft.skills = draft.skills.filter((n) => n !== name)
+      syncSave()
+      await loadSkills()
+    } catch (err) {
+      card.querySelector('.pd-msg').textContent = errorLine(err)
+    }
   }
 
   // Under its name, a few plain facts: how full its conversation is (red only when nearly full), what it has cost,
@@ -1042,6 +1148,10 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
   }
 
   card.addEventListener('input', (e) => {
+    if ('skillQ' in e.target.dataset) {
+      skillsQuery = e.target.value
+      return drawSkills()
+    }
     if ('limitK' in e.target.dataset) {
       const k = Math.round(Number(e.target.value))
       draft.contextLimit = k >= 10 ? k * 1000 : ''
@@ -1058,6 +1168,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     draft[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value
     if (k === 'model') drawEffortOnly()
     if (k === 'name' && !stage) card.querySelector('.ed-pane[data-pane=look] .ed-pane-head p').textContent = `Every option shows ${draft.name || 'it'} wearing it.`
+    if (k === 'name' && !stage) drawSkills() // (the Skills tab says whose they are)
     if (k === 'on' && !stage) card.querySelector('[data-k=on]').closest('.ed-row').querySelector('small').textContent = onHint()
     syncSave()
   })
@@ -1088,6 +1199,12 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
   })
 
   card.addEventListener('change', (e) => {
+    if ('skill' in e.target.dataset) {
+      const name = e.target.dataset.skill
+      draft.skills = e.target.checked ? [...draft.skills.filter((n) => n !== name), name] : draft.skills.filter((n) => n !== name)
+      drawSkills()
+      return syncSave()
+    }
     if ('fastTier' in e.target.dataset) {
       draft.tier = e.target.checked ? 'fast' : 'default'
       return syncSave()
@@ -1153,8 +1270,12 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
       drawAvatar(true)
       return syncSave()
     }
+    const gone = e.target.closest('[data-skill-remove]')
+    if (gone) return void (e.preventDefault(), removeSkillHere(gone.dataset.skillRemove)) // (inside the row's label: not its switch)
     const act = e.target.closest('[data-act]')?.dataset.act
     if (act === 'back') close()
+    if (act === 'add-skill') addSkillHere()
+    if (act === 'skills-has') (skillsHasOpen = !skillsHasOpen), drawSkills()
     if (act === 'advanced') setAdvanced(!advOpen)
     if (act === 'model') modelMenu(e.target.closest('[data-act]'))
     if (act === 'accounts') onAccounts?.()

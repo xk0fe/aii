@@ -10,7 +10,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { HOME, ATTACHMENTS } from './hub.js'
 import { keptAs } from './attachments.js'
-import { packAgents, unpackAgents } from './pack.js'
+import { packAgents, unpackAgents, takeSkills } from './pack.js'
 import { expandEnv } from './providers.js'
 import { accountEnv } from './accounts.js'
 import { WINDOWS, expand, real, sizeOf, portable, claudeSlug, claudeProject, sessionRoot, sessionOf } from './sessions.js'
@@ -261,6 +261,7 @@ export function moveIn(hub, token, out, { name, folder, on, from, shared, join }
     if (join) {
       hub.space.join(name, { ...(folder && { folder }), off: true })
       hub.saveConfig()
+      takeSkills(out.pack, out.pack.agents[0]?.skills) // its skills come along, where this computer hasn't got them
       added = name
       const stats = out.pack.agents[0]?.stats
       if (stats && !hub.stats[name]) (hub.stats[name] = { ...stats, days: { ...stats.days } }), hub.saveStats()

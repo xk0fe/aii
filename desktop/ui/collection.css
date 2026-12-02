@@ -250,6 +250,33 @@ html[data-os=win] .ed { height: min(720px, calc(100vh - 104px)); }
 .ed-pc { display: inline-flex; align-items: center; gap: 7px; flex: 1; min-width: 0; font-size: 13px; }
 .ed-pc svg { width: 16px; height: 16px; color: var(--fg3); flex: none; }
 .ed-pc small { color: var(--fg3); font-size: 12.5px; }
+/* Skills: the agent's own, the ones it could be given, and (folded) the ones its CLI gives every agent. A row is a
+   skill: its name, what it's for in a line, where it comes from, its switch. */
+.sk-body { display: flex; flex-direction: column; min-height: 0; }
+.sk-body > .section-label { flex: none; margin-top: 14px; }
+.sk-body > .section-label:first-child { margin-top: 2px; }
+.sk-body > .section-label small { margin-left: 6px; font-weight: 400; color: var(--fg3); font-variant-numeric: tabular-nums; }
+.sk-note { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--fg2); }
+.sk-search { flex: none; display: flex; align-items: center; gap: 7px; height: 28px; margin: 0 0 6px; padding: 0 9px; color: var(--fg3); cursor: text; }
+.sk-search > svg { width: 15px; height: 15px; flex: none; }
+.sk-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; padding: 0; background: none; font-size: 13px; color: var(--fg); user-select: text; }
+.sk-search:focus-within { box-shadow: var(--focus-ring); }
+.sk-row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 7px 12px 7px 16px; cursor: pointer; }
+.sk-row.fixed { cursor: default; }
+.sk-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sk-t b { font: 500 12.5px var(--mono); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-t small { font-size: 12px; line-height: 1.35; color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-tag { flex: none; max-width: 40%; font-size: 12px; font-style: normal; color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sk-tag.needs { color: var(--needs-ink); }
+.sk-row.missing .sk-t b { color: var(--fg2); }
+.sk-x { flex: none; width: 24px; height: 24px; opacity: 0; transition: opacity var(--t-quick); }
+.sk-x svg { width: 14px; height: 14px; }
+.sk-row:hover .sk-x, .sk-x:focus-visible { opacity: 1; }
+.sk-has { margin-top: 14px; }
+.sk-has .sk-list { box-shadow: inset 0 1px 0 var(--line); }
+.sk-has .sk-list > * + * { box-shadow: inset 0 1px 0 var(--line); }
+.ed-tabs .sk-count:empty { display: none; }
+
 .limit-note { margin: 0; padding: 0 16px 10px; font-size: 12px; line-height: 1.4; color: var(--fg2); }
 .limit-note.past { color: var(--needs-ink); }
 
