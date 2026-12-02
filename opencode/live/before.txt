@@ -1,0 +1,5 @@
+>> you: Run the shell command `echo hello-from-opencode` and reply with what it printed.
+send: queued for @pax (stopped, 1 waiting)
+status: stopped
+   -- pax: can't start: it's set to run "opencode", which CLIque doesn't know how to run. Pick another model for it in its settings
+providers it knows: claude, codex, glm, pi, local

@@ -1,0 +1,26 @@
+
+>> you -> pax: Run the shell command `echo hello-from-opencode`, then write the single word done into a file named notes.txt with your write tool. Reply with what the command printed, in one line.
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+   .. pax: waiting
+   ?? card: Run a command | echo hello-from-opencode | always: Always allow Bash(echo *) this session
+   -> Deny, with a note
+   .. pax: working
+   .. pax: idle
+   .. pax: working
+   .. pax: waiting
+   ?? card: Run a command | printf 'hello' | always: Always allow Bash(printf *) this session
+   -> Allow
+   .. pax: working
+   .. pax: working (Bash · printf 'hello')
+   .. pax: waiting (Bash · printf 'hello')
+   ?? card: Edit notes.txt | @@ -0,0 +1,1 @@ | always: Always allow Edit(*) this session
+   -> Allow
+   .. pax: working (Bash · printf 'hello')
+   .. pax: working (Write · notes.txt)
+   .. pax: idle
+<< pax: hello
+   notes.txt: "done"
+cards: Run a command -> denied: not echo: print the word hello with printf instead / Run a command -> allowed / Edit notes.txt -> allowed
+what CLIque knows: {"session":"ses_dcb39720affepy8X74QMhQOryL","tasks":2,"context":{"used":19720,"size":200000,"pct":10}}

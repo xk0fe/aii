@@ -1,0 +1,9 @@
+
+>> you -> pax: Reply with the single word ready.
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+   -- pax: is answering on opencode/big-pickle, not anthropic/claude-sonnet-4-5 as it's set: opencode took another model. If that wasn't you in its terminal, it can't run anthropic/claude-sonnet-4-5 here: connect its provider there (/connect), or pick another model in its settings
+   .. pax: idle
+<< pax: ready
+status after the error: idle

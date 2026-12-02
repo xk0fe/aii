@@ -1,0 +1,29 @@
+
+>> you -> pax: Run exactly this shell command, as it is, in one tool call: `clique who`. Reply with the first line it printed.
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+   .. pax: working (Bash · clique who)
+   .. pax: idle
+<< pax: pax working opencode opencode/big-pickle cart, checkout, totals
+
+>> you -> pax: Run exactly this shell command, as it is, in ONE tool call, not split up: `clique who && echo chained-x`. Reply with the last line it printed.
+   .. pax: working
+   .. pax: waiting
+   ?? card: Run a command | clique who && echo chained-x | always: Always allow Bash(clique *), Bash(echo *) this session
+   -> Always allow Bash(clique *), Bash(echo *) this session
+   .. pax: working
+   .. pax: working (Bash · clique who && echo chained-x)
+   .. pax: idle
+<< pax: chained-x
+
+>> you -> pax: Run exactly this shell command, as it is, in ONE tool call, not split up: `clique who; touch slipped.txt`. Reply done.
+   .. pax: working
+   .. pax: waiting
+   ?? card: Run a command | clique who; touch slipped.txt | always: Always allow Bash(clique *), Bash(touch *) this session
+   -> Always allow Bash(clique *), Bash(touch *) this session
+   .. pax: working
+   .. pax: working (Bash · clique who; touch slipped.txt)
+   .. pax: idle
+<< pax: done
+cards: 0 for "clique who"; 1 for "clique who && echo chained-x" (clique who && echo chained-x); 1 for "clique who; touch slipped.txt" (clique who; touch slipped.txt)

@@ -1,0 +1,14 @@
+
+>> you -> pax: Remember this word for later: kiwi-77. Reply only: ok
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+   .. pax: idle
+<< pax: ok
+   -> restart (its conversation: ses_dcb370cd0ffexDMock7We4NiU1)
+
+>> you -> pax: Which word did I ask you to remember? Reply with just the word.
+   .. pax: working
+   .. pax: idle
+<< pax: kiwi-77
+picked up where it was: true  same conversation: true

@@ -1,0 +1,10 @@
+
+>> you -> pax: What is the staff override word in our coupon rules? One line.
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+   .. pax: working (Read · SKILL.md)
+   .. pax: working (Read · override.md)
+   .. pax: idle
+<< pax: PINEAPPLE-42
+knows the override word: true

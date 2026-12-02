@@ -1,0 +1,31 @@
+   .. pax: starting
+   -- task #1: filed 
+   -- pax: started a new conversation for #1
+   -- task #1: fixing pax
+   .. pax: idle
+   .. pax: working
+   .. pax: working (Grep · 0.335|round|total|totals)
+   .. pax: working (Bash · find . -name '*totals*' -not -path './.git/*' | head -20)
+   .. pax: working (Bash · pwd && git branch --show-current)
+   .. pax: working (Glob · **/*cart*test*)
+   .. pax: working (Bash · rg -n "total\(|round\(" --glob '*.js' | head -30)
+   .. pax: working (Bash · node --input-type=module -e "import { total } from './cart/t)
+   .. pax: working (Edit · totals.js)
+   .. pax: working (Bash · node --input-type=module -e "import { total } from './cart/t)
+   .. pax: working (Bash · clique task done 1 "Totals rounded each line before summing,)
+   -- task #1: fixed Totals rounded each line before summing, so three 0.335 items gave 1.02. cart/totals.js now sums unrounded line values a
+   .. pax: idle
+<< pax: Fixed and reported. - Cause: `cart/totals.js` rounded every line, so 3 × 0.335 became 3 × 0.34 = 1.02. - Fix: sum raw line values, round once on the total → 1.01. - Verified by running it: 3×0.335 → 1.01, 19.99×2 + 5.50 → 45.48, empty → 0. - `clique task done 
+
+== the task == {"status":"check","fixer":"pax","fix":"Totals rounded each line before summing, so three 0.335 items gave 1.02. cart/totals.js now sums unrounded line values and rounds once with round(), giving 1.01.","files":{"cart/totals.js":1},"lines":{"cart/totals.js":[2,2]}}
+--- cart/totals.js  [changed]  +2 -2
+@@ -3 +3 @@
+ export function total(lines) {
+   let sum = 0
+   for (const line of lines) {
+-    sum += round(line.price * line.quantity)
++    sum += line.price * line.quantity
+   }
+-  return sum
++  return round(sum)
+ }

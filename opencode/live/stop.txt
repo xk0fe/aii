@@ -1,0 +1,14 @@
+
+>> you -> pax: Run the shell command `sleep 45` and then tell me it finished.
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+   -> Stop
+   .. pax: idle
+   -- clique: you stopped @pax
+after Stop: idle; replies: 0 (none: its turn was stopped)
+
+>> you -> pax: Reply with the single word ready.
+   .. pax: working
+   .. pax: idle
+<< pax: ready

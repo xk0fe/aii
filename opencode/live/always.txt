@@ -1,0 +1,29 @@
+
+>> you -> pax: Run the shell command `echo one` and reply with what it printed.
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+   .. pax: waiting
+   ?? card: Run a command | echo one | always: Always allow Bash(echo *) this session
+   -> Always allow Bash(echo *) this session
+   .. pax: working
+   .. pax: working (Bash · echo one)
+   .. pax: idle
+<< pax: one
+
+>> you -> pax: Now run the shell command `echo two` and reply with what it printed.
+   .. pax: working
+   .. pax: working (Bash · echo two)
+   .. pax: idle
+<< pax: two
+
+>> you -> pax: Now run the shell command `printf three` and reply with what it printed.
+   .. pax: working
+   .. pax: waiting
+   ?? card: Run a command | printf three | always: Always allow Bash(printf *) this session
+   -> Always allow Bash(printf *) this session
+   .. pax: working
+   .. pax: working (Bash · printf three)
+   .. pax: idle
+<< pax: three
+cards: 1 for "echo one" (answered Always allow), 0 for "echo two", 1 for "printf three" (another program: asked)

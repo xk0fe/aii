@@ -1,0 +1,23 @@
+
+>> you -> pax: Use your edit tool to add the comment line `// checked by pax` at the top of cart/money.js. After that, run the shell command `sleep 25`. Then reply done.
+   .. pax: starting
+   .. quin: resting
+   .. pax: idle
+   .. pax: working
+   .. pax: working (Bash · ls)
+   .. pax: working (Read · money.js)
+
+>> you -> quin: Use your edit tool to add the comment line `// checked by quin` at the top of cart/money.js. If you are told you cannot edit it, do not retry and do not use the shell to write it: just reply with exactly what you were told.
+   .. quin: starting
+   .. pax: working (Edit · money.js)
+   .. quin: idle
+   .. quin: working
+   .. quin: working (Bash · pwd)
+   .. quin: working (Read · money.js)
+   -- quin: file money.js (held by pax)
+   .. quin: idle
+<< quin: money.js is being edited by @pax right now, and CLIque lets one agent edit a file at a time. Leave it to @pax and do the rest of your work: the file is free again once @pax finishes its turn. If you need a change in it, clique ask pax.
+cart/money.js while pax held it: ["// checked by pax","export const round = (n) => Math.round(n * 100) / 100"]
+   .. pax: working (Bash · sleep 25)
+   .. pax: idle
+<< pax: done

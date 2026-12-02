@@ -1,0 +1,12 @@
+
+>> you -> pax: Run the shell command `echo hello-from-opencode`, then write the single word done into a file named notes.txt with your write tool. Reply with what the command printed, in one line.
+   .. pax: starting
+   .. pax: idle
+   .. pax: working
+   .. pax: working (Bash · echo hello-from-opencode)
+   .. pax: working (Write · notes.txt)
+   .. pax: idle
+<< pax: hello-from-opencode
+   notes.txt: "done"
+cards: (none)
+what CLIque knows: {"session":"ses_dcb2c1267ffeDWLA1tTXkMfywG","tasks":1,"context":{"used":21583,"size":200000,"pct":11}}
