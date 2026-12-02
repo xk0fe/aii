@@ -1,5 +1,16 @@
 // How to launch each agent CLI. An adapter returns { file, args } for the pty, and optionally
 // readyAfter (ms) when the CLI doesn't announce itself at startup, and env for it. Providers pick an adapter by "cli".
+//
+// What a CLI needs to be one of CLIque's (see pi below, the newest, and docs/guide.md "Another agent CLI"):
+//   - a way to tell CLIque what the agent is doing, as it happens: when its session starts, when it takes a prompt,
+//     each tool call, when its turn ends and with what words. Claude Code and Codex run a hook command for each, which
+//     posts it to the hub; pi loads an extension that does (bin/clique-pi.mjs). The hub reads one shape, Claude Code's.
+//   - a way to stop a file tool before it writes (one editor per file), and to ask you before it acts when the agent
+//     isn't in YOLO mode: a hook whose answer the CLI obeys.
+//   - instructions added to its system prompt (the clique basics and the agent's own), a model and an effort to pick,
+//     and a conversation that can be named ahead and picked up again.
+//   - its place in core/providers.js (the provider and its models), core/sessions.js (where it keeps a conversation,
+//     for an agent that moves) and core/skills.js (the skill folder it reads by itself).
 // trust: its "do you trust this folder?" question as it looks on screen, with escapes and spaces taken out: `ask` spots
 // the question, `yes` and `no` are its two answers, and `pointer` is what it draws before the one that's selected
 // (Hub.pickTrust answers it from the chat by moving that).
@@ -46,7 +57,8 @@ const claudeHook = (kind, seconds, { platform, bin }) =>
 const codexHook = (kind, seconds, { platform }) => (platform === 'win32' ? `clique-hook ${kind}${seconds ? ` ${seconds - 10}` : ''}` : POSIX[kind](seconds))
 // How long each CLI's hook waits, in seconds. Claude shows its own dialog meanwhile (answer in either place), so
 // it can wait a day. Codex shows nothing until the hook is done: after half an hour it asks in its terminal.
-export const ASK_WAIT = { claude: 86400, codex: 1800 }
+// pi asks through CLIque alone (it has no permission prompts of its own), so its card waits as long as Claude's.
+export const ASK_WAIT = { claude: 86400, codex: 1800, pi: 86400 }
 const CLAUDE_WAIT = ASK_WAIT.claude
 const CODEX_WAIT = ASK_WAIT.codex
 // Claude Code's status line tells CLIque how full the context is (bin/clique-status). Yours keeps showing if you
@@ -240,6 +252,28 @@ export const adapters = {
         '-c', `hooks.PreToolUse=[{hooks=[{type="command",command=${toml(codexHook('lease', 0, where))},timeout=5}]}]`,
         // Command-line hooks would otherwise wait on a "trust these hooks" prompt every launch.
         '--dangerously-bypass-hook-trust',
+      ],
+    }
+  },
+
+  // pi (github.com/earendil-works/pi, MIT): an open-source coding agent that runs on whichever model providers you
+  // signed it in to. It has no hooks that run a command: it loads extensions, so CLIque's side is one (bin/clique-pi.mjs,
+  // given with -e), which reports what Claude Code's hooks report and asks what they ask. pi itself never asks before
+  // it runs a command or writes a file; the extension does, with a card in the chat, unless the agent is in YOLO mode.
+  pi(a, { resume, session, bin, checks, skills }) {
+    return {
+      file: 'pi',
+      // CLIQUE_YOLO: what the extension goes by. CLIQUE_ASK_WAIT: how long a card of its waits for you.
+      env: { CLIQUE_YOLO: a.yolo ? '1' : '', CLIQUE_ASK_WAIT: String(ASK_WAIT.pi) },
+      args: [
+        // one flag for both: pi takes up the conversation of that id in this folder, and starts it when there's none
+        '--session-id', resume ?? session,
+        ...(a.model ? ['--model', a.model] : []),
+        ...(a.effort ? ['--thinking', a.effort] : []),
+        '--append-system-prompt', prompt(a, checks, skills?.index),
+        '-e', path.join(bin, 'clique-pi.mjs'),
+        // its own skills, each as pi takes one more: they show up among its skills like any other
+        ...(skills?.paths ?? []).flatMap((dir) => ['--skill', dir]),
       ],
     }
   },

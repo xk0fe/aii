@@ -40,6 +40,14 @@ export const BUILT_IN = {
     models: ['glm-5.1', 'glm-5-turbo', 'glm-4.7'],
     efforts: [],
   },
+  // pi: an open-source coding agent (github.com/earendil-works/pi), with the models of every provider you signed it in
+  // to. Its models are "provider/model", as pi lists them (filled from `pi --list-models` once it's added).
+  pi: {
+    label: 'Pi',
+    cli: 'pi',
+    models: [],
+    efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], // pi's thinking levels
+  },
   // Open-weight models on your machine through Ollama, driven by Codex.
   local: {
     label: 'Ollama',
@@ -103,11 +111,40 @@ export function discoverCodex() {
   })
 }
 
+// pi says which models it can run right now: the ones of the providers it's signed in to, a row each ("provider  model
+// context  max-out  thinking  images"). -> { models: ['anthropic/claude-sonnet-5', …] } or null when pi isn't there.
+export function discoverPi({ run = execFile, env = process.env } = {}) {
+  return new Promise((resolve) => {
+    let pi
+    try {
+      pi = resolveCommand('pi', ['--list-models'], env)
+    } catch {
+      return resolve(null)
+    }
+    const done = (err, stdout) => resolve(err ? null : { models: piModels(stdout) })
+    try {
+      const child = run(pi.file, pi.args, { timeout: 20000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, env: { ...env, PI_OFFLINE: '1' } }, done)
+      child?.stdin?.end() // (pi reads a prompt from its input when there is one)
+    } catch (e) {
+      done(e)
+    }
+  })
+}
+
+// `pi --list-models`, read: every row after the header is a provider and a model.
+export function piModels(text) {
+  const rows = String(text ?? '').split(/\r?\n/).map((line) => line.trim().split(/\s+/))
+  const head = rows.findIndex((r) => r[0] === 'provider' && r[1] === 'model')
+  if (head < 0) return []
+  return [...new Set(rows.slice(head + 1).filter((r) => r.length >= 2 && /^[\w.-]+$/.test(r[0]) && /^[\w.:@/-]+$/.test(r[1])).map((r) => `${r[0]}/${r[1]}`))].slice(0, PI_MODELS_MAX)
+}
+export const PI_MODELS_MAX = 200
+
 // ---- which providers the model picker offers --------------------------------------------------------------------
-// Claude and Codex always, and providers of your own (config.json "providers"). GLM and Ollama wait behind "Add
+// Claude and Codex always, and providers of your own (config.json "providers"). GLM, Ollama and Pi wait behind "Add
 // provider…" until you add one (config.json "addedProviders": ["glm"]); one an agent of yours already runs on (a shared
 // agent's, or a workspace's own) counts as added, so it stays where it was.
-export const OPTIONAL = ['glm', 'local']
+export const OPTIONAL = ['glm', 'local', 'pi']
 
 const listOf = (v) => (Array.isArray(v) ? v : [])
 
@@ -154,11 +191,17 @@ export function keepProvidersInUse(cfg) {
   return true
 }
 
-// What GLM or Ollama needs, looked at now (Add provider… says it in words): GLM your Z.ai key in your environment;
+// What GLM, Ollama or Pi needs, looked at now (Add provider… says it in words): GLM your Z.ai key in your environment;
+// Pi itself, installed and signed in;
 // Ollama the Ollama app running on this computer, where Codex reaches it (its port, unless CODEX_OSS_PORT or
 // CODEX_OSS_BASE_URL moves it). The CLI each runs through is the first-run check's (core/setup.js).
-export async function checkProvider(id, { env = process.env, fetch = globalThis.fetch, timeout = 1500 } = {}) {
+export async function checkProvider(id, { env = process.env, fetch = globalThis.fetch, timeout = 1500, pi = discoverPi } = {}) {
   if (id === 'glm') return { id, key: Boolean(env.ZAI_API_KEY) }
+  // Pi: installed, and signed in to at least one provider (it lists a model only when it could run it)
+  if (id === 'pi') {
+    const found = await pi({ env })
+    return { id, installed: Boolean(found), models: found?.models.length ?? 0 }
+  }
   if (id !== 'local') throw new Error('CLIque has no such provider to add')
   const base = String(env.CODEX_OSS_BASE_URL?.trim() || `http://127.0.0.1:${Number(env.CODEX_OSS_PORT) || 11434}`).replace(/\/$/, '').replace(/\/v1$/, '')
   try {

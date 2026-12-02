@@ -7,7 +7,7 @@ import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { SYSTEM_AGENT, SYSTEM_AGENT_CHOICES, systemAgentHello } from './system-agent.js'
 import { adapters, ASK_WAIT, RESUME_ASK, TRUST } from './adapters.js'
-import { providersFrom, expandEnv, discoverCodex } from './providers.js'
+import { providersFrom, expandEnv, discoverCodex, discoverPi, isOffered } from './providers.js'
 import { accountsIn, accountOf, accountEnv, accountArgs, accountDir, prepare as prepareAccount } from './accounts.js'
 import { sessionOf, sessionRoot } from './sessions.js'
 import { generatePrompt, quickAsk } from './promptgen.js'
@@ -21,7 +21,7 @@ import { fromStatusLine, fromCodexLog, codexLog, againstLimit, tokens as tokenCo
 import { callResult } from './transcript.js'
 import { screenOf, dialogOf, keyToward, screenTail } from './screen.js'
 import { asksSomething, echoOf, familyOf as familyName, forClients, gistOf, inThread, nothingNew, stampAll, threadDigest, threadFields } from './threads.js'
-import { processes, tree, noteworthy, readGroups, readSpans, leftovers, exempt, gitBash, prefixWorks, stop as stopProcesses, summary } from './procs.js'
+import { processes, tree, groupsOf, noteworthy, readGroups, readSpans, leftovers, exempt, gitBash, prefixWorks, stop as stopProcesses, summary } from './procs.js'
 import { Config } from './config.js'
 import { HOME, movedPath, movedImages } from './home.js'
 import { ROOT, GENERAL, channelName, dirOf, space, forget, renameShared, sharedNames, settle } from './workspaces.js'
@@ -426,6 +426,14 @@ export class Hub extends EventEmitter {
   apply() {
     const before = new Map([...this.agents].map(([n, a]) => [n, [this.launchKey(a), a.contextLimit, a.onContextLimit]]))
     this.providers = providersFrom(this.config, this.cfg.discovered)
+    // Pi, once it's added (or an agent runs on it): the models it can run are asked of it, once
+    if (this.url && isOffered('pi', this.config)) {
+      this.cfg.discoveringPi ??= discoverPi().then((pi) => {
+        if (!pi?.models.length) return void (this.cfg.discoveringPi = null) // (not there, or signed in to nothing yet: asked again next time)
+        this.cfg.discovered.pi = pi
+        this.loadConfig()
+      })
+    }
     this.space = space(this.config, this.ws) ?? space({ workspaces: [{ id: this.ws, of: 'gone' }] }, this.ws) // no agents once it's gone from config.json
     const list = this.space.agents
     for (const c of list) if (c.system) this.dressSystemAgent(c)
@@ -795,7 +803,7 @@ export class Hub extends EventEmitter {
   // A first draft of an agent's instructions, written by its own brain from its name and area.
   draftPrompt(agent) {
     const provider = this.providers[agent.provider ?? 'claude']
-    if (!provider) throw new Error(`CLIque doesn't know how to run "${agent.provider}": pick Claude Code or Codex`)
+    if (!provider) throw new Error(`CLIque doesn't know how to run "${agent.provider}": pick another model for it`)
     if (provider.missing.length) throw new Error(`${provider.label} needs ${provider.missing.join(', ')} in your shell environment`)
     const teammates = [...this.agents.values()].filter((a) => a.name !== agent.name && !a.cloneOf).map((a) => `${a.name} (${a.area || 'general'})`).join(', ')
     return generatePrompt(agent, provider, teammates)
@@ -879,7 +887,7 @@ export class Hub extends EventEmitter {
       this.setStatus(a, 'stopped')
       this.post({ kind: 'event', from: a.name, text })
     }
-    if (!adapter) return fail(`can't start: it's set to run "${a.provider}", which CLIque doesn't know how to run. Pick Claude Code or Codex for it in its settings`)
+    if (!adapter) return fail(`can't start: it's set to run "${a.provider}", which CLIque doesn't know how to run. Pick another model for it in its settings`)
     if (provider.missing.length) return fail(`${provider.label} needs ${provider.missing.join(', ')} in your shell environment`)
     // the account it runs on (core/accounts.js): its CLI is pointed at that sign-in's folder
     const account = this.accountOf(a)
@@ -943,7 +951,9 @@ export class Hub extends EventEmitter {
       // its own group first: what the CLI starts without a group of its own lands there
       const pid = this.runner.pid?.(a.name)
       if (pid) fs.writeFileSync(groups, `${pid} ${Math.floor(Date.now() / 1000)}\n`)
-      this.runs.set(run, { name: a.name, file: groups, pid, at: 0 })
+      // (helpers: pi's extensions start programs of their own as it starts, a broker that several pi sessions share,
+      // say. Those aren't the agent's to be stopped with it: see noteGroups)
+      this.runs.set(run, { name: a.name, file: groups, pid, at: 0, ...(provider.cli === 'pi' && { helpers: new Set() }) })
       a.run = run
       a.keyed = run // this CLI has a key of its own (see legacy)
       a.launchedAt = Date.now()
@@ -975,6 +985,7 @@ export class Hub extends EventEmitter {
       this.post({ kind: 'event', from: a.name, text: `starts without ${r.missing.length === 1 ? `its skill ${missing}, which isn't` : `${r.missing.length} of its skills (${missing}), which aren't`} on this computer. Add ${r.missing.length === 1 ? 'it' : 'them'} under Skills in its sheet, or take ${r.missing.length === 1 ? 'it' : 'them'} off its list` })
     }
     a.skillsMissing = missing
+    if (cli === 'pi') return r.give.length ? { paths: r.give.map((s) => s.dir) } : undefined // (pi takes a skill's folder: --skill)
     if (cli !== 'claude') return r.give.length ? { index: skillsIndex(r.give) } : undefined
     try {
       const plugin = pluginFor(key, r.give)
@@ -2527,14 +2538,25 @@ export class Hub extends EventEmitter {
   // conversation), whatever is still in those groups is stopped: the dev server it started with &, the simulator helpers.
 
   // Groups bin/clique-sh doesn't see: what the CLI starts itself, and every command of a CLI without a shell prefix (Codex).
-  noteGroups(a) {
+  noteGroups(a, event) {
     const run = this.runs.get(a.run)
     if (run && !run.pid) run.pid = this.runner.pid?.(a.name) // the terminal host says it a moment after the start
-    if (!run?.pid || Date.now() - run.at < TREE_CHECK) return
+    // A CLI whose own extensions start programs (pi): whatever its tree has before its first prompt was taken is the
+    // CLI's, not something the agent ran, and is left alone when the agent's CLI ends. Looked at as the session starts
+    // and, whatever the last look, once more as the first prompt comes in: no tool has run yet.
+    const early = run?.helpers && !run.prompted
+    if (early && event === 'UserPromptSubmit') run.prompted = true
+    if (!run?.pid || (Date.now() - run.at < TREE_CHECK && !early)) return
     run.at = Date.now()
     // listing them is slow on Windows: every agent's look shares one list for a while
-    processes({ maxAge: TREE_CHECK / 2 }).then((procs) => {
-      const lines = noteworthy(procs, run.pid, readGroups(run.file))
+    processes({ maxAge: early ? 0 : TREE_CHECK / 2 }).then((procs) => {
+      if (early) {
+        for (const g of groupsOf(procs, run.pid).keys()) if (g !== run.pid) run.helpers.add(g)
+        return
+      }
+      const known = readGroups(run.file)
+      for (const g of run.helpers ?? []) if (!known.has(g)) known.set(g, 1) // (its CLI's own: never written down as the agent's)
+      const lines = noteworthy(procs, run.pid, known)
       if (lines) fs.appendFile(run.file, lines, () => {})
     })
   }
@@ -2548,6 +2570,7 @@ export class Hub extends EventEmitter {
     const groups = readGroups(run.file)
     const spans = readSpans(run.file)
     fs.rm(run.file, { force: true }, () => {})
+    for (const g of run.helpers ?? []) groups.delete(g) // (what its CLI had running before the agent did anything)
     if (!groups.size) return
     // the CLI was there until a moment ago (Windows: what it started meanwhile is still its own)
     if (run.pid) for (const span of spans.get(run.pid) ?? []) span[1] = Math.max(span[1], Date.now() / 1000)
@@ -2629,7 +2652,7 @@ export class Hub extends EventEmitter {
     if (!a) return
     if (a.status === 'resting' && !this.runner.running(name)) return // the last word of the CLI it just gave up
     a.hookAt = Date.now()
-    this.noteGroups(a)
+    this.noteGroups(a, e.hook_event_name)
     // when its conversation last went to the API (its cache lasts from then: see coldFor). A sub-agent's steps don't count.
     if (!e.agent_id && ['UserPromptSubmit', 'PostToolUse', 'Stop', 'StopFailure'].includes(e.hook_event_name)) (this.convoOf(a).lastAt = a.hookAt), this.saveConvos()
     // a card for what it was stuck on (a menu in its terminal, a stop) closes: it's past that now
@@ -3174,16 +3197,20 @@ export class Hub extends EventEmitter {
     const e = this.post({ kind: 'ask', from: name, to: 'you', ask, cli, ...(a.current && { re: a.current }) })
     this.record(name, { waits: 1 })
     this.emit('alert', a, ask.alert)
+    // (asked before it was up: pi's "trust this folder?". Once answered, it's still starting, not in a turn)
+    const was = a.status === 'starting' ? 'starting' : 'working'
     this.setStatus(a, 'waiting')
     const started = Date.now()
     return new Promise((resolve) => {
-      this.asks.set(e.id, { resolve, name, cli, input, entry: e })
+      this.asks.set(e.id, { resolve, name, cli, input, entry: e, was })
       this.watchAsk(e.id, input.transcript_path ?? a.transcript?.path)
       // The hook went away before you answered. Claude: mostly you answered its dialog (it cancels the hook);
       // after a day of waiting, its dialog is simply still up. Codex: its hook ran out, or it was interrupted,
       // and either way it's its terminal's turn now.
       closed?.addEventListener('abort', () => {
         const ranOut = Date.now() - started > ((ASK_WAIT[cli] ?? 0) - 15) * 1000
+        // pi asks nowhere else: its question went with the turn that asked it (you stopped it, or it exited)
+        if (cli === 'pi') return void this.settle(e.id, '', { stale: true }, true)
         if (cli === 'codex' || ranOut) this.settle(e.id, '', { by: 'terminal', handedOver: true }, true)
         else this.settle(e.id, '', { by: 'terminal' })
       }, { once: true })
@@ -3217,7 +3244,7 @@ export class Hub extends EventEmitter {
     if (a?.screenPick?.id === id) this.stopScreenPick(a)
     if (a?.status === 'waiting' && !stillWaiting && !this.asking(q.name)) {
       hold(a, ANSWER_SETTLE) // what waits to go into its turn (steer) goes once its terminal has taken the question down
-      this.setStatus(a, 'working')
+      this.setStatus(a, q.was ?? 'working')
     }
   }
 
@@ -6280,9 +6307,12 @@ function askOf({ tool_name: tool = '', tool_input: input = {}, permission_sugges
     Read: { title: `Read ${name || 'a file'}`, code: file },
     WebFetch: { title: 'Open a web page', code: input.url, detail: input.prompt },
     WebSearch: { title: 'Search the web', code: input.query },
+    // pi, in a folder that brings settings, extensions or skills of its own for it (bin/clique-pi.mjs project_trust)
+    TrustFolder: { title: 'Trust this folder', code: input.folder, detail: 'It has settings, extensions or skills of its own for pi (.pi, .agents/skills). Allow, and pi loads them here from now on. Deny, and it works without them.' },
   }[tool] ?? { title: tool.startsWith('mcp__') ? `Use ${tool.split('__').slice(1).join(' › ')}` : `Use ${tool || 'a tool'}`, code: clip(JSON.stringify(input, null, 2), 2000) }
-  // Claude's "yes, and don't ask again" choices for this request; Codex has none.
-  const always = cli === 'claude' ? suggestions.map((s, i) => ({ i, label: alwaysLabel(s) })).filter((s) => s.label) : []
+  // Claude's "yes, and don't ask again" choices for this request (pi's come from CLIque's own extension for it, in
+  // the same shape); Codex has none.
+  const always = cli !== 'codex' ? suggestions.map((s, i) => ({ i, label: alwaysLabel(s) })).filter((s) => s.label) : []
   const gist = String(shown.code ?? '').split('\n')[0].slice(0, 80) // the notification says what, not just "a command"
   const alert = `wants to ${shown.title.charAt(0).toLowerCase()}${shown.title.slice(1)}${gist && tool !== 'Edit' && tool !== 'MultiEdit' && tool !== 'Write' ? `: ${gist}` : ''}`
   return { type: 'permission', tool, ...shown, ...(shown.detail && { detail: clip(shown.detail, 400) }), always, alert }
@@ -6314,7 +6344,7 @@ function decide(ask, input, cli, reply) {
   if (reply.allow) {
     const decision = { behavior: 'allow' }
     if (cli === 'claude' && ask.type === 'plan') decision.updatedInput = input.tool_input // it has to see the plan approved
-    const always = cli === 'claude' && Number.isInteger(reply.always) ? input.permission_suggestions?.[reply.always] : null
+    const always = cli !== 'codex' && Number.isInteger(reply.always) ? input.permission_suggestions?.[reply.always] : null
     if (always) decision.updatedPermissions = [always]
     return { output: out(decision), answer: { allow: true, ...(always && { always: alwaysLabel(always) }) } }
   }

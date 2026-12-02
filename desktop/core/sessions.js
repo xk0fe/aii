@@ -43,10 +43,16 @@ const claudeHome = (env) => (env.CLAUDE_CONFIG_DIR ? expand(env.CLAUDE_CONFIG_DI
 const codexHome = (env) => (env.CODEX_HOME ? expand(env.CODEX_HOME) : path.join(os.homedir(), '.codex'))
 export const claudeProject = (cwd, env = process.env) => path.join(claudeHome(env), 'projects', claudeSlug(real(expand(cwd))))
 
+// pi: <its folder>/sessions/--<the folder's path, / \ and : each a dash>--/<when it began>_<id>.jsonl, one file a
+// conversation (pi's own getDefaultSessionDirPath).
+const piHome = (env) => (env.PI_CODING_AGENT_DIR ? expand(env.PI_CODING_AGENT_DIR) : path.join(os.homedir(), '.pi', 'agent'))
+export const piProject = (cwd, env = process.env) => path.join(piHome(env), 'sessions', `--${real(expand(cwd)).replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`)
+
 // Where a conversation's files go for an agent working in `cwd`: they're named relative to this.
 export function sessionRoot(cli, cwd, env = process.env) {
   if (cli === 'claude') return claudeProject(cwd, env)
   if (cli === 'codex') return path.join(codexHome(env), 'sessions')
+  if (cli === 'pi') return piProject(cwd, env)
   throw new Error(`CLIque can't carry ${cli} conversations`)
 }
 
@@ -71,6 +77,21 @@ export function sessionOf(cli, id, { cwd, env = process.env, transcript } = {}) 
     let rel = path.relative(root, file)
     if (rel.startsWith('..') || path.isAbsolute(rel)) rel = path.join(new Date().toISOString().slice(0, 10).replaceAll('-', '/'), path.basename(file))
     return { cli, id, root, files: [{ rel: portable(rel), path: file }] }
+  }
+  if (cli === 'pi') {
+    // its one file, where its hooks said it is, or found by its id in the folder's sessions
+    let file = transcript?.id === id && sizeOf(transcript.path) >= 0 ? transcript.path : null
+    if (!file) {
+      const root = piProject(cwd, env)
+      let names = []
+      try {
+        names = fs.readdirSync(root)
+      } catch {}
+      const name = names.find((n) => n.endsWith(`_${id}.jsonl`))
+      file = name ? path.join(root, name) : null
+    }
+    if (!file) return { reason: "its conversation wasn't found" }
+    return { cli, id, root: path.dirname(file), files: [{ rel: path.basename(file), path: file }] }
   }
   return { reason: `CLIque can't carry ${cli} conversations` }
 }

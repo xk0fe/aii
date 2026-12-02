@@ -266,6 +266,9 @@ const PROVIDERS = {
   claude: { label: 'Claude', cli: 'claude', models: ['fable', 'opus', 'sonnet', 'haiku'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], meter: { unit: 'usd', presets: [2, 5, 10, 25] } },
   codex: { label: 'Codex', cli: 'codex', models: ['gpt-6-luna', 'gpt-6'], efforts: ['low', 'medium', 'high'], fastByDefault: false, meter: { unit: 'tokens', presets: [2e6, 5e6, 10e6, 25e6] } },
   glm: { label: 'GLM', cli: 'claude', models: ['glm-5'], efforts: [], missing: ['ZAI_API_KEY'] },
+  // behind Add provider… until added (core/providers.js OPTIONAL): Ollama, and Pi, an agent CLI of its own
+  local: { label: 'Ollama', cli: 'codex', models: ['gpt-oss:20b', 'qwen3-coder'], efforts: [], added: false, optional: true },
+  pi: { label: 'Pi', cli: 'pi', models: ['anthropic/claude-sonnet-5', 'openai-codex/gpt-6-luna', 'google/gemini-3-pro', 'zai/glm-5.1', 'ollama/qwen3-coder'], efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], added: false, optional: true },
 }
 // The skills on the demo's computers, as the hub answers skills() (core/skills.js): a few of CLIque's own, the ones
 // in each CLI's folder, and one in the folder they share.
@@ -273,7 +276,8 @@ const SKILL_SOURCES = [
   { id: 'clique', label: 'CLIque', owns: [], dir: '~/.clique/skills' },
   { id: 'claude', label: 'Claude Code', owns: ['claude'], dir: '~/.claude/skills' },
   { id: 'codex', label: 'Codex', owns: ['codex'], dir: '~/.codex/skills' },
-  { id: 'agents', label: 'Shared (~/.agents)', owns: ['codex'], dir: '~/.agents/skills' },
+  { id: 'pi', label: 'Pi', owns: ['pi'], dir: '~/.pi/agent/skills' },
+  { id: 'agents', label: 'Shared (~/.agents)', owns: ['codex', 'pi'], dir: '~/.agents/skills' },
 ]
 const skill = (name, from, description, also = []) => ({ name, description, from, also })
 const SKILLS = [
@@ -1261,6 +1265,13 @@ window.clique = {
     if (action === 'schedule') return scheduleAction(...args)
     // moving an agent to another computer: its folders there, then the move itself
     if (action === 'folders') return (FOLDERS[args[0] ?? ''] ?? []).map(([path, label]) => ({ path, label }))
+    // Add provider… (ui/setup.js): what each one needs, as core/providers.js checkProvider answers, and adding one
+    if (action === 'setup') {
+      const [op, id] = args
+      if (op === 'provider') return { glm: { id, key: false }, local: { id, running: true }, pi: { id, installed: true, models: PROVIDERS.pi.models.length } }[id]
+      if (op === 'add' || op === 'remove') return void (Object.assign(state.providers[id], { added: op === 'add' }), emit())
+      return state.setup
+    }
     if (action === 'skills') return { skills: SKILLS, sources: SKILL_SOURCES }
     if (action === 'addSkill') return (SKILLS.push(skill('checkout-copy', 'clique', 'How the checkout speaks: short, plain, no blame. Use for any text on the way to paying.')), 'checkout-copy')
     if (action === 'removeSkill') return void SKILLS.splice(SKILLS.findIndex((x) => x.name === args[0]), 1)

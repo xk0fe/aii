@@ -28,6 +28,9 @@ const run = (name, argv, opts) =>
     child.stdin?.end() // `codex exec` otherwise waits for more prompt on stdin
   })
 
+// pi, asked one thing: it prints the answer and exits (its input is closed by run, or it would wait for more of it).
+const PI_ONCE = ['-p', '--no-session', '--no-tools', '--no-extensions', '--no-skills', '--no-prompt-templates', '--no-themes']
+
 const tidy = (text) => text.trim().replace(/^```\w*\n?|\n?```$/g, '').replace(/^"([\s\S]*)"$/, '$1').trim()
 
 export async function generatePrompt(agent, provider, teammates) {
@@ -36,6 +39,8 @@ export async function generatePrompt(agent, provider, teammates) {
   const env = cleanEnv({ ...process.env, ...expandEnv(provider.env) })
   const prompt = ask(agent, teammates)
 
+  // pi: one answer and out, with no tools, nothing kept, none of your extensions; the project's AGENTS.md still informs it
+  if (provider.cli === 'pi') return tidy(await run('pi', [...PI_ONCE, '--thinking', 'low', ...(agent.model ? ['--model', agent.model] : []), ...(provider.args ?? []), '--', prompt], { cwd, env }))
   if (provider.cli === 'codex') {
     const out = path.join(os.tmpdir(), `clique-prompt-${process.pid}-${Date.now()}.txt`)
     await run('codex', ['exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '-o', out,
@@ -55,6 +60,7 @@ export async function quickAsk(provider, { prompt, model, timeout = 90000 }) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'clique-quick-'))
   const env = cleanEnv({ ...process.env, ...expandEnv(provider.env) })
   try {
+    if (provider.cli === 'pi') return { text: await run('pi', [...PI_ONCE, '--no-context-files', '--thinking', 'low', ...(model ? ['--model', model] : []), ...(provider.args ?? []), '--', prompt], { cwd, env, timeout }), cost: 0, tokens: 0 }
     if (provider.cli === 'codex') {
       const out = path.join(cwd, 'answer.txt')
       const log = await run('codex', ['exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '--json', '-o', out,
