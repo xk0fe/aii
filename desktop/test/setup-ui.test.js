@@ -177,7 +177,12 @@ test('Add provider…: Add for GLM and Ollama; Remove only for what Add put ther
   p.screen.render(state({ setup: setup('ready'), providers: { glm: { label: 'GLM', added: false, optional: true }, local: { label: 'Ollama', added: false, optional: true } } }))
   assert.match(p.sheet.html, /data-add="glm"/)
   assert.match(p.sheet.html, /data-add="local"/)
-  assert.deepEqual(p.calls.filter((c) => c[1] === 'provider').map((c) => c[2]), ['glm', 'local'], 'what each needs is looked at')
+  assert.deepEqual(p.calls.filter((c) => c[1] === 'provider').map((c) => c[2]), ['glm', 'local', 'pi'], 'what each needs is looked at')
+  // Pi, an agent CLI of its own: offered there too, and it doesn't wait on Claude Code or Codex being ready
+  p.screen.render(state({ setup: setup('missing'), providers: { pi: { label: 'Pi', added: false, optional: true } } }))
+  assert.match(p.sheet.html, /data-add="pi"/)
+  const row = p.sheet.html.slice(p.sheet.html.indexOf('data-provider="pi"'))
+  assert.doesNotMatch(row, /isn’t ready on this computer yet/)
 })
 
 // ---- the first run ---------------------------------------------------------------------------------------------------

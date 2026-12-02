@@ -274,7 +274,7 @@ test('an agent starts with its own skills: Claude Code with the plugin made for 
   assert.deepEqual([snap.providers.claude.cli, snap.providers.codex.cli], ['claude', 'codex'])
   const here = hub.skillsHere()
   assert.deepEqual(here.skills.map((s) => [s.name, s.from]), [['coupon-rules', 'clique'], ['humanizer', 'claude'], ['status-update', 'codex']])
-  assert.deepEqual(here.sources.map((s) => [s.id, s.owns, s.dir]), [['clique', [], LIBRARY], ['claude', ['claude'], DIRS.claude], ['codex', ['codex'], DIRS.codex], ['agents', ['codex'], DIRS.agents]])
+  assert.deepEqual(here.sources.map((s) => [s.id, s.owns, s.dir]), [['clique', [], LIBRARY], ['claude', ['claude'], DIRS.claude], ['codex', ['codex'], DIRS.codex], ['pi', ['pi'], path.join(HOME, '.pi/agent/skills')], ['agents', ['codex', 'pi'], DIRS.agents]])
 })
 
 test('a skill that is not on this computer: said once in the chat, and the agent starts without it', () => {

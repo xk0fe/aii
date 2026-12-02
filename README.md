@@ -41,7 +41,7 @@
 </tr>
 </table>
 
-Free. It runs the Claude Code and Codex you already have, signed in as you. GLM and local models (through Ollama) work too.
+Free. It runs the Claude Code and Codex you already have, signed in as you. GLM and local models (through Ollama) work too, and so does [pi](docs/guide.md#pi-an-open-source-agent-cli), the open-source agent, with any model you've signed it in to.
 
 ## Meet Q
 

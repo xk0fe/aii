@@ -7,7 +7,8 @@
 //   ~/.clique/skills    the ones you added in CLIque (Add skill…), or that came with an agent pack
 //   ~/.claude/skills    Claude Code's own
 //   ~/.codex/skills     Codex's own
-//   ~/.agents/skills    the shared folder Codex and others read
+//   ~/.pi/agent/skills  pi's own
+//   ~/.agents/skills    the shared folder Codex, pi and others read
 // So a skill you wrote for one CLI can be given to an agent on another.
 //
 // How an agent gets its skills depends on its CLI (see give):
@@ -16,6 +17,7 @@
 //     ~/.clique/run/skills. They show up there as clique:<name>, and work like any skill of its own.
 //   - Codex has no such switch, so the rest are listed in its instructions the way Codex lists its own: a name, what
 //     it's for, and the file to read when a task matches.
+//   - pi takes each as one more skill (--skill <folder>).
 // No Electron in here.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -39,7 +41,8 @@ export const SOURCES = [
   { id: 'clique', label: 'CLIque', owns: [] },
   { id: 'claude', label: 'Claude Code', owns: ['claude'] },
   { id: 'codex', label: 'Codex', owns: ['codex'] },
-  { id: 'agents', label: 'Shared (~/.agents)', owns: ['codex'] },
+  { id: 'pi', label: 'Pi', owns: ['pi'] },
+  { id: 'agents', label: 'Shared (~/.agents)', owns: ['codex', 'pi'] },
 ]
 
 // Where each source is on this computer.
@@ -48,6 +51,7 @@ export function sourceDirs({ env = process.env, home = os.homedir(), library = L
     clique: library,
     claude: path.join(ownHome('claude', env), 'skills'),
     codex: path.join(ownHome('codex', env), 'skills'),
+    pi: path.join(env.PI_CODING_AGENT_DIR ? String(env.PI_CODING_AGENT_DIR).replace(/^~(?=[\\/]|$)/, home) : path.join(home, '.pi', 'agent'), 'skills'),
     agents: path.join(home, '.agents', 'skills'),
   }
 }

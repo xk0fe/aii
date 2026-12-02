@@ -642,6 +642,8 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
   const PROVIDERS = [
     { id: 'glm', name: 'GLM', by: 'Z.ai’s models, through Claude Code', needs: 'Needs your Z.ai API key in your environment, as ZAI_API_KEY.', cli: 'claude' },
     { id: 'local', name: 'Ollama', by: 'Open models on this computer, through Codex', needs: 'Needs the Ollama app installed and running.', cli: 'codex' },
+    // an agent CLI of its own, not models through one of the two (cli: null: it needs neither)
+    { id: 'pi', name: 'Pi', by: 'An open-source coding agent, with the models of every provider you sign it in to', needs: 'Needs pi installed, and signed in to a model provider (/login in pi).', cli: null },
   ]
 
   function providerLines(p) {
@@ -651,7 +653,12 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
       lines.push(c.key ? [true, 'Your key is set.'] : [false, ON_WINDOWS ? `No key yet. Add ZAI_API_KEY to your environment variables in Windows settings, then quit ${PRODUCT_NAME} and open it again.` : 'No key yet. Add ZAI_API_KEY to your shell profile, then check again.'])
     }
     if (c && p.id === 'local') lines.push(c.running ? [true, 'Ollama is running.'] : [false, 'Ollama isn’t running. Open it, or get it first.', 'https://ollama.com/download', 'Get Ollama'])
-    if (status()?.checked && !ready(p.cli)) lines.push([false, `It runs through ${p.cli === 'claude' ? 'Claude Code' : 'Codex'}, which isn’t ready on this computer yet.`])
+    if (c && p.id === 'pi') {
+      lines.push(!c.installed
+        ? [false, 'pi isn’t installed here, or isn’t on your PATH.', 'https://github.com/earendil-works/pi', 'Get pi']
+        : c.models ? [true, `pi is here, with ${c.models} model${c.models === 1 ? '' : 's'} it can run.`] : [false, 'pi is here, but signed in to no provider yet. Open pi in a terminal and type /login, then check again.'])
+    }
+    if (p.cli && status()?.checked && !ready(p.cli)) lines.push([false, `It runs through ${p.cli === 'claude' ? 'Claude Code' : 'Codex'}, which isn’t ready on this computer yet.`])
     if (!c) lines.push([null, 'Checking…'])
     return lines
       .map(([ok, text, url, label]) => `<div class="su-check ${ok === true ? 'ok' : ok === false ? 'no' : ''}"><i></i><span>${esc(text)}${url ? ` <button type="button" class="su-link" data-url="${esc(url)}">${esc(label)}</button>` : ''}</span></div>`)
@@ -662,7 +669,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
     if (!sheet.open) return
     const providers = state?.providers ?? {}
     morph(sheet, `<h2 class="sheet-title">Add a provider</h2>
-      <p class="lead">Claude Code and Codex are always in the model menu. These add other models, run through them.</p>
+      <p class="lead">Claude Code and Codex are always in the model menu. These add other models run through them, and Pi, an agent CLI of its own.</p>
       <div class="sheet-body"><div class="group-list su-plist">${PROVIDERS.map((p) => {
         const { added, optional } = providers[p.id] ?? {}
         // one of your own in config.json's providers stays: only what Add put there can be removed

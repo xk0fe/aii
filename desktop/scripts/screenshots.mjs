@@ -1785,6 +1785,35 @@ const SHOTS = {
     await js(win, click('.ed-tabs [data-tab=setup]'))
     win.destroy()
   },
+  // Add provider…: GLM, Ollama and Pi, each with what it needs; Pi added; then an agent's model menu with Pi's models
+  // under it, and the agent on one of them (its thinking levels as the effort).
+  async providers(theme) {
+    const win = await dashboard(theme, 'clique')
+    await js(win, 'openAddProvider()')
+    await sleep(900)
+    await save(win, `providers-${theme}`)
+    if (await js(win, "return Boolean(document.querySelector('[data-add=pi]'))")) {
+      await js(win, click('[data-add=pi]'))
+      await sleep(500)
+      await save(win, `providers-added-${theme}`)
+    }
+    await js(win, "document.querySelector('dialog[open] [data-act=done]')?.click()")
+    await sleep(300)
+    await js(win, click('[data-mode=cards]'))
+    await sleep(300)
+    await js(win, click('.pcard[data-name="Theo"]'))
+    await sleep(1000)
+    await js(win, click('.ed-tabs [data-tab=setup]'))
+    await js(win, click('[data-act=model]'))
+    await sleep(400)
+    await save(win, `providers-menu-${theme}`)
+    if (await js(win, "return [...document.querySelectorAll('.ed-model-menu [role=menuitem]')].some((b) => b.textContent.includes('anthropic/claude-sonnet-5'))")) {
+      await js(win, "[...document.querySelectorAll('.ed-model-menu [role=menuitem]')].find((b) => b.textContent.includes('anthropic/claude-sonnet-5')).click()")
+      await sleep(500)
+      await save(win, `providers-pi-agent-${theme}`)
+    } else await js(win, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+    win.destroy()
+  },
   // A new agent: a random creature and an empty name to type.
   async create(theme) {
     const win = await dashboard(theme, 'clique')

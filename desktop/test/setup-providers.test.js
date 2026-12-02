@@ -23,23 +23,23 @@ function configFile(data) {
 }
 const onDisk = (cfg) => JSON.parse(fs.readFileSync(cfg.file, 'utf8'))
 
-test('a new clique’s picker offers Claude and Codex; GLM and Ollama wait behind Add provider…', () => {
-  assert.deepEqual(offered({}), { claude: true, codex: true, glm: false, local: false })
+test('a new clique’s picker offers Claude and Codex; GLM, Ollama and Pi wait behind Add provider…', () => {
+  assert.deepEqual(offered({}), { claude: true, codex: true, glm: false, local: false, pi: false })
   const marked = markOffered(providersFrom({}), {})
-  assert.deepEqual(OPTIONAL.map((id) => marked[id].optional), [true, true])
+  assert.deepEqual(OPTIONAL.map((id) => [id, marked[id].optional]), [['glm', true], ['local', true], ['pi', true]])
   assert.equal(marked.claude.optional, undefined)
   assert.equal(marked.local.label, 'Ollama')
 })
 
 test('added with Add provider…: offered from then on', () => {
-  assert.deepEqual(offered({ addedProviders: ['glm'] }), { claude: true, codex: true, glm: true, local: false })
-  assert.deepEqual(offered({ addedProviders: 'glm' }), { claude: true, codex: true, glm: false, local: false }, 'only a list counts')
+  assert.deepEqual(offered({ addedProviders: ['glm'] }), { claude: true, codex: true, glm: true, local: false, pi: false })
+  assert.deepEqual(offered({ addedProviders: 'glm' }), { claude: true, codex: true, glm: false, local: false, pi: false }, 'only a list counts')
 })
 
 test('an agent already on GLM (yours) or Ollama (a workspace’s own) keeps it: offered, and it still runs on it', () => {
   const config = { agents: [{ name: 'Ada', provider: 'glm', model: 'glm-5.1' }], workspaces: [{ id: 'docs', name: 'Docs site', agents: [{ name: 'June', provider: 'local' }] }] }
   assert.deepEqual([...providersInUse(config)], ['glm', 'local'])
-  assert.deepEqual(offered(config), { claude: true, codex: true, glm: true, local: true })
+  assert.deepEqual(offered(config), { claude: true, codex: true, glm: true, local: true, pi: false })
   const all = providersFrom(config)
   assert.deepEqual([all.glm.cli, all.glm.env.ANTHROPIC_BASE_URL, all.local.cli, all.local.args], ['claude', 'https://api.z.ai/api/anthropic', 'codex', ['--oss', '--local-provider', 'ollama']], 'launched as before')
   assert.equal(isOffered('glm', { agents: [{ name: 'Ada' }] }), false, 'an agent on Claude (no provider written) adds nothing')
@@ -74,7 +74,7 @@ test('as CLIque starts, GLM or Ollama in use is written down as added, so it sta
   cfg.data.agents = []
   cfg.data.workspaces = []
   cfg.save()
-  assert.deepEqual(offered(onDisk(cfg)), { claude: true, codex: true, glm: true, local: true })
+  assert.deepEqual(offered(onDisk(cfg)), { claude: true, codex: true, glm: true, local: true, pi: false })
   const plain = configFile({ agents: [{ name: 'Theo', provider: 'codex' }] })
   const before = fs.readFileSync(plain.file, 'utf8')
   assert.equal(keepProvidersInUse(plain), false)

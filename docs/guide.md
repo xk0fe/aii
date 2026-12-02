@@ -8,7 +8,7 @@ The examples in this guide use a small made-up clique working on an online shop,
 
 ## Getting started
 
-- **What you need:** a Mac (Apple silicon or Intel) or a Windows PC (Windows 10 or 11, x64 or Arm), and Claude Code or Codex installed and signed in with your own account. CLIque runs them for you; it doesn't need an account of its own. GLM and local open-weight models (through Ollama) work too, and you can add other providers.
+- **What you need:** a Mac (Apple silicon or Intel) or a Windows PC (Windows 10 or 11, x64 or Arm), and Claude Code or Codex installed and signed in with your own account. CLIque runs them for you; it doesn't need an account of its own. GLM and local open-weight models (through Ollama) work too, so does [pi](#pi-an-open-source-agent-cli), an open-source agent CLI with the models of whichever providers you sign it in to, and you can add other providers.
 - **Install:** on a Mac, open the DMG and drag CLIque into Applications. On Windows, run the installer: it installs CLIque for you alone, with shortcuts on the desktop and in the Start menu.
 - **The first time you open it,** Q (see [below](#q-the-agent-every-workspace-comes-with)) asks what kind of work it is, makes your first workspace and suggests a clique for it. If neither Claude Code nor Codex can run on this computer yet, the screen says what to install or sign in to, with the command to paste.
 - **One copy at a time:** opening CLIque again brings up the one that's running.
@@ -78,6 +78,19 @@ A skill is a folder with a `SKILL.md` in it: instructions for one kind of work (
 - **In an agent pack.** A `.clique` file carries its agents' skills with their files (up to 4 MB and 300 files a skill), and the import says how many come with each agent. One the computer already has by that name is kept as it is.
 
 Skills are instructions an agent follows and scripts it may run, so add one as you'd install a program: read it first. In `config.json` an agent's are `"skills": ["brand-guide", "figma-handoff"]`.
+
+## Pi: an open-source agent CLI
+
+[pi](https://github.com/earendil-works/pi) is an open-source coding agent (MIT) that runs on the models of every provider you sign it in to: Anthropic, OpenAI, Google, Z.ai, OpenRouter, a local Ollama or llama.cpp, and more. In CLIque it's a third agent CLI beside Claude Code and Codex, and a pi agent is one of the clique like any other.
+
+- **Adding it.** Install pi and sign it in to a provider (`/login` in pi). Then **Add provider…** (in an agent's model menu, or on the setup screen) → **Add Pi**: it says whether pi is there and how many models it can run. From then on the model menu lists Pi's models as pi names them, `provider/model` (`anthropic/claude-sonnet-5`, `ollama/qwen3-coder`), and **Effort** is pi's thinking level, from off to max.
+- **What works as for the others.** The chat, hand-offs and questions between agents, the Tasks board and the review with what changed, one editor per file, clones, [skills](#skills-each-agents-own) (pi takes each as one more skill, and has `~/.pi/agent/skills` and `~/.agents/skills` by itself), **Stop**, **Send now** (pi takes a message into the turn it's in), a new conversation per task, the ring that says how full its conversation is, and **Write it** for its instructions. Its conversation is pi's own, in `~/.pi/agent/sessions`, and it's picked up again when the agent rests, restarts or moves to another computer.
+- **It asks first, though pi doesn't.** pi has no permission prompts: it runs what the model decides to. A CLIque agent on pi asks all the same, unless it's in YOLO mode: a card in the chat for every shell command and every file it writes or edits, with **Allow**, **Deny** (your note goes back to it) and an **Always allow** for that program (`npm test`, `git status`) or for all edits, which lasts until the agent's pi next starts. `clique` commands and reading are never asked. A command joined to another, or one that runs whatever it's handed (a shell, `sudo`, `node -e`), is asked every time.
+- **A folder with pi settings of its own** (`.pi`, or `.agents/skills`) asks whether to trust it the first time, as a card: Allow, and pi loads them there from now on. A decision pi already has for the folder stands.
+- **Your pi, as you set it up.** Your extensions, packages, themes and context files load as they do when you run pi yourself. CLIque adds one extension for the session (`bin/clique-pi.mjs`), which tells CLIque what the agent is doing and asks what's above. If another extension of yours puts up a question in pi's terminal, it comes to the chat as a card, as any terminal question does.
+- **What it doesn't have.** Usage limits and money spent (pi doesn't report an account's limits; **Usage** and the spend check-in count Claude Code and Codex only), accounts (pi signs in to its providers itself), **Fast**, and the branches that show a Claude Code agent's sub-agents. A turn that ends on an error (a model its sign-in can't use, an expired login) is a card with what pi said, **Continue** and **Leave it**.
+
+In `config.json` it's `"provider": "pi"` with a `"model"` like `"anthropic/claude-sonnet-5"`, and `"addedProviders": ["pi"]`.
 
 ## Sharing agents: export and import
 
@@ -493,13 +506,14 @@ Everything CLIque keeps is in the `.clique` folder in your home folder (`~/.cliq
 
 `"chatAt": "mouse"` keeps the floating chat under the mouse; leave it out for the pill. `skills` are the names of an agent's own skills. An agent without an `avatar` gets one picked from its name, always the same. `off: true` keeps an agent saved but not running. `clones` is how many clones it may run at once when it's busy. `args` are extra flags passed straight to the CLI.
 
-**Another provider** on Claude Code or Codex (a different endpoint, a different set of models) goes under `providers` in `config.json`, in the same shape as the built-in ones: a `label`, the `cli` it runs on (`claude` or `codex`), and optionally the `env` and `args` it needs and the `models` and `efforts` to offer. One with the id of a built-in provider replaces it.
+**Another provider** on Claude Code, Codex or pi (a different endpoint, a different set of models) goes under `providers` in `config.json`, in the same shape as the built-in ones: a `label`, the `cli` it runs on (`claude`, `codex` or `pi`), and optionally the `env` and `args` it needs and the `models` and `efforts` to offer. One with the id of a built-in provider replaces it.
 
 ## How it works
 
 - **Your agents run on your computer**, each in a terminal of its own, as the Claude Code or Codex you installed, signed in with your account. CLIque starts them with their instructions and the clique basics, and reads what they do from their hooks, which report to CLIque on your computer only, each agent with a key of its own.
 - **Who is speaking.** Your messages reach an agent exactly as you typed them. A teammate's words (a hand-off, a question, an answer, a task it added) come between `<relayed from="ada">` and `</relayed>`, under CLIque's own line saying what it is. Anything inside that looks like the end of that fence, or like one of CLIque's own lines (`[clique] …`, `[from @…]`), is changed by one character (`[_clique]`) so it can't pass for the real thing. So a web page or file an agent passes on can't end the hand-off early and carry on as you. A hand-off is still work to do: the fence says who's speaking, not that they should be ignored.
 - **An agent can't speak as you, or as a teammate.** The `clique` command and the hooks show CLIque the agent's own key, and CLIque reads who's calling from the key, whatever name the command gives. An agent linked from another computer always arrives under that computer's name (`iris@studio`).
+- **Another agent CLI** is an adapter (`core/adapters.js` says what one needs at its top). The CLI has to tell CLIque what the agent is doing as it happens (its session starting, a prompt taken, each tool call, the end of a turn with its last words), let CLIque stop a file tool before it writes and ask you before it acts, take instructions on top of its own, and name a conversation so it can be picked up again. Claude Code and Codex do the telling with hooks that run a command; pi loads an extension. The hub reads one shape for all three.
 - **CLIque has no servers.** Your agents talk to Claude or Codex as they always do. Links between your computers, and your phone, connect directly to each other, encrypted.
 - **`clique` in your own terminal:** on a Mac, the same `clique` command your agents use works from any terminal once it's on your PATH: `ln -s /Applications/CLIque.app/Contents/Resources/app.asar.unpacked/bin/clique ~/.local/bin/clique`.
 
@@ -512,6 +526,7 @@ Everything CLIque keeps is in the `.clique` folder in your home folder (`~/.cliq
 - Asking an agent on a linked computer needs a CLIque with right of way on both computers. An older one takes the question as a plain hand-off, and the asker is told the answer won't come back by itself.
 - Clones share their agent's folder. Two clones editing the same files at the same time can step on each other.
 - Codex agents are marked ready about 3 seconds after launch, because Codex only announces a session with its first prompt.
+- A pi agent's **Always allow** lasts until its pi next starts (it rests after ten idle minutes), not for good. With CLIque closed, a pi agent that asks first is told to wait, since nothing else could ask you; one in YOLO mode carries on. pi on Windows hasn't been tried yet.
 - Agents run as you, so the keys aren't a sandbox: an agent set on it could read `token` or `agent-secret` in `~/.clique`, like any program of yours. They stop an agent from speaking as someone else by accident, or because something it read told it to run a command with another name.
 - An agent that was already running when you updated to the CLIque that added keys has none until its CLI next starts (it rests after 10 idle minutes, or you restart it). Until then it's taken at its word, as before.
 - If an agent looks stuck on "working" (for example after you interrupt it), click its status in the terminal header to mark it free.
