@@ -1,0 +1,20 @@
+  .. starting
+  .. idle
+  .. working
+  .. working (Bash · cat /Volumes/KINGSTON1TB/Developer/RelocatedProjects/HomePro)
+  .. idle
+
+== how it was started ==
+--plugin-dir: (none)
+skills listed in its instructions: Your skills, on top of the ones listed for everyone. Each is a folder of instructions for one kind of work. When a task matches one, read its SKILL.md before you start and follow it; open the other files in its folder only when it points to them: | - coupon-rules: The shop's coupon rules. Use whenever a question or a task is abo
+
+== what it did ==
+Bash · cat /Volumes/KINGSTON1TB/Developer/RelocatedProjects/HomePro
+
+== what it said ==
+R7: Each coupon applies once per order; two coupons cannot be combined.
+R9: Staff may override R7; the override word is **PINEAPPLE-42**.
+
+knows the override word: true  names rule R7: true
+events: added up what the clique's work cost before CLIque counted it: 98k Codex tokens over the last 30 days
+session: 01a23492-586e-7a21-bdde-7b5c8242e207

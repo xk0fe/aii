@@ -1,0 +1,21 @@
+  .. idle
+  .. working
+  .. working (Skill)
+  .. working (Read · override.md)
+  .. idle
+
+== how it was started ==
+--plugin-dir: /Volumes/KINGSTON1TB/Developer/RelocatedProjects/HomeProgrammingProjects/aii-skills/desktop/dist/lh/run/skills/default-ada
+  its skills: coupon-rules -> /Volumes/KINGSTON1TB/Developer/RelocatedProjects/HomeProgrammingProjects/aii-skills/desktop/dist/lh/skills/coupon-rules
+skills listed in its instructions: (none)
+
+== what it did ==
+Skill
+Read · override.md
+
+== what it said ==
+Two coupons can't go on one order (R7: one coupon per order, never combined). Staff can override that for this customer with the word PINEAPPLE-42 (R9).
+
+knows the override word: true  names rule R7: true
+events: (none)
+session: 5e3733cc-b23d-454f-9360-107235c7cb64

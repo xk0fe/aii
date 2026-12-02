@@ -1,0 +1,20 @@
+  .. idle
+  .. working
+  .. working (Bash · cd /Volumes/KINGSTON1TB/Developer/RelocatedProjects/HomeProg)
+  .. working (Bash · clique board coupon 2>&1 | head -40; clique board override 2)
+  .. idle
+
+== how it was started ==
+--plugin-dir: (none)
+skills listed in its instructions: (none)
+
+== what it did ==
+Bash · cd /Volumes/KINGSTON1TB/Developer/RelocatedProjects/HomeProg
+Bash · clique board coupon 2>&1 | head -40; clique board override 2
+
+== what it said ==
+I couldn't find any coupon rules or a staff override word in this repo or the shared CLIque notes. The only "coupon" mentions are examples in the CLIque docs and a demo screenshot, so I haven't guessed an answer. Point me to the checkout or coupon policy doc (or the repo it lives in) and I'll pull the one-coupon-per-order rule and the override word from it.
+
+knows the override word: false  names rule R7: false
+events: (none)
+session: d8fbcd49-9c0d-49fe-bfca-73e9c35251da
