@@ -1,0 +1,69 @@
+[task] you: Totals round wrong with 3 items
+[msg] you -> ada: [bug #1] Totals round wrong with 3 items Priority: medium. Reported by the user. Totals round wrong with 3 items. Three items at 0.335 each come to 1.02 in the cart; it should be 1.01. In cart/totals.js round once on the
+[event] ada: started a new conversation for #1
+[task] you: ada
+  .. task fixing / idle
+  .. task fixing / working
+  .. task fixing / working (Bash · pwd && git status --short && ls -la cart 2>/dev/null; cat ca)
+  .. task fixing / working (Bash · cat cart/money.js; echo ---; node --test cart/totals.test.js)
+  .. task fixing / working (Bash · node -e "let s=0;for(const p of [0.335,0.335,0.335]) s+=p*1;)
+  .. task fixing / working (Bash · cat > cart/totals.js <<'EOF')
+[task] ada: Cause: cart/totals.js total() rounded each line with round() before summing, so three 0.335 lines became 0.34 each and summed to 1.02. Fix: sum the raw line amounts and call round() once on the total. Added a regression 
+  .. task check / working (Bash · clique task done 1 "Cause: cart/totals.js total() rounded ea)
+[reply] ada: Bug #1 is fixed: three items at 0.335 now total 1.01 instead of 1.02. **Cause:** `total()` in `cart/totals.js` rounded each line with `round()` before adding them. Each 0.335 became 0.34, and the three summed to 1.02. Th
+  .. task check / idle
+
+== the task ==
+{
+  "status": "check",
+  "fixer": "ada",
+  "fix": "Cause: cart/totals.js total() rounded each line with round() before summing, so three 0.335 lines became 0.34 each and summed to 1.02. Fix: sum the raw line amounts and call round() once on the total. Added a regression test in cart/totals.test.js ('three items at 0.335 round once on the whole total', expects 1.01).",
+  "checked": "Reproduced before the fix: total([3 x 0.335]) returned 1.02. After the fix, node --test cart/totals.test.js passes 2/2 (the existing 'one item' test and the new 3-item test). Edits were made from the shell (heredoc and cat >>).",
+  "lines": {
+    "cart/totals.js": [
+      2,
+      2
+    ],
+    "cart/totals.test.js": [
+      9,
+      0
+    ]
+  },
+  "spent": {
+    "cost": 0.009494550000000001,
+    "tokens": 0,
+    "added": 0,
+    "removed": 0
+  }
+}
+
+== task(changes) == 
+lines on the task: {"cart/totals.js":[2,2],"cart/totals.test.js":[9,0]}  files its file tools wrote: {}
+--- cart/totals.js  [changed]  +2 -2
+@@ -3 +3 @@
+ export function total(lines) {
+   let sum = 0
+   for (const line of lines) {
+-    sum += round(line.price * line.quantity)
++    sum += line.price * line.quantity
+   }
+-  return sum
++  return round(sum)
+ }
+--- cart/totals.test.js  [changed]  +9 -0
+@@ -5 +5 @@
+ test('one item', () => {
+   assert.equal(total([{ price: 2.5, quantity: 1 }]), 2.5)
+ })
++
++test('three items at 0.335 round once on the whole total', () => {
++  const lines = [
++    { price: 0.335, quantity: 1 },
++    { price: 0.335, quantity: 1 },
++    { price: 0.335, quantity: 1 },
++  ]
++  assert.equal(total(lines), 1.01)
++})
+
+kept: 6a98029494ccea18730c6571a20c9aa0f177f89a, 6b1749fb06bfe3df1895b26b3dab05c7090ecfed, cb26c1b686004115f6df6b36ce7d0fcb2246186e, d6f44f5c1e045459748a7142e5d9ccbf1f180021, index.json
+session: 3633b976-4183-440e-a73b-6474f73a3f5d
