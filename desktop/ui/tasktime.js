@@ -112,7 +112,9 @@ function taskTiming(t, { now = Date.now(), agents = [] } = {}) {
     agents: [...rows.values()].sort((x, y) => order[x.role] - order[y.role] || y.work - x.work || x.name.localeCompare(y.name)),
     rounds, asks: spans.filter((s) => s.k === 'you').length,
     steps: t.time?.steps ?? [], checks: t.time?.checks ?? [], helpers: t.time?.helpers ?? 0,
-    files: Object.entries(t.time?.files ?? {}).map(([file, n]) => ({ file, n })).sort((x, y) => y.n - x.n || x.file.localeCompare(y.file)),
+    // (lines: what came and went in it, [added, removed], once a turn on the task has ended: core/changes.js)
+    // n: 0 for a file no file tool wrote (it was changed from the shell, and found through git)
+    files: [...new Set([...Object.keys(t.time?.files ?? {}), ...Object.keys(t.time?.lines ?? {})])].map((file) => ({ file, n: t.time?.files?.[file] ?? 0, lines: t.time?.lines?.[file] ?? null })).sort((x, y) => y.n - x.n || x.file.localeCompare(y.file)),
   }
 }
 

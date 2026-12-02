@@ -1,14 +1,16 @@
 // The Tasks review, driven in the real dashboard on the demo clique (screenshot-preload.cjs: nothing starts, ~/.clique
 // is untouched), with a real keyboard: a task that came back opens there with its receipts, J and K step through it, A
-// accepts, S writes what's missing, Esc goes back; several agents each have a row; a task nothing was timed for says so.
+// accepts, S writes what's missing, Esc goes back; D shows what it changed, line by line; several agents each have a
+// row; a task nothing was timed for says so.
 // Prints ok / FAIL lines and exits 1 when one failed. Run: npm run probe:review
 // (electron scripts/review-probe.mjs [another desktop folder]: the same checks against another checkout's UI.)
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import './quiet.mjs' // no beeps from the keys it presses, no sound from its pages
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { sampleChanges } from './sample-changes.mjs'
 
 const given = process.argv.slice(2).find((a) => !a.startsWith('-') && !a.endsWith('review-probe.mjs') && a !== '.')
 const root = given ? path.resolve(given) : path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -67,6 +69,7 @@ async function open({ width = 1280, height = 820 } = {}) {
 }
 
 app.whenReady().then(async () => {
+  ipcMain.handle('changes', (_e, key) => sampleChanges(key)) // what a demo task changed (the hub's task('changes'))
   try {
     const { js, key } = await open()
 
@@ -98,6 +101,31 @@ app.whenReady().then(async () => {
     check('K goes back up', await js(`return current()`), '5')
     await key('k')
     check('...and stops at the top', await js(`return current()`), '5')
+
+    // ---- what changed, line by line ----
+    const view = `q('.rv-tabs .on')?.dataset.rv`
+    check('the receipt lists each file with what came and went in it', await js(`return [...document.querySelectorAll('.rv-file')].slice(0, 2).map((f) => f.textContent.replace(/\\s+/g, ' ').trim())`), ['settings/Appearance.tsx+7 −1', 'styles/tokens.css+9'])
+    await key('d')
+    await sleep(350)
+    check('D shows what the task changed: a block per file, with what came and what went', await js(`return [${view}, document.querySelectorAll('.df-file').length, q('.df-file .df-n').textContent, q('.df-line.add span').textContent, q('.df-line.cut span').textContent.trim()]`),
+      ['diff', 6, '+7−1', "import { useTheme } from '../app/theme'", `<div className="swatches" style={{ background: '#ffffff' }}>`])
+    check('its lines are numbered as the file was and as it is', await js(`const l = [...document.querySelectorAll('.df-file .df-line')].find((x) => x.querySelector('span').textContent.startsWith('export function Appearance')); return [...l.querySelectorAll('i')].map((i) => i.textContent)`), ['5', '7'])
+    check('a new file says so', await js(`return [...document.querySelectorAll('.df-file')].filter((f) => f.querySelector('.df-tag')).map((f) => f.querySelector('.df-name').textContent + ': ' + f.querySelector('.df-tag').textContent)`), ['settings/ThemeSwitch.tsx: New file', 'tests/appearance.spec.ts: New file'])
+    await js(`q('.df-file summary').click(); await wait(200)`)
+    check('a click on a file folds it: its lines go, the others stay', await js(`return [q('.df-file').open, q('.df-file').querySelectorAll('.df-line').length, document.querySelectorAll('.df-file[open]').length]`), [false, 0, 5])
+    await js(`window.__cliqueState.agents[0].activity = 'Edit api/cart.ts'; window.__cliqueEmit('state', window.__cliqueState); await wait(150)`)
+    check('...and stays folded through a redraw', await js(`return [${view}, q('.df-file').open]`), ['diff', false])
+    await key('Escape')
+    check('Esc goes back to the receipt before it leaves the review', await js(`return [mode(), ${view}, Boolean(q('.rv-time'))]`), ['review', 'receipt', true])
+    await js(`[...document.querySelectorAll('.rv-file')].find((f) => f.dataset.rvFile === 'api/preferences.ts').click(); await wait(400)`)
+    check('a file in the receipt opens what changed with that file in view', await js(`const f = [...document.querySelectorAll('.df-file')].find((x) => x.querySelector('.df-name').textContent === 'api/preferences.ts'); const box = q('.rv-scroll').getBoundingClientRect(); const top = f.getBoundingClientRect().top; return [${view}, f.open, q('.rv-scroll').scrollTop > 0 && top >= box.top - 20 && top < box.bottom - 60]`), ['diff', true, true])
+    await key('j')
+    check('the next task opens with its receipt', await js(`return [current(), ${view}]`), ['4', 'receipt'])
+    await key('k')
+    await js(`const t = window.__cliqueState.tasks.tickets.find((x) => x.id === 5); window.__kept = { files: t.time.files, lines: t.time.lines }; delete t.time.files; delete t.time.lines; window.__cliqueEmit('state', window.__cliqueState); await wait(200)`)
+    await key('d')
+    check('a task that changed no file has only its receipt', await js(`return [Boolean(q('.rv-tabs')), Boolean(q('.df-file')), mode(), current()]`), [false, false, 'review', '5'])
+    await js(`Object.assign(window.__cliqueState.tasks.tickets.find((x) => x.id === 5).time, window.__kept); window.__cliqueEmit('state', window.__cliqueState); await wait(200)`)
 
     await key('s')
     check("S puts you in the box for what's missing", await js(`return document.activeElement.matches('[data-rv-note]')`), true)

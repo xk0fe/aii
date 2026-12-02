@@ -1,7 +1,8 @@
 // The Tasks review (ui/tasks.js opens it): what came back, one task at a time, with its receipts. For each task: who
 // was on it (several agents can be), where its time went, what you asked for, what changed, how it was checked and what
 // it took. Beside it, the tasks waiting for you and the ones that landed, and where the clique's time goes over all of
-// them. These build the HTML; tasks.js owns the clicks and the keys, and tasktime.js works out where the time went.
+// them. A task that changed files has a second view beside its receipt: what changed, line by line (rvDiffHTML).
+// These build the HTML; tasks.js owns the clicks and the keys, and tasktime.js works out where the time went.
 /* global esc, md, openLink, avatarHTML, nameHTML, tokenCount, activityWords, tookText, TIME_PHASES, ICONS, KIND_ICON, KIND_LABEL, PRODUCT_NAME, keys */
 
 const RV_LANDED = 12 // the landed tasks the review lists, and sums up
@@ -84,6 +85,88 @@ function rvWhoHTML(t, x, agentOf) {
   return said.length ? `<div class="rv-who"><span class="rv-faces">${faces}</span><span>${said.join('. ')}.</span></div>` : ''
 }
 
+// "+12 −3": what came and went in a file (a side with nothing in it isn't said: "+9").
+const rvLines = ([added, removed]) => [added > 0 && `+${added}`, removed > 0 && `−${removed}`].filter(Boolean).join(' ') || '±0'
+
+// A task's two views, under its title: its receipt, and what it changed (D switches). Only a task that changed files
+// has the second one.
+function rvTabsHTML(x, view) {
+  const n = x?.files?.length ?? 0
+  if (!n) return ''
+  const on = view === 'diff' ? 1 : 0
+  return `<div class="seg ready rv-tabs" role="tablist" style="--n:2;--i:${on}">
+      <button role="tab" data-rv="receipt" class="${on ? '' : 'on'}" aria-selected="${!on}">Receipt</button>
+      <button role="tab" data-rv="diff" class="${on ? 'on' : ''}" aria-selected="${Boolean(on)}" title="${esc(keys('What it changed, line by line (D)'))}">What changed<i class="n">${n}</i></button>
+    </div>`
+}
+
+// The top of both views: what kind of task, where it stands, its title, who was on it, and the switch between the two.
+function rvHeadHTML(t, x, { agentOf, at = null, view = 'receipt' } = {}) {
+  const state = t.status === 'check' ? `To review${at && at.count > 1 ? ` · ${at.index + 1} of ${at.count}` : ''}` : t.status === 'done' ? 'Landed' : 'Under way'
+  return `<header class="rv-head">
+      <div class="rv-crumb">${KIND_ICON[t.kind]}<span>${KIND_LABEL[t.kind]} · #${t.id}${t.home ? ` · on ${esc(t.homeName)}` : ''}</span><span class="rv-state st-${t.status}">${state}</span><span class="grow"></span><button class="btn sm" data-rv="details" title="Its description, notes and history">Details</button></div>
+      <h2 class="rv-title">${esc(t.title)}</h2>
+      ${rvWhoHTML(t, x, agentOf)}
+      ${rvTabsHTML(x, view)}
+    </header>`
+}
+
+// One line of a diff: where it is in the file as it was and as it is, whether it went or came, and the line.
+const RV_SIGN = { '-': '−', '+': '+', ' ': '' }
+const rvLineHTML = ([sign, text], a, b) =>
+  `<div class="df-line${sign === '-' ? ' cut' : sign === '+' ? ' add' : ''}"><i>${sign === '+' ? '' : a}</i><i>${sign === '-' ? '' : b}</i><b>${RV_SIGN[sign]}</b><span>${esc(text) || ' '}</span></div>`
+
+// A file's changed lines, hunk by hunk, each hunk's lines numbered from where it starts.
+function rvHunksHTML(f) {
+  return f.hunks.map((h, i) => {
+    let a = h.a
+    let b = h.b
+    const rows = h.lines.map((line) => rvLineHTML(line, line[0] === '+' ? a : a++, line[0] === '-' ? b : b++))
+    return `${i ? '<div class="df-gap" aria-hidden="true">⋯</div>' : ''}${rows.join('')}`
+  }).join('')
+}
+
+const RV_SIZE = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
+// What a file's block says in place of lines, when it has none to show.
+const RV_NOTHING = {
+  same: 'It ended up as it was.',
+  binary: 'Not text, so there are no lines to show.',
+  big: (f) => `Too big to show here (${RV_SIZE(f.size ?? 0)}).`,
+  full: 'This task changed more than is kept, so this one isn’t shown.',
+}
+
+// One file of what a task changed: its name, what came and went, and its lines when it's open.
+function rvFileHTML(f, i, open) {
+  const tag = { new: 'New file', gone: 'Deleted' }[f.state] ?? ''
+  const why = f.state === 'hidden' ? RV_NOTHING[f.why] : f.state === 'same' ? RV_NOTHING.same : null
+  const nothing = typeof why === 'function' ? why(f) : why
+  const count = f.added || f.removed ? `<span class="df-n">${f.added ? `<b class="add">+${f.added}</b>` : ''}${f.removed ? `<b class="cut">−${f.removed}</b>` : ''}</span>` : ''
+  return `<details class="df-file" data-rv-df="${i}"${open ? ' open' : ''}>
+      <summary><span class="df-chev">${ICONS.chevron}</span><span class="df-name" title="${esc(f.file)}">${esc(f.file)}</span>${tag ? `<small class="df-tag">${tag}</small>` : ''}<span class="grow"></span>${count}</summary>
+      ${open ? (nothing ? `<p class="rv-none df-none">${esc(nothing)}</p>` : `${f.hunks.length ? `<div class="df-body">${rvHunksHTML(f)}</div>` : ''}${f.cut ? `<p class="rv-none df-none">${f.hunks.length ? 'The rest of this file isn’t shown: it’s a long one.' : 'Not shown: this task changed more lines than fit here.'}</p>` : ''}`) : ''}
+    </details>`
+}
+
+// What a task changed, line by line: each file it wrote, as it was before the task touched it against how the task
+// left it. got: null while it's being read, { error }, or { files } (core/changes.js diff); shut: the files folded away.
+function rvDiffHTML(t, x, got, { agentOf, at = null, shut = new Set() } = {}) {
+  const head = rvHeadHTML(t, x, { agentOf, at, view: 'diff' })
+  if (!got) return `${head}<p class="rv-none df-wait">Reading what changed…</p>`
+  if (got.error) return `${head}<p class="rv-none">What it changed can’t be shown: ${esc(got.error)}</p>`
+  const files = got.files ?? []
+  if (!files.length) {
+    return `${head}<section class="rv-sec"><p class="rv-none">${t.home ? `Its changes are on ${esc(t.homeName)}, which kept none for it.` : `Nothing was kept of what this one changed: it was worked on before ${esc(PRODUCT_NAME)} kept that.`}</p></section>`
+  }
+  const added = files.reduce((n, f) => n + f.added, 0)
+  const removed = files.reduce((n, f) => n + f.removed, 0)
+  const live = t.status === 'fixing' ? ' · still under way, so as the files stand now' : ''
+  return `${head}<section class="rv-sec rv-diff">
+      <h5 class="section-label">${rvPlural(files.length, 'file')} <small>${rvLines([added, removed])} lines${live}</small></h5>
+      ${files.map((f, i) => rvFileHTML(f, i, !shut.has(f.file))).join('')}
+      ${got.more ? `<p class="rv-none">And ${rvPlural(got.more, 'more file')} changed: a task keeps ${files.length}.</p>` : ''}
+    </section>`
+}
+
 // One task's receipt: who, where the time went, then what was asked beside what came back.
 // at: { index, count } among the tasks to review (null for a landed one).
 function rvReceiptHTML(t, x, { agentOf, at = null } = {}) {
@@ -99,12 +182,7 @@ function rvReceiptHTML(t, x, { agentOf, at = null } = {}) {
     x && (x.asks ? `asked you ${x.asks === 1 ? 'once' : `${x.asks} times`}` : 'no questions asked'),
     x?.rounds > 0 && `sent back ${x.rounds === 1 ? 'once' : `${x.rounds} times`}`,
   ].filter(Boolean)
-  const state = t.status === 'check' ? `To review${at && at.count > 1 ? ` · ${at.index + 1} of ${at.count}` : ''}` : t.status === 'done' ? 'Landed' : 'Under way'
-  return `<header class="rv-head">
-      <div class="rv-crumb">${KIND_ICON[t.kind]}<span>${KIND_LABEL[t.kind]} · #${t.id}${t.home ? ` · on ${esc(t.homeName)}` : ''}</span><span class="rv-state st-${t.status}">${state}</span><span class="grow"></span><button class="btn sm" data-rv="details" title="Its description, notes and history">Details</button></div>
-      <h2 class="rv-title">${esc(t.title)}</h2>
-      ${rvWhoHTML(t, x, agentOf)}
-    </header>
+  return `${rvHeadHTML(t, x, { agentOf, at })}
     ${rvTimeHTML(t, x, agentOf)}
     <div class="rv-cols">
       <div class="rv-stack">
@@ -116,7 +194,7 @@ function rvReceiptHTML(t, x, { agentOf, at = null } = {}) {
       </div>
       <div class="rv-stack">
         <section class="rv-sec"><h5 class="section-label">What changed <small>${[files.length && rvPlural(files.length, 'file'), lines].filter(Boolean).join(' · ')}</small></h5>
-          ${files.length ? `<div class="rv-files">${files.map((f) => `<div class="rv-file"><span title="${esc(f.file)}">${esc(f.file)}</span>${f.n > 1 ? `<small>${f.n} edits</small>` : ''}</div>`).join('')}</div>` : `<p class="rv-none">${lines ? 'The files it touched weren’t seen, only the line count.' : `${esc(PRODUCT_NAME)} saw no files change.`}</p>`}</section>
+          ${files.length ? `<div class="rv-files">${files.map((f) => `<button class="rv-file" data-rv-file="${esc(f.file)}" title="${esc(`See what changed in ${f.file}`)}"><span>${esc(f.file)}</span>${f.lines?.[0] || f.lines?.[1] ? `<small>${rvLines(f.lines)}</small>` : f.n > 1 ? `<small>${f.n} edits</small>` : ''}</button>`).join('')}</div>` : `<p class="rv-none">${lines ? 'The files it touched weren’t seen, only the line count.' : `${esc(PRODUCT_NAME)} saw no files change.`}</p>`}</section>
         <section class="rv-sec"><h5 class="section-label">How it was checked</h5>
           ${t.checked ? `<div class="bubble rv-md">${md(t.checked)}</div>` : ''}
           ${checks.length ? `<h6 class="rv-sub">${esc(PRODUCT_NAME)} saw it run</h6><ul class="rv-checks">${checks.map((c) => { const { words, raw } = rvStepWords(c.text); return `<li>${ICONS.check}<span title="${esc(c.text)}">${esc(words)}${raw ? `<small>${esc(raw)}</small>` : ''}</span><b>${tookText(c.ms)}</b></li>` }).join('')}</ul>` : ''}
@@ -161,5 +239,5 @@ function rvListHTML({ review, landed, current, summary, agentOf, now = Date.now(
       ${review.map(row).join('') || '<p class="rv-none">Nothing is waiting for you.</p>'}</div>
     ${landed.length ? `<div class="rv-group"><h5 class="section-label">Landed</h5>${landed.map(row).join('')}</div>` : ''}
     ${sum || ''}
-    <div class="rv-keys"><span>${rvKey('J')}${rvKey('K')} next, previous</span><span>${rvKey('A')} accept</span><span>${rvKey('S')} send back</span><span>${rvKey('Esc')} the board</span></div>`
+    <div class="rv-keys"><span>${rvKey('J')}${rvKey('K')} next, previous</span><span>${rvKey('D')} what changed</span><span>${rvKey('A')} accept</span><span>${rvKey('S')} send back</span><span>${rvKey('Esc')} the board</span></div>`
 }

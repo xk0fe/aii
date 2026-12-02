@@ -171,21 +171,23 @@ const TICKETS = [
     body: 'Settings should follow the system theme, with a switch under Appearance to pick System, Light or Dark. Remember the choice.',
     checked: 'Ran the settings tests (142 passed) and opened every settings page in light and in dark.',
     log: log([112, 'you', 'added it'], [109, 'you', 'sent it to @Milo, in a new conversation'], [38, 'Milo', 'finished it: Settings follow the system theme'], [38, 'Milo', 'The order history page needed its own colors too.', 'note']),
-    spent: { cost: 2.84, tokens: 70400, added: 212, removed: 38 },
+    spent: { cost: 2.84, tokens: 70400, added: 69, removed: 5 },
     // Milo did it, Ada added the preference to the API when Milo asked, June triaged it; 21 minutes of it waited on you
     ...timed(112, [[3, 'fixing', 'you'], [74, 'check', 'Milo']], [['June', 'triage', 0.4, 1.3], ['Milo', 'work', 4, 26], ['Milo', 'you', 26, 47], ['Ada', 'work', 29, 39], ['Milo', 'work', 47, 72.5]], {
       steps: [step('Milo', 4.2, 'Bash · npm test -- settings'), step('Milo', 3.1, 'Agent · Find every hard-coded colour in settings'), step('Ada', 2.7, 'Bash · npm run build'), step('Milo', 1.8, 'Edit · Appearance.tsx')],
       files: { 'settings/Appearance.tsx': 6, 'styles/tokens.css': 4, 'settings/ThemeSwitch.tsx': 2, 'app/theme.ts': 2, 'tests/appearance.spec.ts': 2, 'api/preferences.ts': 1 },
+      // what came and went in each, as scripts/sample-changes.mjs has the files (test/changes.test.js checks they agree)
+      lines: { 'settings/Appearance.tsx': [7, 1], 'styles/tokens.css': [9, 0], 'settings/ThemeSwitch.tsx': [11, 0], 'app/theme.ts': [22, 3], 'tests/appearance.spec.ts': [17, 0], 'api/preferences.ts': [3, 1] },
       checks: [{ ...step('Milo', 4.2, 'Bash · npm test -- settings'), at: now - 41 * min }, { ...step('Ada', 2.7, 'Bash · npm run build'), at: now - 74 * min }],
-      by: { Milo: { tokens: 61000, added: 198, removed: 34 }, Ada: { tokens: 9400, added: 14, removed: 4 } }, helpers: 1,
+      by: { Milo: { tokens: 61000, added: 66, removed: 4 }, Ada: { tokens: 9400, added: 3, removed: 1 } }, helpers: 1,
     }),
   }),
   ticket(4, 'check', 'normal', 'Totals round wrong with 3 items', 'Ada', {
     kind: 'bug', fixer: 'Ada', fix: 'Rounding happened per line; now once on the total.', checked: 'Added a test with three items at 0.335 each: it failed before and passes now.',
-    body: 'Three items at 0.335 each come to 1.02 in the cart; it should be 1.01.', spent: { cost: 0.61, tokens: 18200, added: 9, removed: 4 },
+    body: 'Three items at 0.335 each come to 1.02 in the cart; it should be 1.01.', spent: { cost: 0.61, tokens: 18200, added: 7, removed: 2 },
     ...timed(52, [[1, 'fixing', 'you'], [20, 'check', 'Ada']], [['Ada', 'work', 6, 19.5]], {
-      steps: [step('Ada', 1.4, 'Bash · npm test -- totals'), step('Ada', 1.1, 'Read · totals.ts')], files: { 'cart/totals.ts': 2, 'cart/totals.test.ts': 1 },
-      checks: [{ ...step('Ada', 1.4, 'Bash · npm test -- totals'), at: now - 33 * min }], by: { Ada: { tokens: 18200, added: 9, removed: 4 } },
+      steps: [step('Ada', 1.4, 'Bash · npm test -- totals'), step('Ada', 1.1, 'Read · totals.ts')], files: { 'cart/totals.ts': 2, 'cart/totals.test.ts': 1 }, lines: { 'cart/totals.ts': [3, 2], 'cart/totals.test.ts': [4, 0] },
+      checks: [{ ...step('Ada', 1.4, 'Bash · npm test -- totals'), at: now - 33 * min }], by: { Ada: { tokens: 18200, added: 7, removed: 2 } },
     }),
   }),
   ticket(3, 'done', 'normal', 'Search spinner never stops', 'Ada', {
@@ -855,6 +857,8 @@ function taskAction(op, key, arg) {
     emit()
     return `${text}\n`
   }
+  // what a task changed, line by line: whoever runs the page has the demo's files (scripts/sample-changes.mjs)
+  if (op === 'changes') return require('electron').ipcRenderer.invoke('changes', key)
   const t = TICKETS.find((x) => x.key === key)
   if (!t) return
   const to = (status, extra = {}) => Object.assign(t, { status, updated: Date.now(), moves: [...(t.moves ?? []), { at: Date.now(), to: status, by: 'you' }], ...extra })

@@ -97,7 +97,7 @@ Every task gets a fresh conversation. Add one, give it to someone (or let triage
   <img src="docs/images/tasks-light.webp" alt="The Tasks board: adding a task for Milo, starting it, and accepting another one from Review" width="100%">
 </picture>
 
-What comes back opens in a review: who was on it, where its time went, what it cost in tokens, and how long it waited on you. Accept it, or send it back with a note.
+What comes back opens in a review: who was on it, where its time went, what it cost in tokens, and how long it waited on you. Press <kbd>D</kbd> for what it changed, line by line. Accept it, or send it back with a note.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.webp">

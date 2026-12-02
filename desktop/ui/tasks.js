@@ -2,7 +2,7 @@
 // Add one with New task or a column's + (or from the chat). Starting one hands it to its owner in a fresh
 // conversation, so tasks don't pile into one long context; you review what comes back. Board or list, filtered by
 // kind, owner or search; open a task for everything about it. Data comes from the hub (core/tickets.js) via clique.call('task').
-/* global taskTiming, timingSummary, rvListHTML, rvReceiptHTML, rvBarHTML, rvLink, RV_LANDED */ // (tasktime.js, review.js)
+/* global taskTiming, timingSummary, rvListHTML, rvReceiptHTML, rvDiffHTML, rvBarHTML, rvLink, RV_LANDED */ // (tasktime.js, review.js)
 /* global pageHead, mountSearch, notify, oops, reduceMotion, PRODUCT_NAME, ownerIn, mountMentions, mountInk, clique, store, esc, avatarHTML, agentColor, mountAttach, isPicture, attachedName, morph, ago, md, snippet, nameHTML, ICONS, fileURL, bounce, contextRing, segmented, money, tokenCount, SPEND_NOTE, keys, errorLine, openLink */
 
 const STATUS = [
@@ -109,6 +109,11 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   let back = mode // the view the review was opened from: Esc goes back to it
   let reviewing = null // the task open in the review (its key)
   let rvFor = null // the task the review's note box was last drawn for
+  // what the open task changed, line by line (see readChanges)
+  const DIFF_OPEN = 600 // lines shown unfolded to begin with
+  let rvView = 'receipt' // the review's view of its task: its receipt, or 'diff' for what changed
+  let rvDiff = null // { key, stamp, got: null (being read) | { error } | { files }, shut: the files folded away }
+  let rvGoto = null // the file to bring into view once the diff is drawn
   let doneOpen = store.get('clique.tasks.done') === '1'
   let addKind = 'task'
   const filter = { q: '', kind: '', owner: '' }
@@ -936,7 +941,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     closePop()
     picked.clear()
     if (selected) (selected = panelFor = null), tp.classList.remove('open'), root.classList.remove('panel-open')
-    if (mode !== 'review') back = mode
+    if (mode !== 'review') (back = mode), (rvView = 'receipt')
     mode = 'review'
     if (key) reviewing = String(key)
     first = true
@@ -968,7 +973,13 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
       morph(bar, '')
       return morph(scroll, `<div class="empty-state small">${RECEIPT}<b>Nothing to review</b><span>${filter.kind || filter.owner || filter.q ? 'Nothing that came back fits the search or the filters.' : 'What your agents finish comes here: who was on it, where the time went, what changed and how it was checked.'}</span></div>`)
     }
-    morph(scroll, rvReceiptHTML(t, timingOf(t), { agentOf: rowAgent, at: t.status === 'check' ? { index: review.indexOf(t), count: review.length } : null }))
+    const x = timingOf(t)
+    const at = t.status === 'check' ? { index: review.indexOf(t), count: review.length } : null
+    // another task opens with its receipt; one that changed no file has nothing else
+    if (rvFor !== t.key || !x?.files?.length) rvView = 'receipt'
+    if (rvView === 'diff') readChanges(t)
+    scroll.classList.toggle('diffing', rvView === 'diff')
+    morph(scroll, rvView === 'diff' ? rvDiffHTML(t, x, rvDiff?.key === t.key ? rvDiff.got : null, { agentOf: rowAgent, at, shut: rvDiff?.shut }) : rvReceiptHTML(t, x, { agentOf: rowAgent, at }))
     // what you were writing stays through a redraw; another task starts with an empty box, at its top
     const typed = rvFor === t.key ? (bar.querySelector('[data-rv-note]')?.value ?? '') : ''
     morph(bar, rvBarHTML(t))
@@ -976,6 +987,58 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (box && box.value !== typed) (box.value = typed), fit(box)
     if (rvFor !== t.key) scroll.scrollTop = 0
     rvFor = t.key
+    // a file picked from the receipt's list: its block, once its lines are here
+    if (rvView === 'diff' && rvGoto && rvDiff?.key === t.key && rvDiff.got?.files) {
+      const i = rvDiff.got.files.findIndex((f) => f.file === rvGoto)
+      rvGoto = null
+      if (i > 0) scroll.querySelector(`[data-rv-df="${i}"]`)?.scrollIntoView({ block: 'start' })
+    }
+  }
+
+  // ---- what a task changed, line by line (review.js rvDiffHTML; core/changes.js) --------------------------
+  // The review's second view of a task. Its lines are asked for when it's opened, and again once the task has moved on
+  // (an agent still at work on it changes them). A long diff starts with its later files folded.
+  function readChanges(t) {
+    const stamp = `${t.key}:${t.updated}:${t.status}`
+    if (rvDiff?.stamp === stamp) return
+    const again = rvDiff?.key === t.key // the same task, further on: what's shown stays until the new lines are here
+    rvDiff = { key: t.key, stamp, got: again ? rvDiff.got : null, shut: again ? rvDiff.shut : new Set() }
+    const mine = rvDiff
+    clique.call('task', 'changes', t.key).then(
+      ({ files, more = 0 }) => {
+        if (rvDiff !== mine) return
+        if (!again) {
+          let lines = 0
+          for (const f of files) {
+            if (lines > DIFF_OPEN) mine.shut.add(f.file)
+            lines += f.hunks.reduce((n, h) => n + h.lines.length, 0)
+          }
+        }
+        if (rvGoto) mine.shut.delete(rvGoto)
+        mine.got = { files, more }
+        draw()
+      },
+      (e) => {
+        if (rvDiff !== mine) return
+        // a task on a linked computer whose CLIque is from before it kept what tasks change
+        const old = t.home && /unknown task action/.test(String(e?.message))
+        mine.got = { error: old ? `${t.homeName} runs an older ${PRODUCT_NAME}, which doesn't keep what a task changed. Update it there.` : errorLine(e) }
+        draw()
+      },
+    )
+  }
+  function showDiff(file = null) {
+    rvView = 'diff'
+    rvGoto = file
+    if (file) rvDiff?.shut.delete(file)
+    draw()
+    if (!file) rv.querySelector('.rv-scroll').scrollTop = 0
+  }
+  function showReceipt() {
+    rvView = 'receipt'
+    rvGoto = null
+    draw()
+    rv.querySelector('.rv-scroll').scrollTop = 0
   }
 
   // After Accept or Send back: the next one to review comes up (the one before it, at the end of the queue).
@@ -1010,10 +1073,11 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   // The review's keys (the panel, a menu and the filters have had Esc first: see the keydown below).
   function reviewKey(e) {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || selected || pop || filtersOpen()) return // (a menu's keys are its own)
-    if (e.key === 'Escape') return leaveReview()
+    if (e.key === 'Escape') return rvView === 'diff' ? showReceipt() : leaveReview() // (out of what changed first, then the board)
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const k = e.key.toLowerCase()
     const t = reviewing ? ticket(reviewing) : null
+    if (k === 'd' && t && timingOf(t)?.files?.length) return void (e.preventDefault(), rvView === 'diff' ? showReceipt() : showDiff())
     if (k === 'j' || e.key === 'ArrowDown') return void (e.preventDefault(), stepReview(1))
     if (k === 'k' || e.key === 'ArrowUp') return void (e.preventDefault(), stepReview(-1))
     if (k === 'a' && t?.status === 'check') return void (e.preventDefault(), acceptReview(t, rv.querySelector('[data-rv=accept]')))
@@ -1025,14 +1089,28 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (row) return void ((reviewing = row.dataset.rvOpen), draw())
     if (rvLink(e)) return // a link in what was asked or what came back: your browser (review.js)
     const t = reviewing ? ticket(reviewing) : null
+    const file = e.target.closest('[data-rv-file]')
+    if (t && file) return showDiff(file.dataset.rvFile) // a file in the receipt's list: what changed, at that file
     const b = e.target.closest('[data-rv]')
     if (!t || !b) return
     const op = b.dataset.rv
+    if (op === 'diff') return showDiff()
+    if (op === 'receipt') return showReceipt()
     if (op === 'details') return open(t.key, { panel: true })
     if (op === 'accept') return acceptReview(t, b)
     if (op === 'send-back') return sendBackReview(t)
     if (op === 'reopen') return call('move', t.key, 'new').catch(() => {})
   })
+  // a file's block folded or unfolded (toggle doesn't bubble: caught on its way down). Its lines are drawn only while
+  // it's open, so a long diff costs what's looked at.
+  rv.addEventListener('toggle', (e) => {
+    const block = e.target.closest?.('[data-rv-df]')
+    const f = block && rvDiff?.got?.files?.[Number(block.dataset.rvDf)]
+    if (!f || block.open === !rvDiff.shut.has(f.file)) return
+    if (block.open) rvDiff.shut.delete(f.file)
+    else rvDiff.shut.add(f.file)
+    draw()
+  }, true)
   rv.addEventListener('input', (e) => e.target.matches('[data-rv-note]') && fit(e.target))
   rv.addEventListener('keydown', (e) => {
     if (!e.target.matches('[data-rv-note]')) return
