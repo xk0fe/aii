@@ -233,6 +233,7 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
   let draft = null // { id, name, color, icon, folder, members: Set, folders: {}, memory: { mode, cli, items } }
   let before = null // the workspace as it was, when changing one
   let memBefore = null // ...and its memory, as it was loaded
+  let memEdit = null // a memory being changed in place: { finish(keep) -> whether it went in }
 
   dialog.innerHTML = `
     <header class="ws-hero">
@@ -288,6 +289,8 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
     // its memory: loaded from the workspace (not in every state push); a new one's starts as a workspace's does
     draft.memory = w ? null : { mode: 'use', cli: false, items: [] }
     memBefore = draft.memory && structuredClone(draft.memory)
+    memEdit = null
+    $d('[data-mem-new]').value = '' // (what was left in it belongs to the sheet that was closed)
     if (w && !w.ownerName) {
       clique.call('memory', 'get', w.id).then((m) => {
         if (draft?.id !== w.id || draft.memory) return // another sheet since
@@ -378,6 +381,7 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
   // A memory changed in place: its words in a field, Enter or leaving it keeps them, Esc puts back what it said.
   // Emptied, it's taken out.
   function editMemory(i) {
+    if (memEdit && !memEdit.finish(true)) return memEdit.input.focus() // (one at a time: the one that can't be kept first)
     const item = draft.memory.items[i]
     const text = $d(`[data-mem-edit="${i}"]`)
     if (!item || !text) return
@@ -385,16 +389,19 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
     const input = $d(`[data-mem-input="${i}"]`)
     input.value = item.text
     input.focus()
-    let done = false
+    // words that can't be kept (too long, kept already) stay in the field with the reason, and Save says it again
     const finish = (keep) => {
-      if (done) return
-      done = true
+      if (memEdit?.input !== input) return true
       const { words, why } = keep ? memWords(input.value, i) : { words: item.text }
       $d('[data-ws-err]').textContent = why ?? ''
-      if (!why && !words) draft.memory.items = draft.memory.items.filter((_, j) => j !== i)
-      else if (!why) draft.memory.items[i] = { ...item, text: words }
+      if (why) return false
+      memEdit = null
+      if (!words) draft.memory.items = draft.memory.items.filter((_, j) => j !== i)
+      else draft.memory.items[i] = { ...item, text: words }
       drawMemory()
+      return true
     }
+    memEdit = { input, finish }
     input.addEventListener('keydown', (k) => {
       if (k.key === 'Enter') return void (k.preventDefault(), finish(true))
       if (k.key === 'Escape') return void (k.preventDefault(), k.stopPropagation(), finish(false)) // (not the whole sheet)
@@ -403,7 +410,19 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
   }
 
   const memChanged = () => draft.memory && memBefore && JSON.stringify(draft.memory) !== JSON.stringify(memBefore)
-  const memSaved = () => ({ mode: draft.memory.mode, cli: draft.memory.cli, items: draft.memory.items.map((x) => ({ ...(x.id !== undefined && { id: x.id }), text: x.text })) })
+  // Only what changed since the sheet loaded it, so what was kept or forgotten elsewhere meanwhile (an agent, Remember
+  // in the chat) stays as it is (Memory.change).
+  const memSaved = () => {
+    const was = new Map(memBefore.items.map((x) => [x.id, x.text]))
+    const now = draft.memory.items
+    return {
+      ...(draft.memory.mode !== memBefore.mode && { mode: draft.memory.mode }),
+      ...(draft.memory.cli !== memBefore.cli && { cli: draft.memory.cli }),
+      add: now.filter((x) => x.id === undefined).map((x) => x.text),
+      edit: Object.fromEntries(now.filter((x) => x.id !== undefined && was.has(x.id) && was.get(x.id) !== x.text).map((x) => [x.id, x.text])),
+      remove: [...was.keys()].filter((id) => !now.some((x) => x.id === id)),
+    }
+  }
 
   // Who's in it (the switches), and a folder of its own there for any of them.
   function drawClique(roster) {
@@ -515,6 +534,8 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
       // its agents start there: a folder that isn't there would only stop them
       const where = draft.folder.trim() ? await clique.call('folderInfo', '', draft.folder.trim()) : null
       if (where && !where.exists) throw new Error(`There's no folder ${tildePath(where.path)}`)
+      // a memory being changed in place goes in as it reads, unless it can't be kept
+      if (memEdit && !memEdit.finish(true)) throw new Error($d('[data-ws-err]').textContent || 'Check the memory you were changing')
       // a memory still being written in its field counts, as if Add had been pressed
       if (draft.memory && $d('[data-mem-new]').value.trim()) {
         addMemory()

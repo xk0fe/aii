@@ -30,7 +30,7 @@ test('the settings sheet gets and sets each workspace\'s own; Remember and Forge
   clique = new Clique({ bin: '/nonexistent', computerName: 'Studio' })
   Object.assign(clique.runner, { running: () => false, submit() {}, write() {} })
   assert.deepEqual(clique.memoryAction('get', 'shop'), { mode: 'use', cli: false, hosted: false, broken: false, items: [] })
-  const set = clique.memoryAction('set', 'docs', { mode: 'learn', cli: true, items: [{ text: 'The docs build with npm run docs' }] })
+  const set = clique.memoryAction('set', 'docs', { mode: 'learn', cli: true, add: ['The docs build with npm run docs'] })
   assert.deepEqual([set.mode, set.cli, set.items.map((m) => m.text)], ['learn', true, ['The docs build with npm run docs']])
   const saved = JSON.parse(fs.readFileSync(CONFIG, 'utf8')).workspaces
   assert.deepEqual(saved.map((w) => [w.id, w.memory, w.cliMemory]), [['shop', undefined, undefined], ['docs', 'learn', true]])

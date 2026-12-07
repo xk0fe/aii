@@ -28,8 +28,10 @@ export const MAX = 40 // memories in one workspace: every agent carries them all
 const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
 const same = (a, b) => squash(a).toLowerCase() === squash(b).toLowerCase()
 
-// One memory as an agent reads it: on one line, who kept it, and nothing in it that passes for one of CLIque's lines.
-const line = (m) => `- ${defused(squash(m.text))} (${m.by === 'you' ? 'the user' : `@${m.by}`})`
+// One memory as an agent reads it: on one line, who kept it first (so nothing a teammate writes can pass for someone
+// else having kept it), and nothing in it that passes for one of CLIque's lines.
+export const keptBy = (m) => (m.by === 'you' ? 'the user' : `@${m.by}`)
+const line = (m) => `- ${keptBy(m)}: ${defused(squash(m.text))}`
 
 // Who said what, as a conversation was given it: id -> text.
 export const textsOf = (items) => Object.fromEntries((items ?? []).map((m) => [m.id, m.text]))
@@ -101,6 +103,13 @@ export class Memory {
     return this.all
   }
 
+  // One that couldn't be read is read again before anything changes: fixed (or removed) since, it's kept again.
+  retry() {
+    if (!this.broken) return
+    const again = new Memory(this.file)
+    if (!again.broken) Object.assign(this, { all: again.all, next: again.next, broken: false })
+  }
+
   save() {
     if (this.broken) throw new Error("memory.json can't be read, so nothing is kept until it's fixed or removed")
     const tmp = `${this.file}.${process.pid}.tmp`
@@ -142,6 +151,7 @@ export class Memory {
 
   // A new memory. -> it
   add({ text, by = 'you', from } = {}) {
+    this.retry()
     if (this.broken) this.save() // (says why)
     text = Memory.check(text)
     const had = this.all.find((m) => same(m.text, text))
@@ -155,30 +165,34 @@ export class Memory {
 
   // A memory goes. -> it, or null when there's none by that id
   remove(id) {
+    this.retry()
+    if (this.broken) this.save()
     const m = this.all.find((x) => x.id === String(id))
     if (!m) return null
     this.commit(this.all.filter((x) => x !== m))
     return m
   }
 
-  // The list as the settings sheet has it: [{ id?, text }] in order. One with an id it had keeps who kept it and when
-  // (its words may be new); one without is yours. All of it is checked before anything changes.
+  // What the settings sheet changed since it loaded the list: new words for some (by id), some taken out, some added
+  // (yours). Only those: what an agent kept, or you forgot in the chat, while the sheet was open stays as it is. One
+  // that's gone meanwhile is left alone; one added that's kept already is kept once. All of it is checked first.
   // -> { removed: the ids that went }
-  replace(list = []) {
+  change({ add = [], edit = {}, remove = [] } = {}) {
+    this.retry()
     if (this.broken) this.save()
-    const byId = new Map(this.all.map((m) => [m.id, m]))
-    const out = []
-    for (const x of list) {
-      const text = Memory.check(x?.text)
-      if (out.some((m) => same(m.text, text))) continue // (the same thing twice: once)
-      const was = x?.id !== undefined && byId.get(String(x.id))
-      out.push(was ? { ...was, text } : { id: '', text, by: 'you', at: Date.now() })
-    }
-    if (out.length > MAX) throw new Error(`a workspace keeps up to ${MAX} memories: take out ${out.length - MAX}`)
+    const gone = new Set([].concat(remove).map(String))
+    let out = this.all.filter((m) => !gone.has(m.id)).map((m) => (Object.hasOwn(edit, m.id) ? { ...m, text: Memory.check(edit[m.id]) } : m))
+    for (const [i, m] of out.entries()) if (out.some((x, j) => j !== i && same(x.text, m.text))) throw new Error(`"${m.text}" is kept already`)
     const next = this.next
-    for (const m of out) if (!m.id) m.id = this.takeId()
-    const kept = new Set(out.map((m) => m.id))
-    const removed = this.all.filter((m) => !kept.has(m.id)).map((m) => m.id)
+    for (const raw of [].concat(add)) {
+      const text = Memory.check(raw)
+      if (!out.some((m) => same(m.text, text))) out = [...out, { id: this.takeId(), text, by: 'you', at: Date.now() }]
+    }
+    if (out.length > MAX) {
+      this.next = next
+      throw new Error(`a workspace keeps up to ${MAX} memories: take out ${out.length - MAX}`)
+    }
+    const removed = this.all.filter((m) => !out.some((x) => x.id === m.id)).map((m) => m.id)
     this.commit(out, next)
     return { removed }
   }

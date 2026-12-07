@@ -82,6 +82,18 @@ app.whenReady().then(async () => {
     const place = await js(`return localStorage.getItem('clique.place')`)
     await key('Escape')
     check('Esc closes the box and nothing else', [await box(), await js(`return localStorage.getItem('clique.place')`), await js(`return Boolean(document.querySelector('dialog[open]'))`)], [null, place, false])
+    // Tab to Cancel, then Enter: that's Cancel's Enter, nothing is kept
+    await js(`document.querySelector('.feed [data-remember]').click(); await wait(); document.querySelector('.remember-box [data-rb-cancel]').focus()`)
+    // (Enter as a keyboard gives it, char and all: that's what presses a focused button)
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
+    win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' })
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
+    await sleep(250)
+    check('Tab to Cancel and Enter cancels, and keeps nothing', [await box(), (await calls('remember')).length], [null, 2])
+    // what the box starts with: Markdown's marks go, words like NODE_ENV, #482, C# and a > b stay
+    await js(`const s = window.__cliqueState; s.feed.push({ id: 'pf1', kind: 'reply', from: 'Ada', to: 'you', text: '**Set** \`NODE_ENV=production\` for #482; C# stays, and a > b in date_fmt.ts', ts: Date.now() }); window.__cliqueEmit('state', s); await wait(400); document.querySelector('#m-pf1 [data-remember]').click(); await wait()`)
+    check('the box keeps words as written: NODE_ENV, #482, C#, a > b, date_fmt.ts', (await box())?.text, 'Set NODE_ENV=production for #482; C# stays, and a > b in date_fmt.ts')
+    await key('Escape')
     // a press outside lets it go too
     await js(`document.querySelector('.feed [data-remember]').click(); await wait()`)
     win.webContents.sendInputEvent({ type: 'mouseDown', x: 640, y: 30, button: 'left', clickCount: 1 })
@@ -129,7 +141,7 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('#ws [data-mem-forget="1"]').click(); await wait(); document.querySelector('#ws [data-mem-cli]').click(); await wait()`)
     check('× takes one out; the switch is on', [(await sheet()).items, (await sheet()).cli], [['Deploys go through staging first.', 'The cart and checkout read totals from the order API, never their own sums.', 'Ship on Fridays only before noon.'], true])
     await js(`document.querySelector('#ws [data-ws-save]').click(); await wait(400)`)
-    check('Save sends it all at once: how it is used, the switch, and the list with the ids it had', await calls('set'), [['memory', 'set', 'storefront', { mode: 'learn', cli: true, items: [{ id: '1', text: 'Deploys go through staging first.' }, { id: '3', text: 'The cart and checkout read totals from the order API, never their own sums.' }, { text: 'Ship on Fridays only before noon.' }] }]])
+    check('Save sends only what changed: how it is used, the switch, one added, one changed, one taken out', await calls('set'), [['memory', 'set', 'storefront', { mode: 'learn', cli: true, add: ['Ship on Fridays only before noon.'], edit: { 1: 'Deploys go through staging first.' }, remove: ['2'] }]])
     check('...and the sheet closes', (await sheet()).open, false)
     await js(`workspaces.settings(); await wait(300)`)
     const s4 = await sheet()
@@ -140,6 +152,27 @@ app.whenReady().then(async () => {
     // a sheet with nothing changed in its memory sends no memory call on Save
     await js(`workspaces.settings(); await wait(300); document.querySelector('#ws [data-ws-save]').click(); await wait(400)`)
     check('Save with the memory as it was: no memory call', (await calls('set')).length, 1)
+    // something kept in the chat while the sheet is open is still kept after the sheet's Save
+    await js(`workspaces.settings(); await wait(300); await clique.call('memory', 'remember', null, { text: 'Kept while the sheet was open' }); await wait(200); document.querySelector('#ws [data-mem-mode] [data-v=use]').click(); await wait(); document.querySelector('#ws [data-ws-save]').click(); await wait(400)`)
+    check('kept meanwhile (in the chat): still kept after Save, and its line not marked forgotten', [(await js(`return (await clique.call('memory', 'get', 'storefront')).items.map((x) => x.text)`)).includes('Kept while the sheet was open'), await js(`return window.__cliqueState.feed.find((e) => e.memory && e.text.includes('Kept while the sheet was open'))?.forgot ?? false`)], [true, false])
+    // what's left in the Add field when the sheet is cancelled doesn't come back in the next one
+    await js(`workspaces.settings(); await wait(300); document.querySelector('#ws [data-mem-new]').focus()`)
+    await typeIn('Storefront only: prices are in cents')
+    await js(`document.querySelector('#ws .sheet-foot [data-close]').click(); await wait(300); workspaces.settings(); await wait(300)`)
+    const sets = (await calls('set')).length
+    check('Cancel, open again: the Add field is empty', await js(`return document.querySelector('#ws [data-mem-new]').value`), '')
+    await js(`document.querySelector('#ws [data-ws-save]').click(); await wait(400)`)
+    check('...and Save sends no memory', (await calls('set')).length, sets)
+    // one changed in place to words that can't be kept, then Save: it says why and stays open, nothing sent
+    await js(`workspaces.settings(); await wait(300); document.querySelector('#ws [data-mem-edit="0"]').click(); await wait(); document.querySelector('#ws [data-mem-input="0"]').select()`)
+    await typeIn('z'.repeat(330))
+    const save = await js(`const r = document.querySelector('#ws [data-ws-save]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }`)
+    win.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(save.x), y: Math.round(save.y), button: 'left', clickCount: 1 })
+    win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(save.x), y: Math.round(save.y), button: 'left', clickCount: 1 })
+    await sleep(400)
+    const s5 = await sheet()
+    check('a change that can\'t be kept, then a click on Save: the sheet stays open and says why, nothing sent', [s5.open, s5.err.startsWith('A memory is one fact'), (await calls('set')).length], [true, true, sets])
+    await js(`document.querySelector('#ws').close(); await wait(200)`)
 
     // ---- an agent's sheet: Workspace memory ---------------------------------------------------------------------
     await js(`collection.open('Ada', { at: 'setup' }); await wait(400); const adv = document.querySelector('.ed [data-act=advanced]'); if (adv && adv.getAttribute('aria-expanded') !== 'true') adv.click(); await wait(250)`)

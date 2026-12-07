@@ -755,12 +755,9 @@ function memoryAction(op, id, arg) {
   const shown = () => ({ mode: m.mode, cli: m.cli, hosted: false, broken: false, items: m.items.map((x) => ({ ...x })) })
   if (op === 'get') return shown()
   if (op === 'set') {
-    const items = []
-    for (const x of arg.items ?? m.items) {
-      const was = x.id !== undefined && m.items.find((y) => y.id === String(x.id))
-      const text = memoryWords(x.text, items)
-      items.push(was ? { ...was, text } : { id: String(m.next++), text, by: 'you', at: Date.now() })
-    }
+    const { add = [], edit = {}, remove = [] } = arg
+    let items = m.items.filter((x) => !remove.includes(x.id)).map((x) => (Object.hasOwn(edit, x.id) ? { ...x, text: memoryWords(edit[x.id], []) } : x))
+    for (const text of add) if (!items.some((x) => x.text.toLowerCase() === String(text).trim().toLowerCase())) items = [...items, { id: String(m.next++), text: memoryWords(text, []), by: 'you', at: Date.now() }]
     forgotLines(m.items.filter((x) => !items.some((y) => y.id === x.id)).map((x) => x.id))
     Object.assign(m, { mode: arg.mode ?? m.mode, cli: arg.cli ?? m.cli, items })
     emit()

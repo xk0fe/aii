@@ -4060,7 +4060,9 @@ let openMenu = null
 // keeps it, Esc or a press outside lets it go. It closes any menu, and a menu closes it.
 const REMEMBER_MAX = 300 // (core/memory.js ITEM_MAX)
 function rememberStart(text) {
-  const words = String(text ?? '').replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim()
+  // (only Markdown's own marks go: code blocks, a heading's or a quote's mark at a line's start, bold, backticks. A word
+  // like NODE_ENV, C# or a > b stays as written)
+  const words = String(text ?? '').replace(/```[\s\S]*?```/g, ' ').replace(/^[ \t]{0,3}(?:#{1,6}|>)[ \t]+/gm, '').replace(/\*\*|__(?=\S)|(?<=\S)__/g, '').replace(/`([^`\n]*)`/g, '$1').replace(/\s+/g, ' ').trim()
   if (words.length <= REMEMBER_MAX) return words
   const head = words.slice(0, REMEMBER_MAX)
   const end = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '))
@@ -4126,13 +4128,16 @@ function rememberBox(at, e) {
       await clique.call('memory', 'remember', null, { text: ta.value, msg: e.id })
       close()
     } catch (x) {
+      // (closed meanwhile, the window left: said where it can be seen)
+      if (!el.isConnected || el.classList.contains('leaving')) return oops("Couldn't remember it", x)
       err.textContent = errorLine(x)
       keepBtn.disabled = false
       place()
     }
   }
   ta.addEventListener('input', () => (sync(), (err.textContent = '')))
-  el.addEventListener('keydown', (k) => k.key === 'Enter' && !k.shiftKey && !k.isComposing && (k.preventDefault(), keep()))
+  // Enter in the words keeps them (on a button, Enter is that button's)
+  ta.addEventListener('keydown', (k) => k.key === 'Enter' && !k.shiftKey && !k.isComposing && (k.preventDefault(), keep()))
   el.addEventListener('click', (c) => {
     if (c.target.closest('[data-rb-cancel]')) close()
     if (c.target.closest('[data-rb-keep]')) keep()
