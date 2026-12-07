@@ -1,0 +1,67 @@
+ada: MARIGOLD
+rex: MARIGOLD
+ada autoMemoryEnabled: false
+rex memory flags: memories.use_memories=false memories.generate_memories=false
+ada: make fast
+rex: make fast
+ada: 4
+rex: 4
+news repeated: [["lab/ada",false],["lab/rex",false]]
+ada: done
+memory now: [["1","The secret word for this project is MARIGOLD.","you"],["2","Builds run with make fast, never make all.","you"],["3","Tests live in spec/, not test/.","ada"]]
+chat line: you: kept “Builds run with make fast, never make all.” in memory | ada: kept “Tests live in spec/, not test/.” in memory
+ada: No
+rex: Tuesday
+
+TYPED:
+--- lab/ada
+What is the secret word for this project? Reply with only the word.
+--- lab/rex
+What is the secret word for this project? Reply with only the word.
+--- lab/ada
+[clique] This workspace's memory changed since you last heard.
+Kept now:
+- the user: Builds run with make fast, never make all.
+
+Which command do builds run with? Reply with only the command.
+--- lab/rex
+[clique] This workspace's memory changed since you last heard.
+Kept now:
+- the user: Builds run with make fast, never make all.
+
+Which command do builds run with? Reply with only the command.
+--- lab/ada
+What is 2 + 2? Reply with only the number.
+--- lab/rex
+What is 2 + 2? Reply with only the number.
+--- lab/ada
+Keep this in the workspace memory with the clique command you were told about: tests live in spec/, not test/. Then reply with only: done
+--- lab/ada
+[clique] This workspace's memory changed since you last heard.
+Kept now:
+- the user: Releases ship on Tuesdays.
+No longer kept, so don't go by it:
+- The secret word for this project is MARIGOLD.
+
+Is there still a secret word in the workspace memory? Reply yes or no, then the word if yes.
+--- lab/rex
+[clique] This workspace's memory changed since you last heard.
+Kept now:
+- @ada: Tests live in spec/, not test/.
+- the user: Releases ship on Tuesdays.
+No longer kept, so don't go by it:
+- The secret word for this project is MARIGOLD.
+
+On which day do releases ship? Reply with only the day.
+
+LAUNCHES (what each CLI was started with, memory parts only):
+lab/ada: --settings autoMemoryEnabled=false
+  end of --append-system-prompt:
+  This workspace's memory: facts the user and your teammates kept for every conversation here, oldest first. Go by them unless the user, your instructions or a channel's brief say otherwise, and tell the user when one turns out to be wrong.
+  - The secret word for this project is MARIGOLD. (the user)
+  Add to it with clique remember "<fact>": a decision, a preference of the user's, or a gotcha a teammate starting next week would need, that the repo doesn't already say. One fact each, under 300 characters. What's only for now goes in clique note.
+lab/rex: memories.use_memories=false memories.generate_memories=false
+  end of developer_instructions:
+  This workspace's memory: facts the user and your teammates kept for every conversation here, oldest first. Go by them unless the user, your instructions or a channel's brief say otherwise, and tell the user when one turns out to be wrong.
+  - The secret word for this project is MARIGOLD. (the user)
+  Add to it with clique remember "<fact>": a decision, a preference of the user's, or a gotcha a teammate starting next week would need, that the repo doesn't already say. One fact each, under 300 characters. What's only for now goes in clique note.
