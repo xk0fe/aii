@@ -1534,13 +1534,14 @@ function mountThread(el, { onClose, onSeen, onAgent, onCard } = {}) {
     const hintText = who ? `Reply to ${familyOf(who)}, in the thread` : 'Reply in the thread'
     if (ta.placeholder !== hintText) ta.placeholder = hintText
     reply.classList.toggle('hidden', !who)
-    const next = JSON.stringify([lines.map((e) => [e.id, e.queued, e.now, e.held, e.paused, e.dropped, e.answer ? 1 : 0, e.asks, open.has(e.id), echoes(e.id).length, reactsSig(e), filesSig(e)]), agents().map((a) => [a.name, a.avatar]).length])
+    const next = JSON.stringify([lines.map((e) => [e.id, e.queued, e.now, e.held, e.paused, e.dropped, e.answer ? 1 : 0, e.asks, open.has(e.id), echoes(e.id).length, reactsSig(e), filesSig(e), e.canvas?.rev]), agents().map((a) => [a.name, a.avatar]).length])
     if (next !== drawn || force) {
       drawn = next
       const top = list.scrollTop
       const live = typeof fxHold === 'function' ? fxHold(list) : null
       list.innerHTML = lines.length ? lines.map((e) => rowHTML(e, echoes(e.id))).join('') : '<div class="empty empty-state small"><b>Nothing here any more</b><span>This thread is older than what the chat keeps.</span></div>'
       live?.()
+      if (typeof canvasHold === 'function') canvasHold(list) // (a board that was up doesn't draw itself again: canvas.js)
       if (pinned) list.scrollTop = list.scrollHeight
       else list.scrollTop = top
     }
@@ -2832,6 +2833,7 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
     const keep = active && { id: active.closest('[data-ask]').dataset.ask, field: 'note' in active.dataset ? '[data-note]' : `[data-other="${active.dataset.other}"]`, from: active.selectionStart, to: active.selectionEnd }
     queue.classList.toggle('hidden', !needs.length)
     queue.innerHTML = needs.length ? needsHTML(needs, expanded, drafts) : ''
+    if (typeof canvasHold === 'function') canvasHold(queue)
     // answered (or stepped past), the next one rises into its place
     if (expanded && drawnNeed && expanded !== drawnNeed && !reduceMotion()) queue.querySelector('.nq-item')?.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: DUR.move + 80, easing: EASE.out })
     drawnNeed = expanded
@@ -2931,8 +2933,9 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
       const readTo = threads ? threadReads.all(workspace) : null
       const view = feedView(feed, agents, open, limit, drafts, { reads, divider: words.length ? null : divider, only: only(), here: talkingTo, queued: !inline, face, rows: inline, channels, channel: convo ? null : channel, threads, threadSeen: (id) => readTo?.[id] })
       shown = new Map(view.items.map((e) => [e.id, e]))
-      // (a line others joined, sameEvents, counts them; a usage line turns to "reset" once its window has)
-      let next = view.items.map((e) => e.id + (e.sig ?? '') + (e.queued ? 'q' : '') + (e.now ? 'n' : '') + (e.queuedIds?.length ?? '') + (e.held ? 'h' : '') + (e.paused ? 'p' : '') + (e.dropped ? 'd' : '') + (e.answer ? 'a' : '') + (isUnread(e, reads) ? 'u' : '') + (e.ids?.length ?? '') + (e.limit?.resetsAt <= Date.now() ? 'r' : '') + reactsSig(e) + filesSig(e)).join() + JSON.stringify(agents.map((a) => [a.name, a.avatar])) + divider + words.join(' ') + JSON.stringify(channels.map((c) => [c.id, c.name, c.brief])) + new Date().toDateString()
+      // (a line others joined, sameEvents, counts them; a usage line turns to "reset" once its window has; a canvas
+      // someone drew on is changed in place, core/hub.js canvas)
+      let next = view.items.map((e) => e.id + (e.sig ?? '') + (e.queued ? 'q' : '') + (e.now ? 'n' : '') + (e.queuedIds?.length ?? '') + (e.held ? 'h' : '') + (e.paused ? 'p' : '') + (e.dropped ? 'd' : '') + (e.answer ? 'a' : '') + (isUnread(e, reads) ? 'u' : '') + (e.ids?.length ?? '') + (e.limit?.resetsAt <= Date.now() ? 'r' : '') + (e.canvas ? `c${e.canvas.rev}` : '') + reactsSig(e) + filesSig(e)).join() + JSON.stringify(agents.map((a) => [a.name, a.avatar])) + divider + words.join(' ') + JSON.stringify(channels.map((c) => [c.id, c.name, c.brief])) + new Date().toDateString()
       const asks = new Map(view.items.filter((e) => e.kind === 'ask' && !e.answer).map((e) => [e.from, e.id]))
       // in a conversation, only its agent (and its clones) at work
       // searching, who's at work right now isn't part of the results
@@ -2954,6 +2957,8 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
         const live = typeof fxHold === 'function' ? fxHold(list) : null
         list.innerHTML = view.items.length || busy.length ? view.html() : emptyHTML(agents)
         live?.()
+        // a board already on screen stays drawn (or goes on drawing) instead of starting over with every rebuild (canvas.js)
+        if (typeof canvasHold === 'function') canvasHold(list)
         markWords(list, words)
         // New messages pop in; the ones already on screen stay put.
         for (const e of view.items) {

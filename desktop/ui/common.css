@@ -761,6 +761,10 @@ body:has(.tasks-view.picking:not(.hidden)) .toast { bottom: 76px; }
 /* (hidden until its turn: a round pen end shows as a dot even with the whole stroke dashed away) */
 @keyframes cv-pen { 0% { stroke-dasharray: 1; stroke-dashoffset: 1; visibility: hidden; } 1% { visibility: visible; } 100% { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 @keyframes cv-in { from { opacity: 0; } }
+/* each piece waits its turn (--cv-at); a board the chat built again carries on from where it had got to (--cv-ago), or,
+   already drawn, stays as it is (canvasHold in canvas.js) */
+.canvas :is(.cv-text, .cv-pen, .cv-fill, .cv-note) { animation-delay: calc(var(--cv-at, 0s) - var(--cv-ago, 0s)); }
+.canvas.drawn :is(.cv-text, .cv-pen, .cv-fill, .cv-note) { animation: none; }
 /* "via canvas" by the name of the agent that drew it; under the board, who else drew on it; and the way back to it
    from the line that says a teammate did */
 .via-tool { color: var(--fg3); font-size: var(--t-small); font-weight: 500; }
