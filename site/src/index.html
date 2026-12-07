@@ -1,7 +1,7 @@
 <section class="hero">
   <div class="hero-text">
-    <h1>Your AI agents, working as a <span class="berry">clique</span></h1>
-    <p class="sub">Run Claude Code and Codex agents side by side on your Mac or PC. They split the work, ask when they need you, and you answer from your phone.</p>
+    <h1>The IDE for the <span class="berry">agent era</span></h1>
+    <p class="sub">Your AI agents, working as a clique. Run a team of Claude Code and Codex agents from one chat, on every computer you own, and answer them from your phone.</p>
   </div>
   <div class="hero-dl">
     {{hero_downloads}}
@@ -14,52 +14,46 @@
 <div id="how">
 <section class="feature">
   <div class="feature-text">
-    <h2>A whole clique, side by side</h2>
-    <p>Give each agent a name, a job and a model, and run as many as you like at once. Claude Code and Codex agents work together, hand work to each other, and you talk to all of them in one chat.</p>
+    <h2>One ask, a whole team</h2>
+    <p>Give each agent a name, a job and a model. Then say what you need: Q gets it to whoever should do it, and they hand work to each other, ask each other questions and tell you how it went. Claude Code and Codex agents work in the same team, in one chat.</p>
   </div>
-  <picture class="shot">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/shots/clique-dark-800.webp 800w, assets/shots/clique-dark.webp 1600w" sizes="(min-width: 1100px) 760px, 100vw">
-    <img src="assets/shots/clique-light.webp" srcset="assets/shots/clique-light-800.webp 800w, assets/shots/clique-light.webp 1600w" sizes="(min-width: 1100px) 760px, 100vw" width="1600" height="978" alt="{{product}} on a Mac: the clique in its room at the top, a card for each agent below, and the chat on the right" loading="lazy" decoding="async">
+  <picture class="shot bare">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/shots/q-dark.webp">
+    <img src="assets/shots/q-light.webp" {{size_q}} alt="{{product}} on a Mac, in #general: you ask for the empty cart to get some life, Q passes it to Iris and says June is writing a line for it" loading="lazy" decoding="async">
   </picture>
 </section>
 
-<section class="feature flip">
+<section class="feature flip wide">
   <div class="feature-text">
-    <h2>It asks when an agent needs an OK</h2>
-    <p>When an agent wants to run a command or has a question, it asks you in plain words: “Can I run npm run build?” Allow it, deny it or tell it what to do instead, and it carries on. Nothing waits in a terminal you forgot about.</p>
+    <h2>Every computer you own, at once</h2>
+    <p>One computer can only run so much. Link your Mac and your PC once, and the agents on both work at the same time, as one team. Chat with any of them, watch its terminal, or drag one to another computer with its conversation.</p>
   </div>
-  <picture class="shot narrow">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/shots/needs-you-dark.webp">
-    <img src="assets/shots/needs-you-light.webp" width="782" height="822" alt="Needs you: Milo asks to run npm run build, with Allow, Deny and Always allow, and Iris asks whether the empty cart should show suggestions" loading="lazy" decoding="async">
+  <picture class="shot bare">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/shots/machines-dark.webp">
+    <img src="assets/shots/machines-light.webp" {{size_machines}} alt="Everyone’s card: five agents on this Mac and, under On Workstation, two more on a PC, all at work at the same time" loading="lazy" decoding="async">
   </picture>
 </section>
 
 <section class="feature">
   <div class="feature-text">
-    <h2>One clique on all your computers</h2>
-    <p>Link your Mac and your PC in a click: they find each other on your Wi-Fi. Each computer runs its own agents, and every computer sees the whole clique: chat with any agent, watch its terminal, or move it to another computer.</p>
+    <h2>Answer from your phone</h2>
+    <p>When an agent wants to run a command or has a question, it asks in plain words: “Can I run npm run build?” The {{product}} app for iPhone and Android brings that to your phone, over your Wi-Fi or Tailscale. Allow it, deny it or say what to do instead, and it carries on. Your phone talks straight to your computers, encrypted end to end.</p>
   </div>
   <picture class="shot bare">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/shots/computers-dark-800.webp 800w, assets/shots/computers-dark.webp 1600w" sizes="(min-width: 1100px) 760px, 100vw">
-    <img src="assets/shots/computers-light.webp" srcset="assets/shots/computers-light-800.webp 800w, assets/shots/computers-light.webp 1600w" sizes="(min-width: 1100px) 760px, 100vw" width="1600" height="1067" alt="The same clique on a Mac called Studio and a Windows PC called Workstation" loading="lazy" decoding="async">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/shots/phone-dark.webp">
+    <img src="assets/shots/phone-light.webp" {{size_phone}} alt="The phone app: Needs you, with Milo asking to run npm run build and Allow and Deny under it, and #general with the clique’s messages" loading="lazy" decoding="async">
   </picture>
 </section>
 
 <section class="feature flip">
   <div class="feature-text">
-    <h2>Answer from your phone</h2>
-    <p>The {{product}} app for iPhone and Android shows who needs you, so you can say yes from the couch. Chat with the clique and watch the work. Your phone talks straight to your computers over your own network.</p>
+    <h2>A workspace per project</h2>
+    <p>Each project gets its own folder, agents, chat and tasks. They all run at once: while you’re in one, the others keep working, and a count tells you when one of them needs you.</p>
   </div>
-  <div class="phones">
-    <picture class="phone">
-      <source media="(prefers-color-scheme: dark)" srcset="assets/shots/phone-clique-dark.webp">
-      <img src="assets/shots/phone-clique-light.webp" width="600" height="1301" alt="The phone app: the clique's room at the top and the list of agents below" loading="lazy" decoding="async">
-    </picture>
-    <picture class="phone">
-      <source media="(prefers-color-scheme: dark)" srcset="assets/shots/phone-ask-dark.webp">
-      <img src="assets/shots/phone-ask-light.webp" width="600" height="1301" alt="The phone app: Milo asks to run npm run build, with Allow and Deny" loading="lazy" decoding="async">
-    </picture>
-  </div>
+  <picture class="shot bare">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/shots/workspaces-dark.webp">
+    <img src="assets/shots/workspaces-light.webp" {{size_workspaces}} alt="Workspaces down the left edge of the window, one with two agents waiting, and the open workspace’s menu" loading="lazy" decoding="async">
+  </picture>
 </section>
 </div>
 

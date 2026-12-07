@@ -3,7 +3,7 @@
   "productName": "CLIque",
   "version": "1.0.0",
   "private": true,
-  "description": "CLIque: a team of AI coding agents (Claude Code, Codex) with names, jobs and one chat for all of them",
+  "description": "CLIque: the IDE for the agent era. A team of AI agents (Claude Code, Codex) you run from one chat, on every computer you own, and from your phone",
   "author": {
     "name": "Greengrass"
   },
