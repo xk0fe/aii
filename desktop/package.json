@@ -27,6 +27,7 @@
     "probe:composer": "electron scripts/composer-probe.mjs",
     "probe:review": "electron scripts/review-probe.mjs",
     "probe:scroll": "electron scripts/channel-scroll-probe.mjs",
+    "probe:canvas": "electron scripts/canvas-probe.mjs",
     "readme": "node scripts/readme.mjs"
   },
   "dependencies": {

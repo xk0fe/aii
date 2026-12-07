@@ -12,7 +12,8 @@
 //   note: proxy scores, not accuracy {yellow}    a sticky note
 //   source: selected-v1-aggregate.json           a small grey credit
 // Anywhere in a row: ==words== are highlighted, ✓ and ✗ are drawn. Colours: yellow pink blue green orange purple grey.
-// The look is in common.css (.canvas, .cv-*): the pen draws each stroke once, in order, and then holds still.
+// The look is in common.css (.canvas, .cv-*): the pen draws each stroke once, in order, and then holds still, even when
+// the chat builds the message again (canvasHold).
 
 const CV_W = 640
 const CV_PAD = 18
@@ -97,6 +98,7 @@ function canvasBoard(source) {
   // the same text always wobbles the same way
   let seed = 2166136261
   for (const ch of src) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619) >>> 0
+  const id = seed.toString(36) + src.length.toString(36) // which board this is, for canvasHold
   const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const j = (a) => (rnd() - 0.5) * 2 * a
   const f = (n) => (Math.round(n * 10) / 10).toString()
@@ -276,13 +278,32 @@ function canvasBoard(source) {
     nodes
       .map((p) => {
         if (p.kids) return `${p.open}>${write(p.kids)}</g>`
-        const delay = ` style="animation-delay:${(turn++ * step).toFixed(2)}s"`
+        const delay = ` style="--cv-at:${(turn++ * step).toFixed(2)}s"`
         return p.words === undefined ? `${p.open}${delay}/>` : `${p.open}${delay}>${p.words}</text>`
       })
       .join('')
   const svg = write(out)
   const h = Math.ceil(y + CV_PAD - 8)
-  return `<figure class="canvas"><svg viewBox="0 0 ${CV_W} ${h}" width="${CV_W}" height="${h}" role="img" aria-label="${cvEsc(title || 'Canvas')}">${svg}</svg></figure>`
+  // how long the whole board takes: the last piece's turn, then its stroke (the pen's .42s in common.css, and a little)
+  const draws = Math.ceil(((turn - 1) * step + 0.5) * 1000)
+  return `<figure class="canvas" data-board="${id}" data-draws="${draws}"><svg viewBox="0 0 ${CV_W} ${h}" width="${CV_W}" height="${h}" role="img" aria-label="${cvEsc(title || 'Canvas')}">${svg}</svg></figure>`
+}
+
+// A board draws once. The chat builds its messages again from html whenever anything in it changes (a new message, a
+// reaction, a read), and each board in them would be a new one, drawn again from the start. canvasHold(root), called
+// after such a rebuild, has every board that was already up carry on from where it was: finished and still, or partway
+// through its drawing. A board is known by its text, so one that an agent changes is drawn again.
+const cvBegan = new Map() // a board's data-board -> when it began to draw (performance.now())
+function canvasHold(root) {
+  const now = performance.now()
+  for (const fig of root.querySelectorAll('figure.canvas[data-board]')) {
+    const began = cvBegan.get(fig.dataset.board)
+    if (began === undefined) {
+      if (cvBegan.size >= 500) cvBegan.delete(cvBegan.keys().next().value)
+      cvBegan.set(fig.dataset.board, now)
+    } else if (now - began >= Number(fig.dataset.draws)) fig.classList.add('drawn')
+    else fig.style.setProperty('--cv-ago', `${((now - began) / 1000).toFixed(3)}s`)
+  }
 }
 
 // A canvas in a line of preview text: its title, not its source

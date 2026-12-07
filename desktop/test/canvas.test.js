@@ -6,16 +6,17 @@ import path from 'node:path'
 import vm from 'node:vm'
 
 const A = path.resolve(import.meta.dirname, '..')
-const ctx = vm.createContext({ clique: {}, avatarHTML: () => '', agentColor: () => '', CSS: {}, document: { addEventListener() {}, querySelector() {}, documentElement: { dataset: {} } }, window: { addEventListener() {} }, addEventListener() {} })
-vm.runInContext(fs.readFileSync(path.join(A, 'ui/canvas.js'), 'utf8') + '\n' + fs.readFileSync(path.join(A, 'ui/common.js'), 'utf8') + ';globalThis.__x = { md, snippet, canvasBoard, cvParse }', ctx)
-const { md, snippet, canvasBoard, cvParse } = ctx.__x
+let clock = 0 // performance.now() in the page, for canvasHold
+const ctx = vm.createContext({ performance: { now: () => clock }, clique: {}, avatarHTML: () => '', agentColor: () => '', CSS: {}, document: { addEventListener() {}, querySelector() {}, documentElement: { dataset: {} } }, window: { addEventListener() {} }, addEventListener() {} })
+vm.runInContext(fs.readFileSync(path.join(A, 'ui/canvas.js'), 'utf8') + '\n' + fs.readFileSync(path.join(A, 'ui/common.js'), 'utf8') + ';globalThis.__x = { md, snippet, canvasBoard, cvParse, canvasHold }', ctx)
+const { md, snippet, canvasBoard, cvParse, canvasHold } = ctx.__x
 const count = (s, re) => (s.match(re) || []).length
 const plain = (v) => JSON.parse(JSON.stringify(v)) // out of the vm's realm, for deepEqual
 const fence = (body) => '```canvas\n' + body + '\n```'
 
 test('a canvas block is drawn as a board, and other code stays code', () => {
   const html = md(`Before.\n\n${fence('title: How it works\n1: [in] -> [out]')}\n\nAfter.`)
-  assert.match(html, /<p>Before\.<\/p><figure class="canvas"><svg [^>]*aria-label="How it works"/)
+  assert.match(html, /<p>Before\.<\/p><figure class="canvas" data-board="\w+" data-draws="\d+"><svg [^>]*aria-label="How it works"/)
   assert.match(html, /<\/figure><p>After\.<\/p>/)
   assert.doesNotMatch(html, /<pre>/)
   assert.match(md('```js\nlet a = 1\n```'), /<pre>.*<code>let a = 1<\/code><\/pre>/)
@@ -78,10 +79,60 @@ test('the same text always draws the same board', () => {
 
 test('every drawn piece takes its turn, all inside about two seconds', () => {
   const html = canvasBoard(Array.from({ length: 40 }, (_, i) => `${i % 9}: [box ${i}] -> word`).join('\n'))
-  const delays = [...html.matchAll(/animation-delay:([\d.]+)s/g)].map((m) => Number(m[1]))
+  const delays = [...html.matchAll(/--cv-at:([\d.]+)s/g)].map((m) => Number(m[1]))
   assert.ok(delays.length > 100)
   assert.ok(Math.max(...delays) <= 2.2)
   assert.deepEqual(delays, [...delays].sort((a, b) => a - b))
+  // and the board says how long that takes: the last turn and its stroke
+  const draws = Number(/data-draws="(\d+)"/.exec(html)[1])
+  assert.ok(draws >= (Math.max(...delays) + 0.42) * 1000 && draws <= (Math.max(...delays) + 0.6) * 1000, `${draws}`)
+})
+
+const board = (html) => /data-board="(\w+)"/.exec(html)[1]
+test('a board is known by its text: the same text is the same board, a change is another', () => {
+  const src = 'title: T\n1: [a] -> [b]'
+  assert.equal(board(canvasBoard(src)), board(canvasBoard(src)))
+  assert.notEqual(board(canvasBoard(src)), board(canvasBoard(src + '\nok: done')))
+  assert.notEqual(board(canvasBoard(src)), board(canvasBoard(src.replace('[b]', '[c]'))))
+})
+
+// the chat built again from html: the same boards, as new elements
+const shown = (...htmls) => {
+  const figs = htmls.map((html) => {
+    const props = new Map()
+    const classes = new Set()
+    return { dataset: { board: board(html), draws: /data-draws="(\d+)"/.exec(html)[1] }, classList: { add: (c) => classes.add(c) }, style: { setProperty: (k, v) => props.set(k, v) }, classes, props }
+  })
+  return { figs, root: { querySelectorAll: (sel) => (assert.equal(sel, 'figure.canvas[data-board]'), figs) } }
+}
+const state = (f) => (f.classes.has('drawn') ? 'drawn' : f.props.get('--cv-ago') ?? 'from the start')
+
+test('a board already up is not drawn again when the chat is built again', () => {
+  const one = canvasBoard('title: One\n1: [a] -> [b] -> [c]')
+  const two = canvasBoard('title: Two\nbar: x 3\nbar: y 1')
+  const draws = Number(/data-draws="(\d+)"/.exec(one)[1])
+  clock = 10_000
+  let { figs, root } = shown(one)
+  canvasHold(root)
+  assert.equal(state(figs[0]), 'from the start')
+  // a message lands while it's drawing: it goes on from there, and the new board starts at the start
+  clock += 400
+  ;({ figs, root } = shown(one, two))
+  canvasHold(root)
+  assert.deepEqual(figs.map(state), ['0.400s', 'from the start'])
+  // once it's drawn it stays still, whatever else changes
+  clock += draws
+  ;({ figs, root } = shown(one, two))
+  canvasHold(root)
+  assert.equal(state(figs[0]), 'drawn')
+  clock += 60_000
+  ;({ figs, root } = shown(two, one))
+  canvasHold(root)
+  assert.deepEqual(figs.map(state), ['drawn', 'drawn'])
+  // an agent changes it: that's another board, drawn anew
+  ;({ figs, root } = shown(canvasBoard('title: One\n1: [a] -> [b] -> [c]\nok: shipped')))
+  canvasHold(root)
+  assert.equal(state(figs[0]), 'from the start')
 })
 
 test('a preview line names the board instead of showing its source', () => {
