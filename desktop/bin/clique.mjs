@@ -184,6 +184,8 @@ clique release [thing]        give it back (everything you hold, without a name)
 clique leases                 who has what
 clique note "..."             share context with the whole clique
 clique board [words]          the shared notes you haven't read (--all for every one, or words to search)
+clique remember "..."         keep one fact in this workspace's memory, for every conversation here
+clique memory                 what this workspace's memory keeps
 clique channels               the channels here: who's in each, and its brief
 clique post <channel> "..."   say it in that channel (@name someone to hand it to them there)
 clique react <emoji>          put one emoji on the message you're answering, in place of a written "got it"
@@ -248,6 +250,11 @@ async function cli([cmd, ...args]) {
     case 'note':
       if (!args.length) return stop('usage: clique note "text"', 2)
       return send(`/note?from=${from}`, { body: args.join(' ') })
+    case 'remember':
+      if (!args.length) return stop('usage: clique remember "one fact to keep for every conversation here"', 2)
+      return send(`/remember?from=${from}`, { body: args.join(' ') })
+    case 'memory':
+      return send(`/memory?from=${from}`)
     case 'channels':
       return send(`/channels?from=${from}`)
     case 'post':

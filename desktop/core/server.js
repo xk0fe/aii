@@ -35,6 +35,9 @@ export function serve(to) {
     release: (q, body) => hub.give({ from: q.from || 'you', words: body.split('\0').slice(0, -1) }),
     leases: () => hub.leasesText(),
     note: (q, body) => hub.note(q.from || 'you', body),
+    // `clique remember "…"`: one fact kept in the workspace's memory (core/memory.js); `clique memory`: what it keeps
+    remember: (q, body) => hub.remember(q.from || 'you', body),
+    memory: (q) => theirs(hub.memoryText(q.from || 'you')),
     channels: (q) => hub.channelsText(q.from || 'you'),
     // `clique post <channel> "…"`: the words NUL-separated, so a channel's name needs no escaping and any text survives intact
     post: (q, body) => hub.postIn(q.from || 'you', body.split('\0').slice(0, -1)),

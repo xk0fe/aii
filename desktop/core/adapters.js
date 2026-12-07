@@ -9,6 +9,7 @@
 //     isn't in YOLO mode: a hook whose answer the CLI obeys.
 //   - instructions added to its system prompt (the clique basics and the agent's own), a model and an effort to pick,
 //     and a conversation that can be named ahead and picked up again.
+//   - a way to switch off a memory of its own, if it keeps one (cliMemory below): the workspace's memory is CLIque's.
 //   - its place in core/providers.js (the provider and its models), core/sessions.js (where it keeps a conversation,
 //     for an agent that moves) and core/skills.js (the skill folder it reads by itself).
 // trust: its "do you trust this folder?" question as it looks on screen, with escapes and spaces taken out: `ask` spots
@@ -90,7 +91,9 @@ const BUILD_CHECK = {
   none: '',
 }
 // skills: what its instructions say of the skills its CLI can't be handed any other way (core/skills.js skillsIndex)
-const prompt = (a, checks = 'full', skills = '') => `You are "${a.cloneOf ?? a.name}", one of several AI agents working side by side in terminals as a clique, coordinated by the user.${
+// memory: the workspace's memory, as this conversation was given it (core/memory.js memoryPrompt), last: it's what
+// changes most, and a conversation keeps the one it started with
+const prompt = (a, checks = 'full', skills = '', memory = '') => `You are "${a.cloneOf ?? a.name}", one of several AI agents working side by side in terminals as a clique, coordinated by the user.${
   a.cloneOf ? `\nThis copy of ${a.cloneOf} is its clone "${a.name}": ${a.cloneOf} was busy, so CLIque started you to take on another task at the same time. Teammates reach you as ${a.name}, and your own work counts as ${a.cloneOf}'s. Other copies of ${a.cloneOf} may be working in the same folder right now: stick to your task, and leave changes you didn't make alone.` : ''
 }
 Your area: ${a.area || 'general'}.
@@ -145,7 +148,7 @@ ${BUILD_CHECK[checks] ?? BUILD_CHECK.full}- Work in your folder, on the branch c
 Files listed under a message are its attachments, copies CLIque keeps of what was attached (screenshots, mockups,
 documents): open them before you start.${
   a.prompt ? `\n\nYour instructions:\n${a.prompt}` : ''
-}${a.images?.length ? `\n\nReference images for your area (open them when relevant):\n${a.images.join('\n')}` : ''}${skills ? `\n\n${skills}` : ''}`
+}${a.images?.length ? `\n\nReference images for your area (open them when relevant):\n${a.images.join('\n')}` : ''}${skills ? `\n\n${skills}` : ''}${memory ? `\n\n${memory}` : ''}`
 
 // TOML basic strings accept JSON string escaping.
 const toml = (s) => JSON.stringify(s)
@@ -162,6 +165,8 @@ export function ruleDir(dir, platform = process.platform) {
 // platform and bin (where CLIque's bin/ is) say how the hooks reach CLIque: see claudeHook.
 // skills: the agent's own skills as its CLI takes them (core/skills.js): { plugin: the folder Claude Code loads as a
 // plugin, dirs: where those skills really are (it may read their files), index: the list for a CLI's instructions }.
+// memory: the workspace's memory for its instructions (core/memory.js). cliMemory: false switches off the memory its
+// CLI keeps by itself (Claude Code's auto memory, Codex's memories); left out, the CLI does as your own settings say.
 export const TRUST = {
   // "Is this a project you created or one you trust? … ❯ No, exit  Yes, I trust this folder" (numbered "1. No, exit"
   // before 2.1.318), and no SessionStart until it's answered. The question itself has to be there: moving the
@@ -177,7 +182,7 @@ export const TRUST = {
 export const RESUME_ASK = { claude: /Resumethisconversation\?/ }
 
 export const adapters = {
-  claude(a, { resume, session, attachments, platform = process.platform, bin, checks, skills }) {
+  claude(a, { resume, session, attachments, platform = process.platform, bin, checks, skills, memory, cliMemory }) {
     const where = { platform, bin }
     const on = (matcher) => [{ ...(matcher && { matcher }), hooks: [claudeHook('hook', 0, where)] }]
     const settings = {
@@ -207,6 +212,8 @@ export const adapters = {
         StopFailure: on(), // a turn an API error cut short (a dropped connection, a busy server)
       },
       statusLine: { type: 'command', command: STATUS_LINE, padding: 0 },
+      // its own auto memory (~/.claude/projects/<folder>/memory, yours as much as its): off unless the workspace keeps it
+      ...(cliMemory === false && { autoMemoryEnabled: false }),
     }
     return {
       file: 'claude',
@@ -218,7 +225,7 @@ export const adapters = {
         ...(a.effort ? ['--effort', a.effort] : []),
         ...(a.yolo ? ['--dangerously-skip-permissions'] : []),
         '--settings', JSON.stringify(settings),
-        '--append-system-prompt', prompt(a, checks, skills?.index), // (its skills listed there only when no plugin could be made of them)
+        '--append-system-prompt', prompt(a, checks, skills?.index, memory), // (its skills listed there only when no plugin could be made of them)
         // Render the prompt fresh on every request, so edited instructions apply to a resumed conversation too.
         '--system-prompt-snapshot', 'off',
         // its own skills, as a plugin for this session alone: they show up as clique:<name>
@@ -228,7 +235,7 @@ export const adapters = {
     }
   },
 
-  codex(a, { resume, platform = process.platform, checks, skills }) {
+  codex(a, { resume, platform = process.platform, checks, skills, memory, cliMemory }) {
     const where = { platform }
     const events = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop', 'Interrupt']
     const ask = `[{hooks=[{type="command",command=${toml(codexHook('ask', CODEX_WAIT, where))},timeout=${CODEX_WAIT},statusMessage="Waiting for your answer in CLIque's chat"}]}]`
@@ -246,8 +253,10 @@ export const adapters = {
         // `clique` talks to the hub over localhost: workspace-write (untrusted folders default to read-only) with network on.
         ...(a.yolo ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true']),
         // (its own skills go in its instructions, the way Codex lists the ones in its folder: it has no switch for more)
-        '-c', `developer_instructions=${toml(prompt(a, checks, skills?.index))}`,
+        '-c', `developer_instructions=${toml(prompt(a, checks, skills?.index, memory))}`,
         '-c', 'check_for_update_on_startup=false',
+        // its memories (~/.codex/memories, for all your projects): neither read nor written unless the workspace keeps them
+        ...(cliMemory === false ? ['-c', 'memories.use_memories=false', '-c', 'memories.generate_memories=false'] : []),
         ...events.flatMap((e) => ['-c', `hooks.${e}=[{hooks=[{type="command",command=${toml(codexHook('hook', 0, where))}}]}]`]),
         '-c', `hooks.PermissionRequest=${ask}`,
         // one editor per file: apply_patch checks with CLIque first (every tool comes through; only patches are looked at)
@@ -262,7 +271,7 @@ export const adapters = {
   // signed it in to. It has no hooks that run a command: it loads extensions, so CLIque's side is one (bin/clique-pi.mjs,
   // given with -e), which reports what Claude Code's hooks report and asks what they ask. pi itself never asks before
   // it runs a command or writes a file; the extension does, with a card in the chat, unless the agent is in YOLO mode.
-  pi(a, { resume, session, bin, checks, skills }) {
+  pi(a, { resume, session, bin, checks, skills, memory }) {
     return {
       file: 'pi',
       // CLIQUE_YOLO: what the extension goes by. CLIQUE_ASK_WAIT: how long a card of its waits for you.
@@ -272,7 +281,7 @@ export const adapters = {
         '--session-id', resume ?? session,
         ...(a.model ? ['--model', a.model] : []),
         ...(a.effort ? ['--thinking', a.effort] : []),
-        '--append-system-prompt', prompt(a, checks, skills?.index),
+        '--append-system-prompt', prompt(a, checks, skills?.index, memory),
         '-e', path.join(bin, 'clique-pi.mjs'),
         // its own skills, each as pi takes one more: they show up among its skills like any other
         ...(skills?.paths ?? []).flatMap((dir) => ['--skill', dir]),
@@ -286,7 +295,7 @@ export const adapters = {
   // its environment and lays over your own: the plugin, a file of instructions (the clique basics and the agent's own;
   // `scratch` is where CLIque keeps it, `write` what the hub puts there before it starts), and what asks first.
   // opencode names a new conversation itself: its id comes with its first prompt, and -s picks it up again.
-  opencode(a, { resume, bin, checks, skills, scratch }) {
+  opencode(a, { resume, bin, checks, skills, scratch, memory }) {
     const told = path.join(scratch, `${String(a.name).replace(/[^\w.@-]+/g, '_')}.md`)
     const config = {
       plugin: [pathToFileURL(path.join(bin, 'clique-opencode.mjs')).href],
@@ -298,7 +307,7 @@ export const adapters = {
     return {
       file: 'opencode',
       env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config), CLIQUE_ASK_WAIT: String(ASK_WAIT.opencode) },
-      write: [[told, prompt(a, checks, skills?.index)]],
+      write: [[told, prompt(a, checks, skills?.index, memory)]],
       args: [
         ...(resume ? ['-s', resume] : []),
         ...(a.model ? ['-m', a.model] : []),

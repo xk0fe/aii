@@ -772,6 +772,9 @@ const actions = {
   // The switcher and the workspace sheet: workspace('switch', 'storefront'), workspace('create', null, { name, … }), and
   // edit, open, park, remove, members (see Clique.workspaceAction). -> { id, state }
   workspace: (op, id, arg) => clique.workspaceAction(op, id, arg),
+  // A workspace's memory (core/memory.js): memory('get', 'storefront') for its settings, memory('set', 'storefront',
+  // { mode, cli, items }), and in the one on screen memory('remember', null, { text, msg }) and memory('forget', null, '12').
+  memory: (op, id, arg) => clique.memoryAction(String(op), id, arg),
   // The workspace's channels: channel('create', null, { name, brief, members }), channel('edit', id, patch),
   // channel('remove', id) (see Clique.channelAction). -> { id, state }
   channel: (op, id, arg, ws) => clique.channelAction(op, id, arg, ws),
