@@ -711,6 +711,23 @@
     .wl-meta { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 22px 0 0; color: var(--fg3); font-size: 12px; line-height: 18px; }
     .wl-meta button { padding: 0; border: 0; background: none; color: var(--fg2); font: inherit; cursor: pointer; }
     .wl-meta button:hover { color: var(--fg); text-decoration: underline; }
+    /* under them, what makes it bigger (your phone, another computer, another workspace): a hairline each, no fill, so the three things to ask stay the loudest */
+    .wl-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 30px -20px 0; } /* a little wider than the column (into the feed's own margin), so the three sit on one line */
+    .wl-tile { display: flex; align-items: center; gap: 9px; min-height: 52px; padding: 8px 13px 8px 11px; border: 0; border-radius: 12px; background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--fg2); font: inherit; text-align: left; cursor: pointer; transition: background var(--t-quick), box-shadow var(--t-quick); }
+    .wl-tile:hover { background: var(--fill); box-shadow: inset 0 0 0 1px transparent; }
+    .wl-tile svg { flex: none; width: 18px; height: 18px; color: var(--fg3); }
+    .wl-tile span { display: flex; flex-direction: column; }
+    .wl-tile b { color: var(--fg); font-size: 13px; line-height: 18px; font-weight: 600; }
+    .wl-tile small { color: var(--fg3); font-size: 12px; line-height: 16px; }
+    /* a short window: the same welcome, closer together and Q a little smaller, so his head and the last row both stay
+       on screen (three things to ask can take three lines) */
+    @media (max-height: 640px) {
+      .chat .feed .welcome { padding: 6px 0; }
+      .wl-q { zoom: .78; }
+      .welcome > .wl-ask { margin-top: 10px; }
+      .wl-starters, .wl-meta { margin-top: 14px; }
+      .wl-more { margin-top: 18px; }
+    }
     /* Q's row: by himself above the clique, the same size as everyone, his word in the brand's colour while he's at it */
     .q-row { flex: none; padding: 10px 8px 0; }
     .q-row:empty, .q-row.hidden { display: none; }

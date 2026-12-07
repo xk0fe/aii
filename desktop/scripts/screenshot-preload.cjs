@@ -713,6 +713,12 @@ if (FIXTURE === 'workspaces') {
 if (FIXTURE === 'first-run') {
   WORKSPACES.length = 0
   Object.assign(state, { workspace: null, agents: [], feed: [], roster: [] })
+  // and nothing else of the usual clique's: no other computer (nor one ever linked), no phone, no tasks, #general alone
+  COMPUTERS.links.length = 0
+  COMPUTERS.me.share = false
+  PHONES.devices.length = 0
+  TICKETS.length = 0
+  CHANNELS.splice(1)
   state.setup = { checked: true, ready: true, clis: [{ id: 'claude', name: 'Claude Code', state: 'ready', version: '2.4.0' }, { id: 'codex', name: 'Codex', state: 'ready', version: '0.80.0' }], git: null }
 }
 window.__cliqueShow = show

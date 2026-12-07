@@ -71,7 +71,8 @@ const TOUR = [
   { at: '.side-nav [data-place="tasks"]', say: 'Tasks: a board for bigger work. An agent takes a task and reports back when it’s done.' },
   { at: '.side-nav [data-place="terminals"]', say: 'Every agent is a real Claude Code or Codex in a terminal. Watch one work, or type into it.' },
   { at: '.chan-sec', say: 'Channels keep one topic, with its own clique and its own rules.' },
-  { at: '.rail', say: 'Each project is a workspace. Add another here, or link another computer and share its clique.' },
+  { at: '.side-ws .ws-switch', say: 'Each project is a workspace, with its own folder, agents and chat. They all run at once. Click the name to add another.' },
+  { at: '.side-more', say: 'Settings has Computers. Link another Mac or PC and its agents work here too, or add your phone and answer away from your desk.' },
   { say: 'That’s the tour. Tell me what we’re working on.' },
 ]
 const tour = mountTour({
@@ -600,6 +601,13 @@ membersPop.addEventListener('click', async (e) => {
 // ---- an empty #general: what to do first -------------------------------------------------------------------------------
 // One question at display size and three things to ask, for the kind of work this workspace was made for (ui/setup.js
 // WORK; a click writes one in the message box). Under them, quietly: who works here and where, each a click away.
+// And last, what makes it bigger, for as long as each is still to do: your phone, another computer, another workspace.
+// (A computer that linked to this one is in links only while it's connected: me.share says this one has been linked.)
+const MORE = [
+  { key: 'phone', icon: 'phone', title: 'Add your phone', sub: 'Answer away from your desk', todo: (s) => !s.computers?.phones?.devices?.length },
+  { key: 'computer', icon: 'computers', title: 'Link another computer', sub: 'Run agents there too', todo: (s) => !s.computers?.links?.length && !s.computers?.me?.share },
+  { key: 'workspace', icon: 'folder', title: 'Add a workspace', sub: 'One for each project', todo: (s) => (s.workspaces?.length ?? 0) < 2 },
+]
 function welcomeHTML() {
   const w = state.workspace
   if (!w) return '' // the very first run: the setup screen asks for one
@@ -607,15 +615,20 @@ function welcomeHTML() {
   const sys = systemAgentOf(state.agents)
   const starters = sys || here.length ? setup.starters(store.get(`clique.work.${w.id}`)) : []
   const who = here.length ? `${plural(here.length, 'agent')} work${here.length > 1 ? '' : 's'} here` : 'Choose who works here'
+  const more = starters.length ? MORE.filter((m) => m.todo(state)) : [] // (a workspace with nobody in it has its own first thing to do)
   return `<div class="welcome empty-state">${sys ? `<span class="wl-q">${avatarHTML(sys, { size: 96, mood: 'idle' })}</span>` : wsTile(w, { size: 64 })}
     <h2 class="display wl-ask">${starters.length ? 'What should we do first?' : `Welcome to ${esc(w.name)}`}</h2>
     ${starters.length ? `<div class="wl-starters">${starters.map((s) => `<button type="button" class="wl-start" data-welcome-say="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}
-    <p class="wl-meta"><button type="button" data-welcome="members">${esc(who)}</button><span>·</span><button type="button" data-welcome="settings">${w.folder ? esc(tildePath(w.folder)) : 'Pick its folder'}</button></p></div>`
+    <p class="wl-meta"><button type="button" data-welcome="members">${esc(who)}</button><span>·</span><button type="button" data-welcome="settings">${w.folder ? esc(tildePath(w.folder)) : 'Pick its folder'}</button></p>
+    ${more.length ? `<div class="wl-more">${more.map((m) => `<button type="button" class="wl-tile" data-welcome="${m.key}">${ICONS[m.icon]}<span><b>${m.title}</b> <small>${m.sub}</small></span></button>`).join('')}</div>` : ''}</div>`
 }
 $('.feed').addEventListener('click', (e) => {
   const act = e.target.closest('[data-welcome]')?.dataset.welcome
   if (act === 'members') openMembers(e.target.closest('[data-welcome]'))
   if (act === 'settings') workspaces.settings()
+  if (act === 'phone') (openComputers(), openPairing({ direct: true }))
+  if (act === 'computer') openComputers()
+  if (act === 'workspace') workspaces.create()
   const say = e.target.closest('[data-welcome-say]')?.dataset.welcomeSay
   if (say) composer.setText(say)
 })
@@ -2388,8 +2401,10 @@ function drawPairing(phones) {
   if (paired && !linkDialog.contains(document.activeElement)) linkDialog.querySelector('.pair-view').focus({ preventScroll: true }) // Copy code, which had it, steps aside
 }
 
-function openPairing() {
-  phonePair = { made: Date.now(), renewAt: Infinity }
+// direct: opened from outside the list (#general's Add your phone), so Cancel and Esc close the sheet rather than
+// leave you on a list you never opened.
+function openPairing({ direct = false } = {}) {
+  phonePair = { made: Date.now(), renewAt: Infinity, direct }
   phoneFresh = null
   phoneErr = ''
   // the clock is checked rather than one timer set: a Mac that slept, or a window in the background, still renews in time
@@ -2438,6 +2453,7 @@ function closePairing() {
   if (!view.phone) clique.call('phones', 'cancel').catch(() => {})
   drawComputers(state)
   if (!linkDialog.open) return
+  if (view.direct && !view.phone) return void linkDialog.close()
   linkDialog.classList.add('back')
   setTimeout(() => linkDialog.classList.remove('back'), 400)
   linkDialog.querySelector(view.phone ? `[data-phone="${CSS.escape(view.phone.id)}"]` : '.phones')?.scrollIntoView({ block: 'nearest' })

@@ -34,6 +34,8 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
   //   title      the name folds together in the middle of the window, then rises to the top
   //   meet       "+ New agent", which makes Q: he pops out of it
   //   hello      "Hi, I'm Q."  and  role  "I run your clique.": two lines that move on by themselves (or at a click)
+  //              (under the second, smaller: what a clique is. role, workspace and clique each carry such a note,
+  //              so the first run says what the app is for without a scene of its own)
   //   work       what kind of work it is, which decides who he proposes (WORK)
   //   cli        Claude Code or Codex, when neither is here yet (he thinks while the app looks)
   //   workspace  where the work lives: its folder (chosen, or dropped on the window) and its name
@@ -45,7 +47,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
   const FIRST = ['title', 'meet', 'hello', 'role', 'work', 'cli', 'workspace', 'clique']
   const KEY = 'clique.firstRun'
   const TITLE_MS = 3350 // the fold, then the name rising
-  const LINE_MS = { hello: 2300, role: 2500 } // how long each of his opening lines stays
+  const LINE_MS = { hello: 2300, role: 5200 } // how long each of his opening lines stays (role: long enough to read its note, which is all there by 1.2 s)
   let fr = null // { step, pop, leaving, rise, timer, work, folder, name, made, out, busy, error, found }
   let toured = false
   const quiet = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -271,11 +273,12 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
     }
   }
 
-  // What Q says in each scene (*a word* is the one in the brand's colour), and what's under it.
+  // What Q says in each scene (*a word* is the one in the brand's colour), and what's under it. note: one smaller
+  // line under his, for what the app is for: a team of agents (role, clique) and a workspace per project (workspace).
   function scene(s) {
     const cli = status()
     if (s === 'hello') return { line: 'Hi, I’m *Q.*' }
-    if (s === 'role') return { line: 'I run your *clique.*' }
+    if (s === 'role') return { line: 'I run your *clique.*', note: 'A team of AI agents. You ask, and I get it to whoever should do it.' }
     if (s === 'work') {
       return {
         line: 'What kind of *work* is it?',
@@ -296,6 +299,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
     if (s === 'workspace') {
       return {
         line: 'Where does it *live?*',
+        note: 'Every project gets a workspace of its own: a folder, its agents and their chat.',
         ctl: `<div class="fr-card">
           <div class="fr-folder ${fr.folder ? 'set' : ''}">
             ${fr.folder
@@ -312,6 +316,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
       const n = picked().length + cliqueHere().filter((a) => !w.clique.some((p) => p.name.toLowerCase() === (a.seed ?? a.name))).length
       return {
         line: w.for ? `Here’s a clique for *${w.for}.*` : 'Here’s your *clique.*',
+        note: 'Each has a job. They work side by side, and hand work to each other.',
         ctl: `<div class="fr-card">
           <p class="err fr-err">${esc(fr.error ?? '')}</p>
           <div class="fr-acts"><button type="button" class="btn lg brand-btn fr-go" data-fr="bring" ${fr.busy ? 'disabled' : ''}>${fr.busy ? 'Bringing them in…' : `Start with ${COUNT[n] ?? `these ${n}`}`}</button></div>
@@ -346,7 +351,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
     const at = FIRST.indexOf(s)
     // the scene changes once a check finds Claude Code or Codex: Q says so, then goes on by himself
     if (s === 'cli' && !needsCli() && !fr.found) (fr.found = true), setTimeout(() => fr?.step === 'cli' && go('workspace'), 1900)
-    const { line, ctl } = scene(s)
+    const { line, note, ctl } = scene(s)
     const sayAt = fr.pop ? 760 : 160 // his line comes in a beat after he does (longer as he pops out)
     const then = sayAt + (line ? line.split(' ').length : 0) * 70 + 260 // and what's under it, once he's said it
     // who stands beside him: the clique for this work in the last scene (and your own, made from there), each a
@@ -381,7 +386,8 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
       </div>
       <div class="fr-talk">
         ${at >= 2 ? lineHTML(line, sayAt) : '<p class="fr-line" data-name="" hidden></p>'}${at >= 2 && !line ? THINK : ''}
-        ${ctl ? `<div class="fr-ctl" data-name="ctl-${s}" style="--at:${then}ms">${ctl}</div>` : ''}
+        ${note ? `<p class="fr-note" data-name="note-${s}" style="--at:${then}ms">${esc(note)}</p>` : ''}
+        ${ctl ? `<div class="fr-ctl" data-name="ctl-${s}" style="--at:${then + (note ? 180 : 0)}ms">${ctl}</div>` : ''}
       </div>
       <button type="button" class="fr-skip" data-fr="skip" ${fr.busy ? 'disabled' : ''}>Skip</button>
     </div>`)
