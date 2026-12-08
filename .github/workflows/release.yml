@@ -305,8 +305,9 @@ jobs:
           fi
           gh release view "$TAG" --repo "$RELEASE_REPO" --json assets --jq '.assets[].name'
 
-  # The website, on the public repo's GitHub Pages: built from site/ and pushed as the only commit of its gh-pages
-  # branch. Its download buttons go to the newest *published* release, so a draft never shows there.
+  # The website, on the public repo's GitHub Pages: built from site/ (with the README's pictures, docs/images, for its
+  # screenshots) and pushed as the only commit of its gh-pages branch. Its download buttons go to the newest
+  # *published* release, so a draft never shows there.
   site:
     needs: plan
     if: vars.RELEASE_REPO != '' && (github.event_name == 'push' || inputs.site)
@@ -314,7 +315,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: site
+          sparse-checkout: |
+            site
+            docs/images
       - uses: actions/setup-node@v4
         with:
           node-version: 24

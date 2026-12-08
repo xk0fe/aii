@@ -7,6 +7,8 @@
 // Windows download links. Given an empty or missing file, those buttons say "Coming soon". Without --release (a local
 // preview) they point at the repo's releases page.
 // The creatures are the SVGs in site/creatures (tools/creatures.mjs draws them with the app's avatar code).
+// The screenshots are the README's own (docs/images, made by `npm run readme` in desktop/), so the site shows the app
+// as it is now.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -209,8 +211,26 @@ function markdown(md) {
   }).join('\n')
 }
 
-const DESCRIPTION = `Run Claude Code and Codex agents side by side on your Mac or PC. They split the work, ask when they need you, and you answer from your phone.`
+// ---- the screenshots: the README's pictures, each already on its stage, in light and dark ------------------------------
+const SHOTS = ['q', 'machines', 'phone', 'workspaces']
+const images = path.join(site, '..', 'docs', 'images')
+// A WebP's size, from its header (lossy, lossless or extended), for the width and height the page reserves for it.
+function webpSize(file) {
+  const b = fs.readFileSync(file)
+  const kind = b.toString('latin1', 12, 16)
+  if (kind === 'VP8 ') return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff }
+  if (kind === 'VP8L') { const n = b.readUInt32LE(21); return { width: (n & 0x3fff) + 1, height: ((n >> 14) & 0x3fff) + 1 } }
+  if (kind === 'VP8X') return { width: b.readUIntLE(24, 3) + 1, height: b.readUIntLE(27, 3) + 1 }
+  throw new Error(`${file} isn't a WebP this can measure`)
+}
+const sizes = Object.fromEntries(SHOTS.map((name) => {
+  const { width, height } = webpSize(path.join(images, `${name}-light.webp`))
+  return [`size_${name}`, `width="${width}" height="${height}"`]
+}))
+
+const DESCRIPTION = `Run a team of Claude Code and Codex agents from one chat, on every computer you own, and answer them from your phone.`
 const vars = {
+  ...sizes,
   product: esc(PRODUCT),
   contact,
   rooms: `<div class="rooms" role="img" aria-label="${esc(ROOM_LABEL)}">${room('wide')}${room('medium')}${room('narrow')}</div>`,
@@ -223,6 +243,8 @@ const vars = {
 fs.rmSync(out, { recursive: true, force: true })
 fs.mkdirSync(out, { recursive: true })
 fs.cpSync(path.join(site, 'assets'), path.join(out, 'assets'), { recursive: true })
+fs.mkdirSync(path.join(out, 'assets', 'shots'), { recursive: true })
+for (const name of SHOTS) for (const theme of ['light', 'dark']) fs.copyFileSync(path.join(images, `${name}-${theme}.webp`), path.join(out, 'assets', 'shots', `${name}-${theme}.webp`))
 // browsers ask for these at the top of the site
 for (const f of ['favicon.ico', 'apple-touch-icon.png', 'og.png']) {
   if (fs.existsSync(path.join(site, 'assets', f))) fs.copyFileSync(path.join(site, 'assets', f), path.join(out, f))
@@ -231,7 +253,7 @@ for (const f of ['favicon.ico', 'apple-touch-icon.png', 'og.png']) {
 fs.writeFileSync(path.join(out, '.nojekyll'), '')
 if (DOMAIN) fs.writeFileSync(path.join(out, 'CNAME'), DOMAIN + '\n')
 
-page({ file: 'index.html', title: `${PRODUCT}: your AI agents, working as a clique`, description: DESCRIPTION, creatures: true, main: fill(read('src/index.html'), vars) })
+page({ file: 'index.html', title: `${PRODUCT}: the IDE for the agent era`, description: DESCRIPTION, creatures: true, main: fill(read('src/index.html'), vars) })
 page({ file: 'support.html', title: `Support · ${PRODUCT}`, description: `How to get help with ${PRODUCT}.`, main: fill(read('src/support.html'), vars) })
 page({ file: 'privacy.html', title: `Privacy · ${PRODUCT}`, description: `What ${PRODUCT} does with your data: it collects nothing, and your work stays on your own devices.`, main: `<article class="prose">${markdown(read('privacy.md').replace(/\bCLIque\b/g, PRODUCT))}</article>` })
 page({ file: '404.html', title: `Not found · ${PRODUCT}`, description: DESCRIPTION, creatures: ['noor'], main: fill(read('src/404.html'), vars) })
@@ -248,7 +270,7 @@ if (args.includes('--og')) {
   .og .room-names { display: none; }
 </style></head>
 <body>${defs(true)}<div class="og"><div class="og-head"><img src="assets/icon-192.png" alt="">${wordmark(84)}</div>
-<div class="og-head"><p>Your AI agents, working as a <span class="berry">clique</span></p></div>${room('wide')}</div></body></html>
+<div class="og-head"><p>The IDE for the <span class="berry">agent era</span></p></div>${room('wide')}</div></body></html>
 `)
 }
 console.log(`built ${path.relative(process.cwd(), out) || out}: ${PRODUCT}, downloads ${release ? (version ? `from ${repo} ${release.tag_name}` : 'coming soon') : `→ ${repo} releases page (preview)`}`)
