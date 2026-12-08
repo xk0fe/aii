@@ -89,6 +89,7 @@ const ICONS = {
   braces: svg('<path d="M8.5 4C6.6 4 6 5 6 6.8v2.4C6 10.6 5.2 11.6 4 12c1.2.4 2 1.4 2 2.8v2.4C6 19 6.6 20 8.5 20M15.5 4c1.9 0 2.5 1 2.5 2.8v2.4c0 1.4.8 2.4 2 2.8-1.2.4-2 1.4-2 2.8v2.4c0 1.8-.6 2.8-2.5 2.8"/>'),
   power: svg('<path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"/>'),
   pin: svg('<path d="M9 3.5h6l-.8 5.8 3.3 3.7h-11l3.3-3.7zM12 13v7.5"/>'),
+  memory: svg('<path d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v15.5L12 16.2l-6.5 4.3V5A1.5 1.5 0 0 1 7 3.5z"/>'), // a workspace's memory: a bookmark
   pointer: svg('<path d="M5 3.5l14 6.6-6.1 1.9-1.9 6.1z"/>'),
   gauge: svg('<path d="M4.2 17.5a8.6 8.6 0 1 1 15.6 0"/><path d="M12 14l3.6-4.2"/><circle cx="12" cy="14.2" r="1.3" fill="currentColor" stroke="none"/>'),
   restart: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>'),
@@ -1852,8 +1853,11 @@ function feedItem(e, prev, ctx) {
   const between = e.from !== 'you' && e.kind !== 'reply' && e.kind !== 'ask'
   const bubble = `${quote}${pics}<div class="bubble ${open.has(e.id) ? 'open' : ''}${between ? ' between' : ''}${e.empty ? ' wordless' : ''}" data-id="${e.id}">${text}${hands.length ? `<div class="canvas-by">with ${andList(hands.map(name))}</div>` : ''}</div>${files}`
   const cap = (html) => (cont ? '' : `<div class="cap">${html}${tags}<span class="time">${time}</span></div>`)
-  // hover a message for its tools: Reply (the chat's message box then answers it)
-  const tools = `<div class="msg-tools">${reactTools(e.id)}<button class="msg-tool" data-reply="${e.id}" title="Reply to this message">${ICONS.reply}<span>Reply</span></button></div>`
+  // hover a message for its tools: Reply (the chat's message box then answers it), and Remember (it goes in the
+  // workspace's memory, in a few words: rememberBox)
+  // (not on a linked computer's line, id@that-computer: that workspace's memory is kept there)
+  const keep = e.text && !String(e.id).includes('@') ? `<button class="msg-tool" data-remember="${e.id}" title="Remember: keep it in this workspace's memory, for every conversation here" aria-label="Remember">${ICONS.memory}</button>` : ''
+  const tools = `<div class="msg-tools">${reactTools(e.id)}<button class="msg-tool" data-reply="${e.id}" title="Reply to this message">${ICONS.reply}<span>Reply</span></button>${keep}</div>`
   // reactions sit under the message, on one line with "… replied" when there is one
   const reacts = reactsHTML(e, agent)
   const under = reacts ? `<div class="under">${reacts}${replied}</div>` : replied
@@ -1963,7 +1967,7 @@ const EVENT_ICONS = [
   [/another app already uses it/, 'keyboard'],
   [/terminal/, 'terminal'],
 ]
-const eventIcon = (e) => (e.limit ? 'gauge' : e.spend ? 'coin' : e.schedule ? 'clock' : e.app ? 'mark' : EVENT_ICONS.find(([re]) => re.test(e.text))?.[1] ?? (e.from === 'clique' ? 'mark' : null))
+const eventIcon = (e) => (e.limit ? 'gauge' : e.spend ? 'coin' : e.schedule ? 'clock' : e.memory ? 'memory' : e.app ? 'mark' : EVENT_ICONS.find(([re]) => re.test(e.text))?.[1] ?? (e.from === 'clique' ? 'mark' : null))
 // "Rex", "Rex and Noor", "Rex, Noor and Ada", "Rex, Noor and 3 others" (names as HTML)
 const andList = (list) => (list.length > 3 ? `${list.slice(0, 2).join(', ')} and ${list.length - 2} others` : list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] ?? '')
 
@@ -1980,7 +1984,9 @@ function eventLine(e, name, time, known) {
     .replace(/ \((code \d+)\)$/, ' <span class="ev-quiet">($1)</span>')
   const who = e.from === 'clique' ? '' : `${andList((e.group ?? [e.from]).map(name))} `
   // a change to a canvas up the chat leads back to it
-  const body = e.limit ? limitLine(e.limit) : `${who}${text}${e.canvasOf ? ` <button class="link ev-jump" data-jump="${esc(e.canvasOf)}">Show</button>` : ''}`
+  // something kept in the workspace's memory: Forget takes it out again, until it's gone
+  const kept = e.memory && !there ? (e.forgot ? ' <span class="ev-quiet">(forgotten since)</span>' : ` <button class="link ev-jump" data-forget="${esc(e.memory)}" title="Take it out of this workspace's memory">Forget</button>`) : ''
+  const body = e.limit ? limitLine(e.limit) : `${who}${text}${e.canvasOf ? ` <button class="link ev-jump" data-jump="${esc(e.canvasOf)}">Show</button>` : ''}${kept}`
   return `<div class="event${e.alert ? ' alert' : ''}" id="m-${e.id}" title="${time}"><span class="ev-icon">${icon ? ICONS[icon] : '<i class="ev-dot"></i>'}</span><div class="ev-text">${body}</div></div>`
 }
 
@@ -2572,6 +2578,13 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
     const to = ev.target.closest('[data-jump]')
     if (to) return jump(to.dataset.jump)
     if (reactClick(ev)) return
+    const keep = ev.target.closest('[data-remember]')
+    if (keep) return rememberBox(keep, shown.get(keep.dataset.remember) ?? entry(keep.dataset.remember))
+    const forget = ev.target.closest('[data-forget]')
+    if (forget) {
+      forget.disabled = true
+      return Promise.resolve(clique.call('memory', 'forget', null, forget.dataset.forget)).catch((x) => oops("Couldn't forget it", x)).finally(() => (forget.disabled = false))
+    }
     const re = ev.target.closest('[data-reply]')
     if (re) {
       // replying to one agent opens its conversation (see the composer's replyTo), with this message in view
@@ -2935,7 +2948,7 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
       shown = new Map(view.items.map((e) => [e.id, e]))
       // (a line others joined, sameEvents, counts them; a usage line turns to "reset" once its window has; a canvas
       // someone drew on is changed in place, core/hub.js canvas)
-      let next = view.items.map((e) => e.id + (e.sig ?? '') + (e.queued ? 'q' : '') + (e.now ? 'n' : '') + (e.queuedIds?.length ?? '') + (e.held ? 'h' : '') + (e.paused ? 'p' : '') + (e.dropped ? 'd' : '') + (e.answer ? 'a' : '') + (isUnread(e, reads) ? 'u' : '') + (e.ids?.length ?? '') + (e.limit?.resetsAt <= Date.now() ? 'r' : '') + (e.canvas ? `c${e.canvas.rev}` : '') + reactsSig(e) + filesSig(e)).join() + JSON.stringify(agents.map((a) => [a.name, a.avatar])) + divider + words.join(' ') + JSON.stringify(channels.map((c) => [c.id, c.name, c.brief])) + new Date().toDateString()
+      let next = view.items.map((e) => e.id + (e.sig ?? '') + (e.queued ? 'q' : '') + (e.now ? 'n' : '') + (e.queuedIds?.length ?? '') + (e.held ? 'h' : '') + (e.paused ? 'p' : '') + (e.dropped ? 'd' : '') + (e.answer ? 'a' : '') + (isUnread(e, reads) ? 'u' : '') + (e.ids?.length ?? '') + (e.limit?.resetsAt <= Date.now() ? 'r' : '') + (e.canvas ? `c${e.canvas.rev}` : '') + (e.forgot ? 'f' : '') + reactsSig(e) + filesSig(e)).join() + JSON.stringify(agents.map((a) => [a.name, a.avatar])) + divider + words.join(' ') + JSON.stringify(channels.map((c) => [c.id, c.name, c.brief])) + new Date().toDateString()
       const asks = new Map(view.items.filter((e) => e.kind === 'ask' && !e.answer).map((e) => [e.from, e.id]))
       // in a conversation, only its agent (and its clones) at work
       // searching, who's at work right now isn't part of the results
@@ -4041,6 +4054,102 @@ function pauseMenu(at, n, { schedule = null } = {}) {
 // A small pop-up menu (right-click on an agent, the More button): items are { label, icon, act, danger, hint,
 // disabled } or '-' for a line. Picks call onPick(act). Closes on a pick, Esc, a click elsewhere or a scroll.
 let openMenu = null
+
+// Remember on a message: what to keep of it, in the workspace's memory (core/memory.js). A memory is one fact, so the
+// box starts with the message's words up to that length, cut where a sentence ends, to say in fewer if need be. Enter
+// keeps it, Esc or a press outside lets it go. It closes any menu, and a menu closes it.
+const REMEMBER_MAX = 300 // (core/memory.js ITEM_MAX)
+function rememberStart(text) {
+  // (only Markdown's own marks go: code blocks, a heading's or a quote's mark at a line's start, bold, backticks. A word
+  // like NODE_ENV, C# or a > b stays as written)
+  const words = String(text ?? '').replace(/```[\s\S]*?```/g, ' ').replace(/^[ \t]{0,3}(?:#{1,6}|>)[ \t]+/gm, '').replace(/\*\*|__(?=\S)|(?<=\S)__/g, '').replace(/`([^`\n]*)`/g, '$1').replace(/\s+/g, ' ').trim()
+  if (words.length <= REMEMBER_MAX) return words
+  const head = words.slice(0, REMEMBER_MAX)
+  const end = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '))
+  return end > 40 ? head.slice(0, end + 1) : head.slice(0, head.lastIndexOf(' ') > 40 ? head.lastIndexOf(' ') : REMEMBER_MAX)
+}
+function rememberBox(at, e) {
+  if (!e?.text) return
+  openMenu?.close()
+  const el = document.createElement('div')
+  el.className = 'remember-box' // (a menu's look, not its rows: .menu would make its buttons menu items)
+  el.setAttribute('role', 'dialog')
+  el.setAttribute('aria-label', 'Remember')
+  el.innerHTML = `<div class="rb-head">${ICONS.memory}<b>Remember</b><small>for every conversation here</small></div>
+    <textarea class="field" rows="3" maxlength="2000" spellcheck="true" aria-label="What to remember"></textarea>
+    <p class="rb-err" role="alert"></p>
+    <div class="rb-foot"><small class="rb-count"></small><span class="grow"></span><button type="button" class="btn sm" data-rb-cancel>Cancel</button><button type="button" class="btn sm primary" data-rb-keep>Remember</button></div>`
+  ;(at.closest('dialog[open]') || document.body).append(el)
+  const ta = el.querySelector('textarea')
+  const count = el.querySelector('.rb-count')
+  const err = el.querySelector('.rb-err')
+  const keepBtn = el.querySelector('[data-rb-keep]')
+  ta.value = rememberStart(e.text)
+  const sync = () => {
+    const n = ta.value.replace(/\s+/g, ' ').trim().length
+    count.textContent = `${n} / ${REMEMBER_MAX}`
+    count.classList.toggle('over', n > REMEMBER_MAX)
+    keepBtn.disabled = !n || n > REMEMBER_MAX
+    ta.style.height = 'auto'
+    ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`
+  }
+  const r = at.getBoundingClientRect()
+  const place = () => {
+    const w = el.offsetWidth
+    const h = el.offsetHeight
+    const up = r.bottom + 4 + h > innerHeight - 8
+    el.classList.toggle('up', up)
+    el.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`
+    el.style.top = `${up ? Math.max(8, r.top - h - 4) : r.bottom + 4}px`
+  }
+  sync()
+  place()
+  ta.focus()
+  ta.setSelectionRange(ta.value.length, ta.value.length)
+  const close = () => {
+    if (el.classList.contains('leaving')) return
+    el.classList.add('leaving')
+    el.inert = true
+    if (reduceMotion()) el.remove()
+    else el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: DUR.leave, easing: EASE.in, fill: 'forwards' }).finished.then(() => el.remove(), () => el.remove())
+    removeEventListener('pointerdown', outside, true)
+    removeEventListener('keydown', esc, true)
+    removeEventListener('blur', close)
+    if (openMenu?.el === el) openMenu = null
+  }
+  const outside = (x) => !el.contains(x.target) && close()
+  // (first, like a menu's: what's under it, a sheet or a conversation, doesn't close on the same Esc)
+  const esc = (k) => k.key === 'Escape' && (k.preventDefault(), k.stopPropagation(), close())
+  const keep = async () => {
+    if (keepBtn.disabled) return
+    keepBtn.disabled = true
+    err.textContent = ''
+    try {
+      await clique.call('memory', 'remember', null, { text: ta.value, msg: e.id })
+      close()
+    } catch (x) {
+      // (closed meanwhile, the window left: said where it can be seen)
+      if (!el.isConnected || el.classList.contains('leaving')) return oops("Couldn't remember it", x)
+      err.textContent = errorLine(x)
+      keepBtn.disabled = false
+      place()
+    }
+  }
+  ta.addEventListener('input', () => (sync(), (err.textContent = '')))
+  // Enter in the words keeps them (on a button, Enter is that button's)
+  ta.addEventListener('keydown', (k) => k.key === 'Enter' && !k.shiftKey && !k.isComposing && (k.preventDefault(), keep()))
+  el.addEventListener('click', (c) => {
+    if (c.target.closest('[data-rb-cancel]')) close()
+    if (c.target.closest('[data-rb-keep]')) keep()
+  })
+  setTimeout(() => {
+    addEventListener('pointerdown', outside, true)
+    addEventListener('keydown', esc, true)
+    addEventListener('blur', close)
+  })
+  openMenu = { el, close }
+  return openMenu
+}
 function popMenu(at, items, onPick) {
   openMenu?.close()
   // what it was opened from: a scroll that moves that closes it, the chat scrolling to a new message doesn't

@@ -280,6 +280,28 @@ export class Clique extends EventEmitter {
     }))
   }
 
+  // A workspace's memory (core/memory.js): get(id) and set(id, { mode, cli, add, edit, remove }) for the Memory place;
+  // remember(null, { text, msg }) and forget(null, memoryId) in the one on screen, from its chat.
+  memoryAction(op, id, arg) {
+    const hub = (x) => {
+      const h = this.hubs.get(x)
+      if (!h) throw new Error('no such workspace')
+      return h
+    }
+    const ops = {
+      get: () => hub(id).memoryState(),
+      set: () => {
+        if (this.config.broken) throw new Error(BROKEN) // (what's in memory isn't what's on disk: see workspaceAction)
+        hub(id).setMemory(arg ?? {})
+        return hub(id).memoryState()
+      },
+      remember: () => this.here.remember('you', arg?.text, { msg: arg?.msg }),
+      forget: () => this.here.forget(arg),
+    }
+    if (!Object.hasOwn(ops, op)) throw new Error(`unknown memory action "${op}"`)
+    return ops[op]()
+  }
+
   // A workspace's folder on this computer, as a path to open (Open in Finder / Explorer). Said in words when it has
   // none, or when the folder isn't there any more.
   workspaceFolder(id = this.current) {

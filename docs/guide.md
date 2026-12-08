@@ -25,7 +25,7 @@ On Windows, ⌘ is Ctrl, and ⌥ and ⌃ are Alt: `⌥⇧Space` is Alt+Shift+Spa
 |---|---|
 | `⌥⇧Space` | Open the floating chat from any app; with the chat under the mouse, right where the pointer is (change it with `"hotkey"` in `config.json`) |
 | `⌥⇧D` | Open the chat and start dictating; with the chat under the mouse, a message box where the pointer is, to talk or type into (`"voiceHotkey"`) |
-| `⌘1` to `⌘5` | Dashboard views: the chat, Agents, Tasks, Terminals, Usage |
+| `⌘1` to `⌘6` | Dashboard views: the chat, Agents, Tasks, Terminals, Usage, Memory |
 | `⌘F` | Search the messages in a chat (elsewhere, find an agent) |
 | `⌘K` | Find an agent by name or area |
 | `⌘N` | New agent |
@@ -431,7 +431,24 @@ A workspace is a project: a folder, the agents who work on it, and its own chat,
 - **Across your computers.** A workspace belongs to the computer that made it, and shows up on your [linked computers](#computers-one-clique-across-your-computers) on its own, marked as that computer's: on the rail its tile wears the computer's icon (a line separates this computer's workspaces from each other computer's), and in the sidebar its name says **on Workstation** underneath. In Workstation's Storefront on Studio you see its agents (rex@workstation), talk to them, watch their terminals and hand them tasks. None of Studio's agents run in it until you add them with **Who works here**; then each works in its own computer's copy of the project. **Hide on this computer** (right-click its tile) takes one off this computer for good; the workspace name's menu offers it again under **On your other computers**. One its computer removes goes here too, unless agents of yours work in it. Two workspaces named Storefront made separately on two computers stay two. Moving an agent in a workspace takes it to that workspace on the other computer: one of the workspace's own agents stays its own, and one of your shared agents joins that computer's clique too and leaves only this workspace here. A computer on an older CLIque still links, but shares no workspace with this one until it's updated.
 - **One thing goes to one workspace:** the look back through old logs for spend, which counts under the first workspace on the computer (the logs don't say which workspace an agent worked in).
 
-In `config.json`, `workspaces` lists them next to your shared `agents`: each with an `id`, `name`, `folder`, `color`, `icon`, `members` (your agents who work there, each optionally with a `folder` or `off` of its own), its own `agents`, its `autopilot`, `triage` and `autofix`, and `parked`. `current` is the workspace on screen. A file from an older CLIque, with one workspace's settings at the top of the file, turns into this when it's read: that workspace becomes the first entry, with every agent it had working where it did. The old file stays next to it as `config.before-layout-2.json`.
+In `config.json`, `workspaces` lists them next to your shared `agents`: each with an `id`, `name`, `folder`, `color`, `icon`, `members` (your agents who work there, each optionally with a `folder` or `off` of its own), its own `agents`, its `autopilot`, `triage` and `autofix`, its `memory` and `cliMemory` (see [Memory](#memory-what-a-workspace-keeps)), and `parked`. `current` is the workspace on screen. A file from an older CLIque, with one workspace's settings at the top of the file, turns into this when it's read: that workspace becomes the first entry, with every agent it had working where it did. The old file stays next to it as `config.before-layout-2.json`.
+
+### Memory: what a workspace keeps
+
+A workspace has a memory: a short list of what every conversation there should know. A decision ("deploys go through staging first"), a preference of yours ("PRs come with screenshots"), a gotcha a teammate starting next week would need. It's not the board: a note (`clique note`) is news for now and rolls off; a memory stays until you take it out, and every agent gets it without asking.
+
+- **Memory in the sidebar** (⌘6), with Agents, Tasks, Terminals and Usage, is the place for it. Beside it is how many things the workspace keeps. It lists each one, who kept it and when; click one to change what it says, or its × to take it out. The field at the top adds one. Every change goes in at once. A workspace keeps up to 40.
+- **Keeping something from the chat.** Hover a message and pick the bookmark (**Remember**): a box opens with the message's words, cut to one fact (300 characters), to put in fewer if you like. Enter keeps it.
+- **How its agents use it**, at the top of Memory:
+  - **Off**: its agents start without it. What's kept stays, and comes back when it's on again.
+  - **Use** (the default): its agents get it in every conversation. Only you add to it.
+  - **Learn**: its agents also keep what they learn, with `clique remember "…"`. Each one shows in the chat as a line with **Forget**.
+- **How an agent gets it.** A new conversation has the memory in its instructions. A conversation already going keeps its instructions as they were (so its cache isn't thrown away), and gets what changed (kept, changed, taken out) on top of its next message, once. After its CLI compacts a conversation, it's told again. `clique memory` prints the list.
+- **Each CLI's own memory.** Claude Code keeps an automatic memory per folder (`~/.claude/projects/…/memory`, the same one your own sessions in that folder use), and Codex keeps memories for all your projects (`~/.codex/memories`). CLIque switches both off for a workspace's agents, so they have one memory, the workspace's, and what your own sessions remember stays out of theirs. Turn on **Each CLI's own memory too** to leave them as your settings have them. Agents that are running start again with the change once they're free.
+- **An agent that ignores it.** In an agent's sheet, under Advanced, **Workspace memory: Ignore it** starts it with fresh eyes wherever it works: no workspace memory, and its CLI's own memory off. A reviewer is the usual one.
+- **On linked computers.** A workspace's memory is on the computer it belongs to. Another computer's workspace shown here has none of its own here.
+
+What an agent keeps goes into every teammate's instructions, so CLIque gives it to them as facts teammates kept, with you, an agent's own instructions and a channel's brief coming first, and with nothing in it that can pass for one of CLIque's own lines. In a workspace's folder, the list is `memory.json`; in `config.json` a workspace's `"memory"` is `"off"`, `"use"` or `"learn"`, `"cliMemory": true` keeps each CLI's own, and an agent's `"memory": "ignore"` goes without.
 
 ## Computers: one clique across your computers
 

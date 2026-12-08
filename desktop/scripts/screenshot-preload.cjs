@@ -732,6 +732,54 @@ function channelAction(op, id, arg = {}) {
 }
 
 // The workspace actions, enough for the shots: switch (one asleep wakes, as in CLIque), open, park, make one.
+// A workspace's memory (core/memory.js), acted out as the hub does it: how it's used and what's kept, per workspace.
+// Storefront's has a few things kept already, one of them by an agent.
+const MEMORY = {}
+const memoryOf = (id) => (MEMORY[id] ??= id === 'storefront'
+  ? { mode: 'use', cli: false, next: 4, items: [
+      { id: '1', text: 'Deploys go through staging first: Rex builds, Iris signs off, then it goes live.', by: 'you', at: Date.now() - 6 * 86400000 },
+      { id: '2', text: 'PRs come with before and after screenshots.', by: 'you', at: Date.now() - 3 * 86400000 },
+      { id: '3', text: 'The cart and checkout read totals from the order API, never their own sums.', by: 'Milo', at: Date.now() - 86400000 },
+    ] }
+  : { mode: 'use', cli: false, next: 1, items: [] })
+const memoryWords = (text, items) => {
+  const words = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (!words) throw new Error('nothing to remember')
+  if (words.length > 300) throw new Error(`not kept: a memory is one fact, and this one is ${words.length} characters (keep it under 300)`)
+  if (items.some((x) => x.text.toLowerCase() === words.toLowerCase())) throw new Error('already kept')
+  return words
+}
+const forgotLines = (ids) => state.feed.forEach((e) => e.kind === 'event' && ids.includes(e.memory) && (e.forgot = true))
+function memoryAction(op, id, arg) {
+  const m = memoryOf(op === 'remember' || op === 'forget' ? state.workspace.id : id)
+  const shown = () => ({ mode: m.mode, cli: m.cli, hosted: false, broken: false, items: m.items.map((x) => ({ ...x })) })
+  if (op === 'get') return shown()
+  if (op === 'set') {
+    const { add = [], edit = {}, remove = [] } = arg
+    let items = m.items.filter((x) => !remove.includes(x.id)).map((x) => (Object.hasOwn(edit, x.id) ? { ...x, text: memoryWords(edit[x.id], []) } : x))
+    for (const text of add) if (!items.some((x) => x.text.toLowerCase() === String(text).trim().toLowerCase())) items = [...items, { id: String(m.next++), text: memoryWords(text, []), by: 'you', at: Date.now() }]
+    forgotLines(m.items.filter((x) => !items.some((y) => y.id === x.id)).map((x) => x.id))
+    Object.assign(m, { mode: arg.mode ?? m.mode, cli: arg.cli ?? m.cli, items, rev: (m.rev ?? 0) + 1 })
+    emit()
+    return shown()
+  }
+  if (op === 'remember') {
+    const item = { id: String(m.next++), text: memoryWords(arg.text, m.items), by: 'you', at: Date.now(), from: arg.msg }
+    m.items.push(item)
+    m.rev = (m.rev ?? 0) + 1
+    state.feed.push({ id: `mem${item.id}`, kind: 'event', from: 'you', text: `kept “${item.text}” in memory`, memory: item.id, ts: Date.now() })
+    emit()
+    return `kept in this workspace's memory (#${item.id})`
+  }
+  if (op === 'forget') {
+    if (!m.items.some((x) => x.id === String(arg))) throw new Error('already forgotten')
+    m.items = m.items.filter((x) => x.id !== String(arg))
+    m.rev = (m.rev ?? 0) + 1
+    forgotLines([String(arg)])
+    emit()
+  }
+}
+
 function workspaceAction(op, id, arg) {
   // a new one (?fixture=first-run makes the first): on screen, with Q and nobody else yet
   if (op === 'create') {
@@ -974,6 +1022,11 @@ const canStop = (s) => {
     const trust = (s.feed ?? []).some((e) => e.kind === 'ask' && e.from === a.name && e.ask?.trust && !e.answer)
     if (a.on !== false && (a.status === 'working' || a.status === 'waiting') && !trust && !a.oldClique) a.canStop = true
     else delete a.canStop
+  }
+  // ...and the workspace's memory, summed up as the hub does it (core/hub.js snapshot): the list itself is asked for
+  if (s?.workspace?.id) {
+    const m = memoryOf(s.workspace.id)
+    s.memory = { mode: m.mode, cli: m.cli, count: m.items.length, rev: m.rev ?? 0, hosted: false }
   }
   return s
 }
@@ -1222,6 +1275,7 @@ window.clique = {
       for (const a of state.agents.filter((x) => [names].flat().includes(x.name))) {
         if ('yolo' in patch) a.yolo = patch.yolo
         if ('tier' in patch) a.fast = patch.tier === 'fast'
+        if ('memory' in patch) a.memory = patch.memory || undefined
         if ('off' in patch) Object.assign(a, { on: !patch.off, status: patch.off ? 'off' : 'starting', since: Date.now() })
       }
       setTimeout(() => window.__cliqueEmit('state', state), 30)
@@ -1241,6 +1295,7 @@ window.clique = {
       emit()
     }
     if (action === 'workspace') return workspaceAction(...args)
+    if (action === 'memory') return memoryAction(...args)
     if (action === 'appUpdate') return updateAction(...args)
     if (action === 'openAtLogin') {
       state.app.login.on = Boolean(args[0])

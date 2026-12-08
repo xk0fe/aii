@@ -1107,6 +1107,19 @@ button.ask-elsewhere:hover { color: var(--fg); }
 .msg-tool { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 6px; border: 0; border-radius: var(--r-tag); background: none; color: var(--fg2); font-size: 12px; font-weight: 500; cursor: pointer; transition: background .15s, color .15s; }
 .msg-tool:hover { background: var(--btn); color: var(--fg); }
 .msg-tool svg { width: 13px; height: 13px; }
+/* Remember on a message (rememberBox): a menu's surface, holding what to keep in a few words */
+.remember-box { position: fixed; z-index: 200; width: 340px; max-width: calc(100vw - 16px); padding: 10px; border-radius: var(--r-card); background: var(--float); color: var(--fg); box-shadow: var(--shadow-float); transform-origin: right top; animation: mn-in var(--t-pop) var(--out); }
+.remember-box.up { transform-origin: right bottom; animation-name: mn-up; }
+.remember-box.leaving { pointer-events: none; }
+.rb-head { display: flex; align-items: baseline; gap: 6px; margin: 0 2px 8px; font-size: 13px; }
+.rb-head svg { width: 14px; height: 14px; align-self: center; color: var(--fg2); }
+.rb-head small { color: var(--fg2); font-size: 12px; }
+.remember-box textarea { display: block; box-sizing: border-box; width: 100%; min-height: 64px; max-height: 160px; padding: 8px 10px; resize: none; font: inherit; font-size: 13px; line-height: 1.4; }
+.rb-err { margin: 6px 2px 0; color: var(--danger); font-size: 12px; }
+.rb-err:empty { display: none; }
+.rb-foot { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.rb-count { color: var(--fg3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rb-count.over { color: var(--danger); }
 .reply-to { display: flex; align-items: center; gap: 8px; margin: 6px 6px 0; padding: 6px 4px 6px 0; border-radius: var(--r-control); background: var(--btn); animation: hint-in var(--t-move) var(--out); }
 .rt-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin-left: 5px; border-radius: var(--r-control); color: var(--fg2); }
 .rt-icon svg { width: 14px; height: 14px; }

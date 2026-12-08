@@ -14,6 +14,7 @@ import { generatePrompt, quickAsk } from './promptgen.js'
 import { pathKey, resolveCommand, which, withTools } from './launch.js'
 import { Tickets, ticketLine, ticketText, fixPrompt, triagePrompt, quickTriagePrompt, readTriage, TASK_HELP, KINDS, priorityOf, PRIORITY_NAME } from './tickets.js'
 import { Schedules, inRepo } from './schedules.js'
+import { Memory, memoryPrompt, memoryNews, textsOf, keptBy } from './memory.js'
 import { addSpan, addStep, addFile, addCheck, addShare, addHelper, renameWho, inFolder, isCheck } from './tasktime.js'
 import { Changes } from './changes.js'
 import { SOURCES, NAME as SKILL_NAME, listSkills, resolveSkills, pluginFor, skillsIndex, sourceDirs, addSkill, removeSkill } from './skills.js'
@@ -101,7 +102,7 @@ export const openConfig = (also) => new Config(CONFIG, DEFAULTS, {
     also?.(data)
   },
 })
-const AGENT_KEYS = ['system', 'area', 'prompt', 'images', 'skills', 'provider', 'cli', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'off', 'avatar', 'contextLimit', 'onContextLimit', 'clones', 'shared', 'account']
+const AGENT_KEYS = ['system', 'area', 'prompt', 'images', 'skills', 'provider', 'cli', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'off', 'avatar', 'contextLimit', 'onContextLimit', 'clones', 'shared', 'account', 'memory']
 const RESERVED = new Set(['you', 'any', 'clique', 'crew']) // (crew: what the app called itself in chats before its rename)
 // an unquoted # starts a comment in the shell, and `clique post` is all that arrives
 const POST_USAGE = 'usage: clique post <channel> "message" (the name alone: an unquoted # starts a shell comment)'
@@ -282,6 +283,7 @@ export class Hub extends EventEmitter {
     this.wrote = new Map() // a file (see fileKey) -> { task, at }: the last file tool to write it, and for which task
     this.keeping = Promise.resolve() // what tasks changed, written down one turn's end after another (see keepAfter)
     this.schedules = new Schedules(this.at('schedules.json')) // messages to send later, or on a repeat (core/schedules.js)
+    this.memory = new Memory(this.at('memory.json')) // what the workspace keeps for every conversation (core/memory.js)
     this.stalls = new Map() // task id -> { at, told }: CLIque reminded its agent at `at`, or (told) called you
     // Each agent's current conversation: when it started, tasks in it, compactions, and how full it is.
     this.convos = readJSON(this.at('conversations.json')) ?? {}
@@ -443,6 +445,10 @@ export class Hub extends EventEmitter {
       })
     }
     this.space = space(this.config, this.ws) ?? space({ workspaces: [{ id: this.ws, of: 'gone' }] }, this.ws) // no agents once it's gone from config.json
+    // whether each CLI keeps its own memory, as last put into effect: launchKey goes by it, so the keys from before this
+    // change (above) have what it was (the setting itself is changed in config.json before this runs). In a linked
+    // computer's workspace there's no memory here to have instead: they do as your own settings say.
+    this.cliMemory = this.space.hosted || this.space.cliMemory
     const list = this.space.agents
     for (const c of list) if (c.system) this.dressSystemAgent(c)
     const names = new Set(list.map((c) => c.name))
@@ -797,7 +803,7 @@ export class Hub extends EventEmitter {
   }
 
   launchKey(a) {
-    return a && JSON.stringify([this.providerOf(a)?.id, this.modelOf(a), a.effort, a.tier, a.cwd, a.args, a.yolo, a.area, a.prompt, a.images, this.accountOf(a)?.id ?? '', a.skills ?? []])
+    return a && JSON.stringify([this.providerOf(a)?.id, this.modelOf(a), a.effort, a.tier, a.cwd, a.args, a.yolo, a.area, a.prompt, a.images, this.accountOf(a)?.id ?? '', a.skills ?? [], this.cliMemoryFor(a)])
   }
 
   relaunchWhenFree(a) {
@@ -925,7 +931,9 @@ export class Hub extends EventEmitter {
     a.outWait = null
     // waited for its model on an account, and has another model or account now: no more waiting
     if (a.carry?.until && (this.familyOf(a, model) !== a.carry.model || this.usageKey(a) !== a.carry.key)) this.setCarry(a, { id: a.carry.id, msgs: a.carry.msgs ?? [] })
-    const { file, args, readyAfter, trust, env: extraEnv, write } = adapter(model === a.model ? a : { ...a, model }, { resume, session, attachments: ATTACHMENTS, bin: this.bin, checks: a.checks, skills: this.skillsFor(a, provider), scratch: path.join(HOME, 'run', 'told', this.ws) })
+    // the workspace's memory as this conversation has it in its instructions (see memoryAtLaunch)
+    const memory = this.memoryAtLaunch(a, resume)
+    const { file, args, readyAfter, trust, env: extraEnv, write } = adapter(model === a.model ? a : { ...a, model }, { resume, session, attachments: ATTACHMENTS, bin: this.bin, checks: a.checks, skills: this.skillsFor(a, provider), scratch: path.join(HOME, 'run', 'told', this.ws), memory: memory.prompt, cliMemory: this.cliMemoryFor(a) })
     // what its CLI reads from a file rather than its command line (opencode's instructions)
     try {
       for (const [to, text] of write ?? []) (fs.mkdirSync(path.dirname(to), { recursive: true }), fs.writeFileSync(to, text))
@@ -941,6 +949,8 @@ export class Hub extends EventEmitter {
     // the account this process runs on: every conversation it starts (now, or after a /clear) lives in that one's folder
     a.ranOn = account?.id ?? ''
     if (!resume) this.newConvo(a)
+    a.memoryLaunched = memory // (what its instructions say, whichever conversation it has: /clear starts another under them)
+    if (!this.convoOf(a).memory) (this.convoOf(a).memory = memory), this.saveConvos()
     try {
       const cwd = expand(a.cwd)
       if (!fs.existsSync(cwd)) throw new Error(`folder not found: ${cwd}`)
@@ -1030,6 +1040,136 @@ export class Hub extends EventEmitter {
   // One of CLIque's own skills goes. Agents that had it keep its name on their list, and start without it.
   removeSkill(name) {
     removeSkill(name)
+  }
+
+  // ---- memory (core/memory.js): what the workspace keeps for every conversation its agents have here ----------------
+
+  // The workspace's memory as an agent gets it: { items, learn }, or null when it gets none (the workspace's is off, the
+  // agent ignores it, or the workspace is a linked computer's, whose memory is kept there).
+  memoryFor(a) {
+    if (!a || a.memory === 'ignore' || this.space?.hosted || this.memory.broken) return null
+    const mode = this.space?.memory ?? 'use'
+    return mode === 'off' ? null : { items: this.memory.items, learn: mode === 'learn' }
+  }
+
+  // Does its CLI keep a memory of its own as well (Claude Code's auto memory, Codex's memories)? Only where the workspace
+  // says so (or keeps none here: a linked computer's), and never for an agent that goes without memory.
+  cliMemoryFor(a) {
+    return Boolean(this.cliMemory) && a?.memory !== 'ignore'
+  }
+
+  // What a conversation's instructions say of the memory. A new one: the memory as it is now. One picked up again: what
+  // it started with, word for word, so its instructions stay as they were (its cache stays good, and Codex reads them
+  // only at the start anyway); what changed since comes with its next message (memoryNews). One from before there was a
+  // memory had none in them.
+  // -> { prompt, start, startLearn, has, learn }: start is what its instructions have (id -> text), has what it has been
+  // told since; learn and startLearn, whether it may add to it
+  memoryAtLaunch(a, resume) {
+    const had = resume && this.convos[a.name]?.memory
+    if (had && typeof had.prompt === 'string') return had
+    if (resume) return { prompt: '', start: {}, startLearn: false, has: {}, learn: false }
+    const now = this.memoryFor(a)
+    const has = textsOf(now?.items)
+    const learn = Boolean(now?.learn)
+    return { prompt: now ? memoryPrompt(now.items, now) : '', start: has, startLearn: learn, has, learn }
+  }
+
+  // What changed in the memory since this conversation last heard, as a line on top of the next message it gets (pump).
+  // -> { text: the line ('' when nothing's new), heard: what the conversation has heard once that message goes in }.
+  // It counts as told only then (memoryHeard, when its CLI says it took the prompt): a message that never goes in (lost
+  // to a question, stopped before it was taken) takes its news back to the queue with it, and it's said again.
+  memoryNews(a) {
+    const had = this.memoryHad(a)
+    const now = this.memoryFor(a)
+    const text = memoryNews(had, now)
+    return { text, heard: text ? { prompt: had?.prompt ?? '', start: had?.start ?? {}, startLearn: Boolean(had?.startLearn), has: textsOf(now?.items), learn: Boolean(now?.learn) } : null }
+  }
+
+  // What this conversation has heard of the memory: its record, or what its instructions say (the launch's).
+  memoryHad(a) {
+    const l = a.memoryLaunched
+    return this.convoOf(a).memory ?? (l ? { ...l, has: l.start ?? {}, learn: Boolean(l.startLearn) } : null)
+  }
+
+  memoryHeard(a, heard) {
+    this.convoOf(a).memory = heard
+    this.saveConvos()
+  }
+
+  // A conversation its CLI summarized: what it was told of the memory since it started may have gone with the rest, so
+  // it's told again. (Its instructions aren't summarized: what they say stays.)
+  memorySummarized(c) {
+    if (c.memory) c.memory = { ...c.memory, has: c.memory.start ?? {}, learn: Boolean(c.memory.startLearn) }
+  }
+
+  // `clique remember "…"`, Remember on a message: kept in the memory, for every conversation here from now on. An agent
+  // can only where the workspace learns; you always can. Said in the chat, where Forget takes it out again.
+  remember(from, text, { msg } = {}) {
+    if (this.space.hosted) throw new Error("this workspace is a linked computer's: its memory is kept there")
+    const a = this.agents.get(from)
+    if (a && !this.memoryFor(a)?.learn) {
+      throw new Error(this.memoryFor(a)
+        ? "not kept: in this workspace the memory is the user's to keep. If it's for now, clique note it; if it should last, suggest it to the user"
+        : "not kept: memory is off for you here. If it's for now, clique note it")
+    }
+    if (!a && from !== 'you') throw new Error(`there's no agent "${from}" here`)
+    const by = a ? this.baseOf(from) : 'you'
+    const m = this.memory.add({ text, by, from: msg })
+    // where it was said: the channel the agent is working in, or the one of the message you kept it from
+    const channel = a ? this.channelFor(from) : this.channelFor('you', this.feed.findLast((e) => e.id === msg)?.channel)
+    this.post({ kind: 'event', from: a ? from : 'you', text: `kept “${m.text}” in memory`, memory: m.id, ...(channel && { channel }) })
+    // it knows this one, having said it, and only this one: what else changed is still to be told
+    const had = a && this.memoryHad(a)
+    if (had) this.memoryHeard(a, { ...had, has: { ...had.has, [m.id]: m.text } })
+    return `kept in this workspace's memory (#${m.id}): every conversation here has it from now on\n`
+  }
+
+  // A memory taken out (Forget on its line in the chat). Conversations hear of it with their next message.
+  forget(id) {
+    if (this.space.hosted) throw new Error("this workspace is a linked computer's: its memory is kept there")
+    const m = this.memory.remove(id)
+    if (!m) throw new Error('already forgotten')
+    this.forgotten([m.id])
+    this.changed()
+    return m
+  }
+
+  // Its lines in the chat say it's forgotten, and lose their Forget.
+  forgotten(ids) {
+    const gone = new Set(ids)
+    for (const e of this.feed) if (e.kind === 'event' && gone.has(e.memory) && !e.forgot) this.amend(e, { forgot: true })
+  }
+
+  // For the Memory place (ui/memory.js): how the memory is used, and what's kept.
+  memoryState() {
+    this.memory.retry()
+    return {
+      mode: this.space.memory, cli: this.space.cliMemory, hosted: this.space.hosted, broken: this.memory.broken,
+      items: this.memory.items.map(({ id, text, by, at }) => ({ id, text, by, at })),
+    }
+  }
+
+  // A change from the Memory place: how it's used, whether each CLI keeps its own, what changed in the list (add: words,
+  // edit: id -> words, remove: ids; see Memory.change). Checked before anything changes. A running agent whose CLI's
+  // memory changed starts again once it's free (launchKey); the rest hear of what changed with their next message.
+  setMemory({ mode, cli, add, edit, remove } = {}) {
+    if (this.space.hosted) throw new Error("this workspace is a linked computer's: its memory is kept there")
+    if (add !== undefined || edit !== undefined || remove !== undefined) this.forgotten(this.memory.change({ add, edit, remove }).removed)
+    if (mode !== undefined) this.space.memory = mode
+    if (cli !== undefined) this.space.cliMemory = cli
+    this.saveConfig()
+  }
+
+  // `clique memory`: what's kept, and how it's used here. Only a read: what was taken out since its conversation heard
+  // still comes with its next message, said as taken out.
+  memoryText(from = 'you') {
+    const a = this.agents.get(from)
+    const mode = this.space.memory
+    const now = a ? this.memoryFor(a) : { items: this.memory.items, learn: mode === 'learn' }
+    if (!now) return "memory is off for you here\n"
+    const how = { off: 'off: agents start without it', use: 'on: agents get it, and only the user adds to it', learn: 'on: agents get it and add to it with clique remember' }[mode]
+    const list = now.items.map((m) => `#${m.id} ${keptBy(m)}: ${m.text}`).join('\n')
+    return `${list || '(nothing kept yet)'}\n(this workspace's memory is ${how})\n`
   }
 
   // ---- accounts (core/accounts.js): which sign-in an agent runs on ----------------------------------------------
@@ -1992,7 +2132,7 @@ export class Hub extends EventEmitter {
     const c = this.convoOf(a)
     if (JSON.stringify(c.context) === JSON.stringify(context)) return
     // much smaller than it was: the CLI compacted it (Codex says so nowhere else), and the briefs went with the rest
-    if (c.context?.used > 0 && context?.used < c.context.used / 2) delete c.briefs, delete c.boardSeen
+    if (c.context?.used > 0 && context?.used < c.context.used / 2) delete c.briefs, delete c.boardSeen, this.memorySummarized(c)
     c.context = context
     this.saveConvos()
     this.checkLimit(a)
@@ -2700,6 +2840,7 @@ export class Hub extends EventEmitter {
           this.convoOf(a).compactions += 1
           delete this.convoOf(a).briefs // summarized with the rest: each channel's brief comes again with its next message
           delete this.convoOf(a).boardSeen // and the notes it had read: clique board shows the newest again
+          this.memorySummarized(this.convoOf(a)) // and what changed in the memory since it started: it's told again
           this.saveConvos()
           this.post({ kind: 'event', from: name, text: 'ran out of room and compacted its conversation (older details are summarized now)' })
           return
@@ -2708,7 +2849,12 @@ export class Hub extends EventEmitter {
           // /clear typed in its terminal. The new session has no prompt yet, so it can't be resumed: stopped before it
           // has one, this agent starts a new conversation rather than go back to the one you cleared.
           this.saveSession(name, null)
+          const was = this.convoOf(a).memory
           this.newConvo(a)
+          // what its instructions say of the memory (the same process's, so the old conversation's say it too): the new
+          // one starts having heard that, and a resume later gives it the same instructions
+          const l = a.memoryLaunched ?? was
+          if (l) this.memoryHeard(a, { prompt: l.prompt ?? '', start: l.start ?? {}, startLearn: Boolean(l.startLearn), has: l.start ?? {}, learn: Boolean(l.startLearn) })
           this.setCarry(a, null) // (what the old one was owed isn't this one's)
           this.post({ kind: 'event', from: name, text: 'started a new conversation (/clear)', fresh: true })
           return this.setStatus(a, 'idle')
@@ -2762,6 +2908,7 @@ export class Hub extends EventEmitter {
         if (taken) {
           a.current = a.expect.id
           a.serving = a.expect.msgs // what this turn answers (several, when hand-offs came in together)
+          if (a.expect.memory) this.memoryHeard(a, a.expect.memory) // what it said of the memory is heard now
           a.expect = null
           this.joinRound(a)
         } else if (e.prompt && !e.prompt.startsWith('/')) {
@@ -4640,15 +4787,18 @@ export class Hub extends EventEmitter {
     const note = this.convos[a.name]?.note
     if (note) delete this.convos[a.name].note, this.saveConvos()
     const head = msgs.length < 2 ? '' : msg.answers ? `[${msgs.length} answers to your questions came in]` : `[${msgs.length} hand-offs came in while you were busy, oldest first. Take them together, in this one turn.]`
+    // ...and what changed in the workspace's memory since this conversation last heard (told once it takes this: see
+    // memoryNews)
+    const kept = this.memoryNews(a)
     // (as the terminal gets it, without control characters: the prompt the CLI reports back is matched against this)
-    const text = pasteable([note, head, ...msgs.map((m) => this.framed(a, m))].filter(Boolean).join('\n\n'))
+    const text = pasteable([note, kept.text, head, ...msgs.map((m) => this.framed(a, m))].filter(Boolean).join('\n\n'))
     a.halted = null // asked again: what starts now is wanted
     a.turnBegan = Date.now() // (what it hands on from here is this turn's: see withdraw)
     this.runner.submit(a.name, withImages(text, msgs.flatMap((m) => m.images ?? [])))
     a.promptAt ||= Date.now()
     // Matched against the prompt the agent reports, even if it shows up late. Only the words count:
     // Claude Code turns attached image paths into "[Image #1]" and moves them around.
-    a.expect = { id: msg.id, text, msgs }
+    a.expect = { id: msg.id, text, msgs, ...(kept.heard && { memory: kept.heard }) }
     // (CLIque's own prompts, like "you were moved here", aren't messages anyone sent it)
     for (const m of msgs) if (!m.clique) this.record(a.name, { [m.from === 'you' ? 'fromYou' : 'fromTeam']: 1, delivered: 1, queuedMs: Date.now() - m.ts })
     this.awaitPickup(a)
@@ -5961,14 +6111,15 @@ export class Hub extends EventEmitter {
         Object.values(this.providers).map((p) => [p.id, { label: p.label, cli: p.cli ?? 'claude', models: p.models, efforts: p.efforts, modelEfforts: p.modelEfforts, missing: p.missing, fastByDefault: p.fastByDefault, ...(p.meter && { meter: p.meter }) }]),
       ),
       agents: this.ordered().map((a) => ({
-        name: a.name, ...(a.system && { system: true }), area: a.area, prompt: a.prompt, images: a.images, skills: a.skills, provider: this.providerOf(a)?.id ?? a.provider, model: a.model, effort: a.effort, cwd: a.cwd,
+        name: a.name, ...(a.system && { system: true }), area: a.area, prompt: a.prompt, images: a.images, skills: a.skills, ...(a.memory === 'ignore' && { memory: 'ignore' }), provider: this.providerOf(a)?.id ?? a.provider, model: a.model, effort: a.effort, cwd: a.cwd,
         tier: a.tier, fast: this.providerOf(a)?.fastByDefault === undefined ? undefined : a.tier ? a.tier === 'fast' : this.providerOf(a).fastByDefault,
         args: (a.args ?? []).join(' '), avatar: a.avatar, status: this.parked && !a.off && a.status === 'off' ? 'parked' : a.status, since: a.since, activity: a.activity,
         queue: a.inbox.length, yolo: Boolean(a.yolo), pending: Boolean(a.relaunch), on: !a.off, ...this.standInShown(a), stats: this.statsOf(a), nearLimit: this.nearLimit(this.usageKey(a)),
         // the account it runs on (none: its provider's own sign-in), and whose limits it counts against (state.usage's key)
         ...(this.accountOf(a) && { account: this.accountOf(a).id }), usage: this.usageKey(a),
         // how full, measured against its own context limit when it has one
-        convo: this.convos[a.name] ? { ...this.convos[a.name], context: againstLimit(this.convos[a.name].context, a.contextLimit) } : null,
+        // (not what it was told of the memory: that's for the agent, and every memory's words would go with every push)
+        convo: this.convos[a.name] ? { ...this.convos[a.name], memory: undefined, context: againstLimit(this.convos[a.name].context, a.contextLimit) } : null,
         contextLimit: Number(a.contextLimit) > 0 ? Number(a.contextLimit) : null, onContextLimit: a.onContextLimit === 'notify' ? 'notify' : 'fresh',
         freshPending: Boolean(a.freshPending), ticket: this.convos[a.name]?.ticket ?? null,
         // the task its turn is for right now, when that isn't its own conversation's (it's helping a teammate with one)
@@ -6001,6 +6152,8 @@ export class Hub extends EventEmitter {
       // { claude: { label, at, windows: [{ id, pct, resetsAt, label? }], credits? } }
       // each window with where it's heading at this pace: { projected (percent at its reset), runsOut (ms) }
       usage: this.usageNow(),
+      // the workspace's memory as the sidebar and the Memory place need it: the list itself is asked for there (memoryState)
+      memory: { mode: this.space.memory, cli: this.space.cliMemory, count: this.memory.items.length, rev: this.memory.rev, hosted: this.space.hosted },
       tasks: {
         tickets: [...this.tickets.open(), ...this.tickets.all.filter((t) => t.status === 'done').sort((x, y) => x.updated - y.updated).slice(-60)],
         triage: this.space.triage ?? null,

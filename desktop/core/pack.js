@@ -29,6 +29,7 @@ export function packAgents(hub, names, { stats = false } = {}) {
       yolo: c.yolo,
       contextLimit: c.contextLimit,
       onContextLimit: c.onContextLimit,
+      memory: c.memory, // ('ignore': it goes without the workspace's memory, wherever it works)
       clones: c.clones,
       args: c.args,
       skills: c.skills, // (their names: the skills themselves are the pack's, below)
@@ -102,6 +103,7 @@ export function unpackAgents(hub, pack, choices) {
       yolo: a.yolo,
       contextLimit: Number(a.contextLimit) > 0 ? Number(a.contextLimit) : undefined,
       onContextLimit: a.onContextLimit === 'notify' ? 'notify' : undefined,
+      memory: a.memory === 'ignore' ? 'ignore' : undefined,
       clones: Math.min(Math.max(0, Math.floor(Number(a.clones) || 0)), MAX_CLONES) || undefined,
       args: (a.args ?? []).join(' '),
       skills: Array.isArray(a.skills) ? a.skills : undefined,

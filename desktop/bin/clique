@@ -48,6 +48,10 @@ case "$cmd" in
   note)
     [ $# -gt 0 ] || { echo 'usage: clique note "text"' >&2; exit 2; }
     printf '%s' "$*" | call --data-binary @- "$URL/note?from=$FROM" ;;
+  remember)
+    [ $# -gt 0 ] || { echo 'usage: clique remember "one fact to keep for every conversation here"' >&2; exit 2; }
+    printf '%s' "$*" | call --data-binary @- "$URL/remember?from=$FROM" ;;
+  memory) call "$URL/memory?from=$FROM" ;;
   channels) call "$URL/channels?from=$FROM" ;;
   post)
     # each word NUL-terminated, so a channel's name and any text arrive as typed
@@ -82,6 +86,8 @@ clique release [thing]        give it back (everything you hold, without a name)
 clique leases                 who has what
 clique note "..."             share context with the whole clique
 clique board [words]          the shared notes you haven't read (--all for every one, or words to search)
+clique remember "..."         keep one fact in this workspace's memory, for every conversation here
+clique memory                 what this workspace's memory keeps
 clique channels               the channels here: who's in each, and its brief
 clique post <channel> "..."   say it in that channel (@name someone to hand it to them there)
 clique react <emoji>          put one emoji on the message you're answering, in place of a written "got it"

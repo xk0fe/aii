@@ -12,6 +12,7 @@
 //     "agents": [{ "name": "june", "area": "docs" }],                                its own agents, set up like shared ones
 //     "autopilot": false, "triage": "ada", "autofix": true
 //     "color": "teal", "icon": "🛒", "parked": true                                  its look, and whether its agents are stopped
+//     "memory": "learn", "cliMemory": true                                          its memory (core/memory.js)
 //   }]
 // "current" is the workspace on screen (none, or one that's gone: the first).
 // Channels: each workspace's chat is #general plus the channels you make, in its "channels":
@@ -27,6 +28,7 @@
 // terminal host and moving them under a running one isn't worth the risk. Nothing else treats it differently.
 // No Electron in here.
 import { systemAgentIn, systemAgentOn } from './system-agent.js'
+import { memoryMode } from './memory.js'
 import path from 'node:path'
 
 export const ROOT = 'default'
@@ -195,6 +197,23 @@ export function space(config, id) {
     // (one shown from a linked computer has that computer's, as it last said them: of.channels, see Clique.showTheirs)
     get channels() {
       return channelsIn(Array.isArray(own.of?.channels) ? { channels: own.of.channels } : own)
+    },
+    // its memory (core/memory.js): off, use (the default) or learn; and whether each CLI keeps its own as well
+    get memory() {
+      return memoryMode(own.memory)
+    },
+    set memory(mode) {
+      own.memory = memoryMode(mode) === 'use' ? undefined : memoryMode(mode)
+    },
+    get cliMemory() {
+      return own.cliMemory === true
+    },
+    set cliMemory(on) {
+      own.cliMemory = Boolean(on) || undefined
+    },
+    // one of a linked computer's, shown here: what it keeps (its memory, say) is on that computer
+    get hosted() {
+      return Boolean(own.of)
     },
     // parked: its agents don't run (their conversations wait for it to open again)
     get parked() {
