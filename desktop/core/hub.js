@@ -1140,7 +1140,7 @@ export class Hub extends EventEmitter {
     for (const e of this.feed) if (e.kind === 'event' && gone.has(e.memory) && !e.forgot) this.amend(e, { forgot: true })
   }
 
-  // For the workspace's settings: how its memory is used, and what's kept.
+  // For the Memory place (ui/memory.js): how the memory is used, and what's kept.
   memoryState() {
     this.memory.retry()
     return {
@@ -1149,7 +1149,7 @@ export class Hub extends EventEmitter {
     }
   }
 
-  // The settings saved: how it's used, whether each CLI keeps its own, and what the sheet changed in the list (add: words,
+  // A change from the Memory place: how it's used, whether each CLI keeps its own, what changed in the list (add: words,
   // edit: id -> words, remove: ids; see Memory.change). Checked before anything changes. A running agent whose CLI's
   // memory changed starts again once it's free (launchKey); the rest hear of what changed with their next message.
   setMemory({ mode, cli, add, edit, remove } = {}) {
@@ -6152,6 +6152,8 @@ export class Hub extends EventEmitter {
       // { claude: { label, at, windows: [{ id, pct, resetsAt, label? }], credits? } }
       // each window with where it's heading at this pace: { projected (percent at its reset), runsOut (ms) }
       usage: this.usageNow(),
+      // the workspace's memory as the sidebar and the Memory place need it: the list itself is asked for there (memoryState)
+      memory: { mode: this.space.memory, cli: this.space.cliMemory, count: this.memory.items.length, rev: this.memory.rev, hosted: this.space.hosted },
       tasks: {
         tickets: [...this.tickets.open(), ...this.tickets.all.filter((t) => t.status === 'done').sort((x, y) => x.updated - y.updated).slice(-60)],
         triage: this.space.triage ?? null,

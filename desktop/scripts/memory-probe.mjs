@@ -1,8 +1,9 @@
 // A workspace's memory, driven in the real dashboard on the demo clique (screenshot-preload.cjs: nothing starts,
 // ~/.clique is untouched). Remember on a message (its box, real keys: Enter keeps, Esc lets go and closes nothing else,
-// a fact too long can't be kept), the line it leaves in the chat and its Forget, the workspace's Settings > Memory
-// (Off / Use / Learn, adding with Enter without saving the sheet, changing one in place where Esc puts it back and keeps
-// the sheet open, taking one out, each CLI's own memory, Save and Cancel), and Workspace memory in an agent's sheet.
+// a fact too long can't be kept), the line it leaves in the chat and its Forget, the Memory place (in the sidebar with its
+// count, ⌘6; Off / Use / Learn; adding with Enter; changing one in place, where Esc puts it back; taking one out; each
+// CLI's own memory; something kept elsewhere showing at once; another workspace's; a linked computer's), and Memory in
+// an agent's sheet.
 // Prints ok / FAIL lines and exits 1 when one failed. Run: npm run probe:memory
 // (electron scripts/memory-probe.mjs [another desktop folder]: the same checks against another checkout's UI.)
 import { app, BrowserWindow } from 'electron'
@@ -105,74 +106,74 @@ app.whenReady().then(async () => {
     await js(`[...document.querySelectorAll('.feed .event')].find((x) => x.textContent.includes('The order API owns totals.')).querySelector('[data-forget]').click(); await wait(250)`)
     check('Forget takes it out, and the line says so, without Forget', [(await calls('forget')).map((c) => c[3]), await line()], [['4'], { text: 'You kept “The order API owns totals.” in memory (forgotten since)', forget: false, icon: true }])
 
-    // ---- the workspace's Settings > Memory -------------------------------------------------------------------------
-    const sheet = () => js(`const s = document.querySelector('#ws'); const sec = s.querySelector('[data-sec=memory]'); return { open: s.open, hidden: sec.classList.contains('hidden'), loading: sec.classList.contains('loading'), mode: sec.querySelector('[data-mem-mode] .on')?.dataset.v, note: sec.querySelector('[data-mem-note]').textContent, items: [...sec.querySelectorAll('.ws-mem-item .ws-mem-text, .ws-mem-item .ws-mem-input')].map((x) => (x.matches('input') ? x.value : x.textContent)), cli: sec.querySelector('[data-mem-cli]').checked, count: sec.querySelector('[data-mem-count]').textContent, err: s.querySelector('[data-ws-err]').textContent }`)
-    await js(`workspaces.settings(); await wait(300)`)
-    const s0 = await sheet()
-    check('Settings: Memory has what the workspace keeps, used as Use, each CLI\'s own off', [s0.open, s0.hidden, s0.loading, s0.mode, s0.items.length, s0.cli, s0.count], [true, false, false, 'use', 3, false, '3 of 40'])
-    await js(`document.querySelector('#ws [data-mem-mode] [data-v=learn]').click(); await wait()`)
-    check('Learn: picked, and its line says agents keep what they learn', [(await sheet()).mode, (await sheet()).note.startsWith('Its agents get it, and keep what they learn')], ['learn', true])
-    // one more, with Enter: added to the list, the sheet stays open and nothing is saved yet
-    await js(`document.querySelector('#ws [data-mem-new]').focus()`)
+    // ---- the Memory place --------------------------------------------------------------------------------------------
+    const nav = () => js(`const b = document.querySelector('.nv[data-place=memory]'); return { n: b.querySelector('.nv-n').textContent, current: b.getAttribute('aria-current') === 'page' }`)
+    const memPlace = () => js(`const v = document.querySelector('.memory-view'); const h = document.querySelector('.page-head[data-for=memory]'); return { shown: !v.classList.contains('hidden') && !h.classList.contains('hidden'), sub: h.querySelector('.ph-sub').textContent, mode: h.querySelector('.mem-mode .on')?.dataset.mode, says: v.querySelector('.mem-says').textContent, items: [...v.querySelectorAll('.mem-item .mem-text, .mem-item .mem-input')].map((x) => (x.matches('input') ? x.value : x.textContent)), cli: v.querySelector('[data-mem-cli]').checked, err: v.querySelector('.mem-err').textContent, empty: !v.querySelector('.mem-empty').classList.contains('hidden'), away: !v.querySelector('.mem-away').classList.contains('hidden') }`)
+    check('the sidebar has Memory among the places, with how many are kept', await nav(), { n: '3', current: false })
+    await js(`document.querySelector('.nv[data-place=memory]').click(); await wait(400)`)
+    const p0 = await memPlace()
+    check('Memory opens as a place: its header says how many, how it is used (Use), what is kept', [p0.shown, p0.sub, p0.mode, p0.items.length, p0.cli, (await nav()).current], [true, '3 of 40 kept', 'use', 3, false, true])
+    check('⌘6 opens it too', await js(`document.querySelector('.nv[data-place=tasks]').click(); await wait(200); document.dispatchEvent(new KeyboardEvent('keydown', { key: '6', metaKey: true, ctrlKey: ${process.platform !== 'darwin'}, bubbles: true })); await wait(300); return localStorage.getItem('clique.place')`), 'memory')
+    await js(`document.querySelector('.page-head[data-for=memory] [data-mode=learn]').click(); await wait(300)`)
+    check('Learn: sent at once, and its line says agents keep what they learn', [await calls('set'), (await memPlace()).mode, (await memPlace()).says.startsWith('Its agents get it, and keep what they learn')], [[['memory', 'set', 'storefront', { mode: 'learn' }]], 'learn', true])
+    // one more, with Enter: kept at once, and the sidebar's count goes up
+    await js(`document.querySelector('.memory-view [data-mem-new]').focus()`)
     await typeIn('Ship on Fridays only before noon.')
     await key('Enter')
-    const s1 = await sheet()
-    check('Enter in the field adds it, without saving or closing the sheet', [s1.open, s1.items.at(-1), s1.items.length, (await calls('set')).length], [true, 'Ship on Fridays only before noon.', 4, 0])
-    // changed in place: Esc puts back what it said and keeps the sheet open
-    await js(`document.querySelector('#ws [data-mem-edit="0"]').click(); await wait()`)
-    await js(`document.querySelector('#ws [data-mem-input="0"]').select()`)
+    await sleep(300)
+    const p1 = await memPlace()
+    check('Enter in the field keeps it at once; the field empties; the count says 4', [p1.items.at(-1), p1.items.length, await js(`return document.querySelector('.memory-view [data-mem-new]').value`), (await nav()).n, (await calls('set')).at(-1)[3]], ['Ship on Fridays only before noon.', 4, '', '4', { add: ['Ship on Fridays only before noon.'] }])
+    // the same again: said, not sent
+    await js(`document.querySelector('.memory-view [data-mem-new]').focus()`)
+    await typeIn('ship on fridays only before noon.')
+    await key('Enter')
+    check('kept already: said, and nothing sent', [(await memPlace()).err, (await calls('set')).length], ["That's kept already", 2])
+    await js(`document.querySelector('.memory-view [data-mem-new]').value = ''`)
+    // changed in place: Esc puts back what it said
+    await js(`document.querySelector('.memory-view [data-mem-edit="1"]').click(); await wait()`)
+    await js(`document.querySelector('.memory-view .mem-input').select()`)
     await typeIn('Something else entirely')
     await key('Escape')
-    const s2 = await sheet()
-    check('Esc while changing one puts back what it said, and the sheet stays open', [s2.open, s2.items[0]], [true, 'Deploys go through staging first: Rex builds, Iris signs off, then it goes live.'])
-    await js(`document.querySelector('#ws [data-mem-edit="0"]').click(); await wait()`)
-    await js(`document.querySelector('#ws [data-mem-input="0"]').select()`)
+    check('Esc while changing one puts back what it said, and nothing is sent', [(await memPlace()).items[0], (await calls('set')).length, await js(`return localStorage.getItem('clique.place')`)], ['Deploys go through staging first: Rex builds, Iris signs off, then it goes live.', 2, 'memory'])
+    // too long: stays in the field with the reason, nothing sent
+    await js(`document.querySelector('.memory-view [data-mem-edit="1"]').click(); await wait()`)
+    await js(`document.querySelector('.memory-view .mem-input').select()`)
+    await typeIn('z'.repeat(330))
+    await key('Enter')
+    const p2 = await memPlace()
+    check('words that can\'t be kept stay in the field with the reason; nothing sent', [p2.items[0].length, p2.err.startsWith('A memory is one fact'), (await calls('set')).length], [330, true, 2])
+    await js(`document.querySelector('.memory-view .mem-input').select()`)
     await typeIn('Deploys go through staging first.')
     await key('Enter')
-    check('Enter keeps the new words', (await sheet()).items[0], 'Deploys go through staging first.')
-    // too long: said, not added
-    await js(`document.querySelector('#ws [data-mem-new]').focus()`)
-    await typeIn('y'.repeat(301))
-    await key('Enter')
-    const s3 = await sheet()
-    check('one too long is said, and not added', [s3.items.length, s3.err.startsWith('A memory is one fact')], [4, true])
-    await js(`const f = document.querySelector('#ws [data-mem-new]'); f.value = ''`)
+    await sleep(300)
+    check('Enter with words that can be: sent as a change to that one alone', [(await memPlace()).items[0], (await calls('set')).at(-1)[3], (await memPlace()).err], ['Deploys go through staging first.', { edit: { 1: 'Deploys go through staging first.' } }, ''])
     // taken out, and each CLI's own switched on
-    await js(`document.querySelector('#ws [data-mem-forget="1"]').click(); await wait(); document.querySelector('#ws [data-mem-cli]').click(); await wait()`)
-    check('× takes one out; the switch is on', [(await sheet()).items, (await sheet()).cli], [['Deploys go through staging first.', 'The cart and checkout read totals from the order API, never their own sums.', 'Ship on Fridays only before noon.'], true])
-    await js(`document.querySelector('#ws [data-ws-save]').click(); await wait(400)`)
-    check('Save sends only what changed: how it is used, the switch, one added, one changed, one taken out', await calls('set'), [['memory', 'set', 'storefront', { mode: 'learn', cli: true, add: ['Ship on Fridays only before noon.'], edit: { 1: 'Deploys go through staging first.' }, remove: ['2'] }]])
-    check('...and the sheet closes', (await sheet()).open, false)
-    await js(`workspaces.settings(); await wait(300)`)
-    const s4 = await sheet()
-    check('opened again: as it was saved', [s4.mode, s4.items.length, s4.cli], ['learn', 3, true])
-    // Cancel: nothing sent
-    await js(`document.querySelector('#ws [data-mem-mode] [data-v=off]').click(); await wait(); document.querySelector('#ws .sheet-foot [data-close]').click(); await wait(300)`)
-    check('Cancel sends nothing', (await calls('set')).length, 1)
-    // a sheet with nothing changed in its memory sends no memory call on Save
-    await js(`workspaces.settings(); await wait(300); document.querySelector('#ws [data-ws-save]').click(); await wait(400)`)
-    check('Save with the memory as it was: no memory call', (await calls('set')).length, 1)
-    // something kept in the chat while the sheet is open is still kept after the sheet's Save
-    await js(`workspaces.settings(); await wait(300); await clique.call('memory', 'remember', null, { text: 'Kept while the sheet was open' }); await wait(200); document.querySelector('#ws [data-mem-mode] [data-v=use]').click(); await wait(); document.querySelector('#ws [data-ws-save]').click(); await wait(400)`)
-    check('kept meanwhile (in the chat): still kept after Save, and its line not marked forgotten', [(await js(`return (await clique.call('memory', 'get', 'storefront')).items.map((x) => x.text)`)).includes('Kept while the sheet was open'), await js(`return window.__cliqueState.feed.find((e) => e.memory && e.text.includes('Kept while the sheet was open'))?.forgot ?? false`)], [true, false])
-    // what's left in the Add field when the sheet is cancelled doesn't come back in the next one
-    await js(`workspaces.settings(); await wait(300); document.querySelector('#ws [data-mem-new]').focus()`)
-    await typeIn('Storefront only: prices are in cents')
-    await js(`document.querySelector('#ws .sheet-foot [data-close]').click(); await wait(300); workspaces.settings(); await wait(300)`)
-    const sets = (await calls('set')).length
-    check('Cancel, open again: the Add field is empty', await js(`return document.querySelector('#ws [data-mem-new]').value`), '')
-    await js(`document.querySelector('#ws [data-ws-save]').click(); await wait(400)`)
-    check('...and Save sends no memory', (await calls('set')).length, sets)
-    // one changed in place to words that can't be kept, then Save: it says why and stays open, nothing sent
-    await js(`workspaces.settings(); await wait(300); document.querySelector('#ws [data-mem-edit="0"]').click(); await wait(); document.querySelector('#ws [data-mem-input="0"]').select()`)
-    await typeIn('z'.repeat(330))
-    const save = await js(`const r = document.querySelector('#ws [data-ws-save]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }`)
-    win.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(save.x), y: Math.round(save.y), button: 'left', clickCount: 1 })
-    win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(save.x), y: Math.round(save.y), button: 'left', clickCount: 1 })
-    await sleep(400)
-    const s5 = await sheet()
-    check('a change that can\'t be kept, then a click on Save: the sheet stays open and says why, nothing sent', [s5.open, s5.err.startsWith('A memory is one fact'), (await calls('set')).length], [true, true, sets])
-    await js(`document.querySelector('#ws').close(); await wait(200)`)
+    await js(`document.querySelector('.memory-view [data-mem-forget="2"]').click(); await wait(300); document.querySelector('.memory-view [data-mem-cli]').click(); await wait(300)`)
+    const p3 = await memPlace()
+    check('× takes one out; the switch goes on; each sent at once', [p3.items, p3.cli, (await calls('set')).slice(-2).map((c) => c[3]), (await nav()).n], [['Deploys go through staging first.', 'The cart and checkout read totals from the order API, never their own sums.', 'Ship on Fridays only before noon.'], true, [{ remove: ['2'] }, { cli: true }], '3'])
+    // something kept in the chat while the place is open shows here, and in the count
+    await js(`await clique.call('memory', 'remember', null, { text: 'Kept while Memory was open' }); await wait(400)`)
+    check('kept elsewhere meanwhile: here at once, and counted', [(await memPlace()).items.at(-1), (await nav()).n], ['Kept while Memory was open', '4'])
+    // one of a linked computer's: its memory is there (Storefront, as if it were another computer's)
+    await js(`const s = window.__cliqueState; s.workspace = { ...s.workspace, ownerName: 'Workstation', ownerOnline: true }; window.__cliqueEmit('state', s); await wait(400)`)
+    const p5 = await memPlace()
+    check("a linked computer's workspace: kept on that computer, no switch, no count", [p5.away, await js(`return document.querySelector('.memory-view .mem-away h2').textContent`), await js(`return document.querySelector('.page-head[data-for=memory] .mem-mode').classList.contains('hidden')`), (await nav()).n], [true, 'Kept on Workstation', true, ''])
+    await js(`window.__cliqueShow('storefront'); window.__cliqueEmit('state', window.__cliqueState); await wait(500)`)
+    check('back as its own: the list, and the count', [(await memPlace()).items.length, (await nav()).n], [4, '4'])
+    // another workspace: its own (none yet), with the empty state, and what was being written for this one stays behind
+    await js(`document.querySelector('.memory-view [data-mem-new]').value = 'For Storefront only'`)
+    await js(`window.__cliqueShow('docs'); window.__cliqueEmit('state', window.__cliqueState); await wait(500)`)
+    const p4 = await memPlace()
+    check('another workspace: its own memory, none yet, said so; no count in the sidebar; the field empty', [p4.items.length, p4.empty, p4.sub, (await nav()).n, await js(`return document.querySelector('.memory-view [data-mem-new]').value`)], [0, true, 'Nothing kept yet', '', ''])
+    await js(`window.__cliqueShow('storefront'); window.__cliqueEmit('state', window.__cliqueState); await wait(500)`)
+    check('back on Storefront: its list again', (await memPlace()).items.length, 4)
+    // the dashboard opened again where it was: on Memory
+    win.webContents.reload()
+    await new Promise((r) => win.webContents.once('did-finish-load', r))
+    await sleep(900)
+    check('opened again, it is on Memory, as it was left', [(await memPlace()).shown, (await nav()).current], [true, true])
+    await js(`window.__calls = []; const call = clique.call; clique.call = (a, ...args) => { if (a === 'memory' || a === 'update') window.__calls.push([a, ...JSON.parse(JSON.stringify(args ?? []))]); return call(a, ...args) }`)
+    await js(`document.querySelector('.nv[data-place=chat], [data-place=chat]')?.click(); goPlace('chat'); await wait(300)`)
 
     // ---- an agent's sheet: Workspace memory ---------------------------------------------------------------------
     await js(`collection.open('Ada', { at: 'setup' }); await wait(400); const adv = document.querySelector('.ed [data-act=advanced]'); if (adv && adv.getAttribute('aria-expanded') !== 'true') adv.click(); await wait(250)`)

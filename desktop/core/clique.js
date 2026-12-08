@@ -280,8 +280,8 @@ export class Clique extends EventEmitter {
     }))
   }
 
-  // A workspace's memory (core/memory.js): get(id) and set(id, { mode, cli, items }) for its settings; remember(null,
-  // { text, msg }) and forget(null, memoryId) in the one on screen, from its chat.
+  // A workspace's memory (core/memory.js): get(id) and set(id, { mode, cli, add, edit, remove }) for the Memory place;
+  // remember(null, { text, msg }) and forget(null, memoryId) in the one on screen, from its chat.
   memoryAction(op, id, arg) {
     const hub = (x) => {
       const h = this.hubs.get(x)

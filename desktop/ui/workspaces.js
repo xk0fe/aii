@@ -2,20 +2,10 @@
 // Discord's servers), which says which needs you and switches; the name at the top of the sidebar, whose menu has
 // what you do with the one on screen; the sheet that makes a workspace or changes one; and the banner over a parked
 // one. The dashboard does the switching itself (onSwitch), so it can animate it.
-/* global segmented, dayLabel, shownName, clique, esc, plural, morph, markSVG, popMenu, shortPath, tildePath, pathField, pathParts, keys, oops, errorLine, ICONS, COLORS, wsTile, wsColor, wsStatus, wsLabel, joinable, joinItem, computerIcon, elsewhere, hasWorkspaces, faceStack, avatarHTML, agentColor, bounce */
+/* global shownName, clique, esc, plural, morph, markSVG, popMenu, shortPath, tildePath, pathField, pathParts, keys, oops, errorLine, ICONS, COLORS, wsTile, wsColor, wsStatus, wsLabel, joinable, joinItem, computerIcon, elsewhere, hasWorkspaces, faceStack, avatarHTML, agentColor, bounce */
 
 const WS_COLORS = ['blue', 'sky', 'teal', 'mint', 'lime', 'yellow', 'orange', 'peach', 'red', 'pink', 'lilac', 'purple']
 const WS_ICONS = ['⛳', '🚀', '🎮', '📱', '🛒', '🎨', '🧪', '📚', '🏡', '💼', '🌱', '⚡', '🔧', '🌍']
-// A workspace's memory (core/memory.js): how it's used, what each way means, and how much one memory and the whole
-// list hold (core/memory.js ITEM_MAX, MAX)
-const MEM_MODES = [['off', 'Off'], ['use', 'Use'], ['learn', 'Learn']]
-const MEM_SAYS = {
-  off: "Its agents start without it. What's kept stays here for when it's on again.",
-  use: 'Its agents get it in every conversation. Only you add to it: here, or Remember on any message in the chat.',
-  learn: 'Its agents get it, and keep what they learn too. Each one they keep shows in the chat, with Forget.',
-}
-const MEM_ITEM_MAX = 300
-const MEM_MAX = 40
 // a folder in a field (pathField: ~/code/app on a Mac, written out on Windows), and in words (tildePath)
 const tilde = (p) => pathField(p)
 
@@ -230,10 +220,8 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
 
   // ---- the sheet: a new workspace, or one's settings -------------------------------------------------------
 
-  let draft = null // { id, name, color, icon, folder, members: Set, folders: {}, memory: { mode, cli, items } }
+  let draft = null // { id, name, color, icon, folder, members: Set, folders: {} }
   let before = null // the workspace as it was, when changing one
-  let memBefore = null // ...and its memory, as it was loaded
-  let memEdit = null // a memory being changed in place: { finish(keep) -> whether it went in }
 
   dialog.innerHTML = `
     <header class="ws-hero">
@@ -260,14 +248,6 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
         <ul class="ws-clique"></ul>
         <p class="ws-note" data-clique-note></p>
       </section>
-      <section class="ws-sec" data-sec="memory">
-        <h4 class="section-label"><span>Memory</span><small class="ws-count" data-mem-count></small></h4>
-        <div class="seg fill" data-mem-mode role="group" aria-label="How its agents use its memory">${MEM_MODES.map(([v, label]) => `<button type="button" data-v="${v}">${label}</button>`).join('')}</div>
-        <p class="ws-note" data-mem-note></p>
-        <ul class="group-list ws-mem"></ul>
-        <div class="ws-mem-add"><input class="field" data-mem-new placeholder="Something every conversation here should know" maxlength="${MEM_ITEM_MAX * 2}" spellcheck="true" autocomplete="off"><button type="button" class="btn" data-mem-add>Add</button></div>
-        <label class="ws-mem-cli"><span class="who"><b>Each CLI's own memory too</b><small>Claude Code's auto memory (per folder) and Codex's memories (for all your projects). Off: its agents have this workspace's memory alone.</small></span><input type="checkbox" class="switch sm" data-mem-cli aria-label="Each CLI's own memory too"></label>
-      </section>
     </div>
     <p class="err" data-ws-err></p>
     <div class="sheet-foot">
@@ -285,19 +265,6 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
       id: w?.id ?? null, name: w?.name ?? '', color: w?.color ?? (w ? '' : freshColor()), icon: w?.icon ?? '', folder: w?.folder ?? '',
       members: new Set(w?.members?.map((m) => m.name) ?? []),
       folders: Object.fromEntries((w?.members ?? []).filter((m) => m.folder).map((m) => [m.name, m.folder])),
-    }
-    // its memory: loaded from the workspace (not in every state push); a new one's starts as a workspace's does
-    draft.memory = w ? null : { mode: 'use', cli: false, items: [] }
-    memBefore = draft.memory && structuredClone(draft.memory)
-    memEdit = null
-    $d('[data-mem-new]').value = '' // (what was left in it belongs to the sheet that was closed)
-    if (w && !w.ownerName) {
-      clique.call('memory', 'get', w.id).then((m) => {
-        if (draft?.id !== w.id || draft.memory) return // another sheet since
-        draft.memory = { mode: m.mode, cli: Boolean(m.cli), items: m.items }
-        memBefore = structuredClone(draft.memory)
-        drawMemory()
-      }, () => {})
     }
     $d('[data-ws-name]').value = draft.name
     $d('[data-ws-folder]').value = tilde(draft.folder)
@@ -332,96 +299,6 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
     $d('[data-sec=clique]').classList.toggle('hidden', !roster.length)
     $d('.ws-count').textContent = roster.length ? `${draft.members.size} of ${roster.length}` : ''
     if (list) drawClique(roster)
-    drawMemory()
-  }
-
-  // Its memory: Off, Use or Learn; what's kept, each one changed in place or taken out; one more; and whether each CLI
-  // keeps its own as well. Kept on the linked computer for one of its workspaces: not shown here.
-  function drawMemory() {
-    const sec = $d('[data-sec=memory]')
-    sec.classList.toggle('hidden', Boolean(before?.ownerName))
-    const m = draft.memory
-    sec.classList.toggle('loading', !m)
-    if (!m) return
-    segmented($d('[data-mem-mode]'), (b) => b.dataset.v === m.mode)
-    $d('[data-mem-note]').textContent = MEM_SAYS[m.mode]
-    $d('[data-mem-count]').textContent = m.items.length ? `${m.items.length} of ${MEM_MAX}` : ''
-    $d('[data-mem-cli]').checked = m.cli
-    $d('.ws-mem').classList.toggle('off', m.mode === 'off')
-    const by = (x) => (x.by === 'you' ? 'You' : `@${esc(shownName(x.by))}`)
-    $d('.ws-mem').innerHTML = m.items.length
-      ? m.items.map((x, i) => `<li class="ws-mem-item" data-mem-i="${i}">
-          <button type="button" class="ws-mem-text" data-mem-edit="${i}" title="Click to change it">${esc(x.text)}</button>
-          <small>${by(x)}${x.at ? ` · ${esc(dayLabel(x.at))}` : ''}</small>
-          <button type="button" class="icon ws-mem-x" data-mem-forget="${i}" title="Take it out" aria-label="Take it out">${ICONS.close}</button>
-        </li>`).join('')
-      : `<li class="ws-mem-empty">Nothing kept yet. Add something here, or pick Remember on a message in the chat.</li>`
-    $d('.ws-mem-add').classList.toggle('hidden', m.items.length >= MEM_MAX)
-  }
-
-  // A memory's words, as they'd be kept: one line. -> them, or a reason they can't be
-  function memWords(text, skip = -1) {
-    const words = String(text ?? '').replace(/\s+/g, ' ').trim()
-    if (words.length > MEM_ITEM_MAX) return { why: `A memory is one fact: keep it under ${MEM_ITEM_MAX} characters (that one is ${words.length})` }
-    if (draft.memory.items.some((x, i) => i !== skip && x.text.toLowerCase() === words.toLowerCase())) return { why: "That's kept already" }
-    return { words }
-  }
-
-  function addMemory() {
-    const input = $d('[data-mem-new]')
-    const { words, why } = memWords(input.value)
-    $d('[data-ws-err]').textContent = why ?? ''
-    if (why || !words) return
-    draft.memory.items = [...draft.memory.items, { text: words, by: 'you', at: Date.now() }]
-    input.value = ''
-    drawMemory()
-    $d('[data-mem-new]').focus()
-  }
-
-  // A memory changed in place: its words in a field, Enter or leaving it keeps them, Esc puts back what it said.
-  // Emptied, it's taken out.
-  function editMemory(i) {
-    if (memEdit && !memEdit.finish(true)) return memEdit.input.focus() // (one at a time: the one that can't be kept first)
-    const item = draft.memory.items[i]
-    const text = $d(`[data-mem-edit="${i}"]`)
-    if (!item || !text) return
-    text.outerHTML = `<input class="field ws-mem-input" data-mem-input="${i}" maxlength="${MEM_ITEM_MAX * 2}" spellcheck="true">`
-    const input = $d(`[data-mem-input="${i}"]`)
-    input.value = item.text
-    input.focus()
-    // words that can't be kept (too long, kept already) stay in the field with the reason, and Save says it again
-    const finish = (keep) => {
-      if (memEdit?.input !== input) return true
-      const { words, why } = keep ? memWords(input.value, i) : { words: item.text }
-      $d('[data-ws-err]').textContent = why ?? ''
-      if (why) return false
-      memEdit = null
-      if (!words) draft.memory.items = draft.memory.items.filter((_, j) => j !== i)
-      else draft.memory.items[i] = { ...item, text: words }
-      drawMemory()
-      return true
-    }
-    memEdit = { input, finish }
-    input.addEventListener('keydown', (k) => {
-      if (k.key === 'Enter') return void (k.preventDefault(), finish(true))
-      if (k.key === 'Escape') return void (k.preventDefault(), k.stopPropagation(), finish(false)) // (not the whole sheet)
-    })
-    input.addEventListener('blur', () => input.isConnected && finish(true))
-  }
-
-  const memChanged = () => draft.memory && memBefore && JSON.stringify(draft.memory) !== JSON.stringify(memBefore)
-  // Only what changed since the sheet loaded it, so what was kept or forgotten elsewhere meanwhile (an agent, Remember
-  // in the chat) stays as it is (Memory.change).
-  const memSaved = () => {
-    const was = new Map(memBefore.items.map((x) => [x.id, x.text]))
-    const now = draft.memory.items
-    return {
-      ...(draft.memory.mode !== memBefore.mode && { mode: draft.memory.mode }),
-      ...(draft.memory.cli !== memBefore.cli && { cli: draft.memory.cli }),
-      add: now.filter((x) => x.id === undefined).map((x) => x.text),
-      edit: Object.fromEntries(now.filter((x) => x.id !== undefined && was.has(x.id) && was.get(x.id) !== x.text).map((x) => [x.id, x.text])),
-      remove: [...was.keys()].filter((id) => !now.some((x) => x.id === id)),
-    }
   }
 
   // Who's in it (the switches), and a folder of its own there for any of them.
@@ -462,7 +339,6 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
       if (t.checked) bounce(dialog.querySelector(`.ws-agent[data-agent="${CSS.escape(name)}"] .av`))
     }
     if (t.matches('[data-ws-own-input]')) setOwn(t)
-    if (t.matches('[data-mem-cli]') && draft.memory) draft.memory.cli = t.checked
   })
 
   function setOwn(input) {
@@ -504,20 +380,12 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
       }
       return
     }
-    const mode = t.closest('[data-mem-mode] [data-v]')
-    if (mode && draft.memory) return ((draft.memory.mode = mode.dataset.v), drawMemory())
-    const forget = t.closest('[data-mem-forget]')
-    if (forget && draft.memory) return ((draft.memory.items = draft.memory.items.filter((_, i) => i !== Number(forget.dataset.memForget))), drawMemory())
-    const edit = t.closest('[data-mem-edit]')
-    if (edit && draft.memory) return editMemory(Number(edit.dataset.memEdit))
-    if (t.closest('[data-mem-add]') && draft.memory) return addMemory()
     if (t.closest('[data-ws-remove]')) return remove()
     if (t.closest('[data-ws-save]')) return save()
   })
 
   dialog.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.matches('[data-ws-name], [data-ws-folder]')) (e.preventDefault(), save())
-    if (e.key === 'Enter' && e.target.matches('[data-mem-new]') && !e.isComposing) (e.preventDefault(), addMemory())
   })
 
   async function save() {
@@ -534,20 +402,10 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
       // its agents start there: a folder that isn't there would only stop them
       const where = draft.folder.trim() ? await clique.call('folderInfo', '', draft.folder.trim()) : null
       if (where && !where.exists) throw new Error(`There's no folder ${tildePath(where.path)}`)
-      // a memory being changed in place goes in as it reads, unless it can't be kept
-      if (memEdit && !memEdit.finish(true)) throw new Error($d('[data-ws-err]').textContent || 'Check the memory you were changing')
-      // a memory still being written in its field counts, as if Add had been pressed
-      if (draft.memory && $d('[data-mem-new]').value.trim()) {
-        addMemory()
-        if ($d('[data-mem-new]').value.trim()) throw new Error($d('[data-ws-err]').textContent || 'Check the memory you were adding')
-      }
       if (!draft.id) {
-        const { id: made, state: next } = await clique.call('workspace', 'create', null, { ...look, members: [...draft.members], folders: draft.folders })
-        // (its memory set too, unless it's as a new workspace's starts)
-        const after = memChanged() ? await clique.call('memory', 'set', made, memSaved()).then(() => null, (x) => x) : null
+        const { state: next } = await clique.call('workspace', 'create', null, { ...look, members: [...draft.members], folders: draft.folders })
         dialog.close()
         onSwitched(next)
-        if (after) oops(`Made ${draft.name.trim()}, but couldn't set its memory`, after)
       } else {
         const id = draft.id
         // folders that changed, checked first: an agent can't start in one that isn't there
@@ -556,8 +414,6 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
           const there = await clique.call('folderInfo', '', f)
           if (!there.exists) throw new Error(`There's no folder ${tilde(there.path)}`)
         }
-        // its memory first: what's kept is checked as a whole, and nothing else has changed yet if it's refused
-        if (memChanged()) await clique.call('memory', 'set', id, memSaved())
         await clique.call('workspace', 'edit', id, look)
         const was = new Set(before.members.map((m) => m.name))
         await clique.call('workspace', 'members', id, { add: [...draft.members].filter((n) => !was.has(n)), remove: [...was].filter((n) => !draft.members.has(n)), folders })

@@ -3430,18 +3430,17 @@ const SHOTS = {
     win.destroy()
   },
   // The Clones setting on an agent's card, with the clones at work right now.
-  // A workspace's memory (core/memory.js): Settings > Memory with what Storefront keeps, Remember on a message (its box),
-  // the line that leaves in the chat (with Forget), and Workspace memory in an agent's sheet.
+  // A workspace's memory (core/memory.js): the Memory place with what Storefront keeps (and its count in the sidebar),
+  // Remember on a message (its box), the line that leaves in the chat (with Forget), and Memory in an agent's sheet.
   async memory(theme) {
     const win = await dashboard(theme, 'chat', { width: 1180, height: 820 })
     await sleep(800)
-    await js(win, 'workspaces.settings()')
+    await js(win, click('.nv[data-place=memory]'))
     await sleep(900)
-    await js(win, "document.querySelector('#ws [data-sec=memory]').scrollIntoView({ block: 'end' })")
-    await sleep(500)
-    await save(win, `memory-settings-${theme}`)
-    await js(win, "document.querySelector('#ws').close()")
-    await sleep(400)
+    await save(win, `memory-place-${theme}`)
+    await js(win, click('.nv[data-place=chat], .chan[data-channel=general], [data-channel=general]'))
+    await js(win, "goPlace('chat')")
+    await sleep(600)
     // Remember on Milo's reply: the box, with its words
     await js(win, "const b = [...document.querySelectorAll('.feed [data-remember]')].find((x) => x.closest('.item.said:not(.mine)') && /order API/.test(x.closest('.item').textContent)) ?? document.querySelector('.feed [data-remember]'); b.closest('.item').scrollIntoView({ block: 'center' }); await new Promise((r) => setTimeout(r, 300)); b.click()")
     await sleep(600)

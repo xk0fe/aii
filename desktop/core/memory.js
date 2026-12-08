@@ -81,6 +81,7 @@ export class Memory {
     this.file = file
     this.all = []
     this.next = 1
+    this.rev = 0 // goes up with every change: the Memory place asks for the list again when it does
     this.broken = false
     let text = null
     try {
@@ -107,7 +108,7 @@ export class Memory {
   retry() {
     if (!this.broken) return
     const again = new Memory(this.file)
-    if (!again.broken) Object.assign(this, { all: again.all, next: again.next, broken: false })
+    if (!again.broken) Object.assign(this, { all: again.all, next: again.next, broken: false, rev: this.rev + 1 })
   }
 
   save() {
@@ -140,6 +141,7 @@ export class Memory {
       ;[this.all, this.next] = [was, next]
       throw e
     }
+    this.rev++
   }
 
   // -> a new id, never given before
@@ -156,7 +158,7 @@ export class Memory {
     text = Memory.check(text)
     const had = this.all.find((m) => same(m.text, text))
     if (had) throw new Error(`already kept (#${had.id})`)
-    if (this.all.length >= MAX) throw new Error(`not kept: this workspace's memory is full (${MAX}). Take out what's no longer true in its settings first.`)
+    if (this.all.length >= MAX) throw new Error(`not kept: this workspace's memory is full (${MAX}). Take out what's no longer true in Memory first.`)
     const next = this.next
     const m = { id: this.takeId(), text, by, at: Date.now(), ...(from && { from: String(from) }) }
     this.commit([...this.all, m], next)
@@ -173,8 +175,8 @@ export class Memory {
     return m
   }
 
-  // What the settings sheet changed since it loaded the list: new words for some (by id), some taken out, some added
-  // (yours). Only those: what an agent kept, or you forgot in the chat, while the sheet was open stays as it is. One
+  // Changes from the Memory place (ui/memory.js): new words for some (by id), some taken out, some added (yours). Only
+  // those: what an agent kept, or you forgot in the chat, meanwhile stays as it is. One
   // that's gone meanwhile is left alone; one added that's kept already is kept once. All of it is checked first.
   // -> { removed: the ids that went }
   change({ add = [], edit = {}, remove = [] } = {}) {

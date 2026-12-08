@@ -46,7 +46,7 @@ test('a memory is one short fact, kept once; the list has a limit; ids are never
   assert.throws(() => again.add({ text: 'one too many' }), /memory is full/)
 })
 
-test("the settings sheet's changes: only what it changed, so what was kept or forgotten meanwhile stays; all checked first", () => {
+test("the Memory place's changes: only what it changed, so what was kept or forgotten meanwhile stays; all checked first", () => {
   fs.rmSync(file('m2.json'), { force: true })
   const m = new Memory(file('m2.json'))
   m.add({ text: 'one', by: 'ada' })
@@ -391,12 +391,28 @@ test('clique remember: only where the workspace learns; said in the chat with it
   hub.forget('1')
   assert.equal(line.forgot, true)
   assert.throws(() => hub.forget('1'), /already forgotten/)
-  // the settings sheet's changes keep what was kept meanwhile
+  // the Memory place's changes keep what was kept meanwhile
   hub.remember('ada', 'Kept while the sheet was open')
   hub.setMemory({ mode: 'learn', edit: { 2: 'Ship on Fridays, before noon' }, add: ['Prices are in cents'], remove: [] })
   assert.deepEqual(hub.memory.items.map((m) => m.text), ['Ship on Fridays, before noon', 'Kept while the sheet was open', 'Prices are in cents'])
   // the pages never get what each conversation was told
   assert.equal(hub.snapshot().agents.find((a) => a.name === 'ada').convo.memory, undefined)
+})
+
+test('the pages get how many are kept, how it is used, and a number that changes with every change (not the list)', () => {
+  start()
+  const sum = () => hub.snapshot().memory
+  assert.deepEqual(sum(), { mode: 'use', cli: false, count: 0, rev: 0, hosted: false })
+  hub.remember('you', 'one')
+  const r1 = sum().rev
+  assert.deepEqual([sum().count, r1 > 0], [1, true])
+  hub.setMemory({ edit: { 1: 'one, said better' } })
+  assert.ok(sum().rev > r1) // (the same count, other words: the Memory place asks again)
+  hub.setMemory({ mode: 'learn', cli: true })
+  assert.deepEqual([sum().mode, sum().cli], ['learn', true])
+  hub.forget('1')
+  assert.equal(sum().count, 0)
+  assert.equal('items' in sum(), false)
 })
 
 test('through the server: clique remember and clique memory, as an agent and as you', async () => {

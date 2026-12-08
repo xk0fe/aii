@@ -25,7 +25,7 @@ On Windows, ⌘ is Ctrl, and ⌥ and ⌃ are Alt: `⌥⇧Space` is Alt+Shift+Spa
 |---|---|
 | `⌥⇧Space` | Open the floating chat from any app; with the chat under the mouse, right where the pointer is (change it with `"hotkey"` in `config.json`) |
 | `⌥⇧D` | Open the chat and start dictating; with the chat under the mouse, a message box where the pointer is, to talk or type into (`"voiceHotkey"`) |
-| `⌘1` to `⌘5` | Dashboard views: the chat, Agents, Tasks, Terminals, Usage |
+| `⌘1` to `⌘6` | Dashboard views: the chat, Agents, Tasks, Terminals, Usage, Memory |
 | `⌘F` | Search the messages in a chat (elsewhere, find an agent) |
 | `⌘K` | Find an agent by name or area |
 | `⌘N` | New agent |
@@ -437,8 +437,9 @@ In `config.json`, `workspaces` lists them next to your shared `agents`: each wit
 
 A workspace has a memory: a short list of what every conversation there should know. A decision ("deploys go through staging first"), a preference of yours ("PRs come with screenshots"), a gotcha a teammate starting next week would need. It's not the board: a note (`clique note`) is news for now and rolls off; a memory stays until you take it out, and every agent gets it without asking.
 
-- **Keeping something.** Hover a message in the chat and pick the bookmark (**Remember**): a box opens with the message's words, cut to one fact (300 characters), to put in fewer if you like. Enter keeps it. Or add it in the workspace's **Settings…**, under **Memory**, where you can also change what one says (click it) or take it out. A workspace keeps up to 40.
-- **How its agents use it**, in **Settings… > Memory**:
+- **Memory in the sidebar** (⌘6), with Agents, Tasks, Terminals and Usage, is the place for it. Beside it is how many things the workspace keeps. It lists each one, who kept it and when; click one to change what it says, or its × to take it out. The field at the top adds one. Every change goes in at once. A workspace keeps up to 40.
+- **Keeping something from the chat.** Hover a message and pick the bookmark (**Remember**): a box opens with the message's words, cut to one fact (300 characters), to put in fewer if you like. Enter keeps it.
+- **How its agents use it**, at the top of Memory:
   - **Off**: its agents start without it. What's kept stays, and comes back when it's on again.
   - **Use** (the default): its agents get it in every conversation. Only you add to it.
   - **Learn**: its agents also keep what they learn, with `clique remember "…"`. Each one shows in the chat as a line with **Forget**.

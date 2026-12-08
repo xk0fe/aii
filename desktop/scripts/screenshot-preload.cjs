@@ -759,13 +759,14 @@ function memoryAction(op, id, arg) {
     let items = m.items.filter((x) => !remove.includes(x.id)).map((x) => (Object.hasOwn(edit, x.id) ? { ...x, text: memoryWords(edit[x.id], []) } : x))
     for (const text of add) if (!items.some((x) => x.text.toLowerCase() === String(text).trim().toLowerCase())) items = [...items, { id: String(m.next++), text: memoryWords(text, []), by: 'you', at: Date.now() }]
     forgotLines(m.items.filter((x) => !items.some((y) => y.id === x.id)).map((x) => x.id))
-    Object.assign(m, { mode: arg.mode ?? m.mode, cli: arg.cli ?? m.cli, items })
+    Object.assign(m, { mode: arg.mode ?? m.mode, cli: arg.cli ?? m.cli, items, rev: (m.rev ?? 0) + 1 })
     emit()
     return shown()
   }
   if (op === 'remember') {
     const item = { id: String(m.next++), text: memoryWords(arg.text, m.items), by: 'you', at: Date.now(), from: arg.msg }
     m.items.push(item)
+    m.rev = (m.rev ?? 0) + 1
     state.feed.push({ id: `mem${item.id}`, kind: 'event', from: 'you', text: `kept “${item.text}” in memory`, memory: item.id, ts: Date.now() })
     emit()
     return `kept in this workspace's memory (#${item.id})`
@@ -773,6 +774,7 @@ function memoryAction(op, id, arg) {
   if (op === 'forget') {
     if (!m.items.some((x) => x.id === String(arg))) throw new Error('already forgotten')
     m.items = m.items.filter((x) => x.id !== String(arg))
+    m.rev = (m.rev ?? 0) + 1
     forgotLines([String(arg)])
     emit()
   }
@@ -1020,6 +1022,11 @@ const canStop = (s) => {
     const trust = (s.feed ?? []).some((e) => e.kind === 'ask' && e.from === a.name && e.ask?.trust && !e.answer)
     if (a.on !== false && (a.status === 'working' || a.status === 'waiting') && !trust && !a.oldClique) a.canStop = true
     else delete a.canStop
+  }
+  // ...and the workspace's memory, summed up as the hub does it (core/hub.js snapshot): the list itself is asked for
+  if (s?.workspace?.id) {
+    const m = memoryOf(s.workspace.id)
+    s.memory = { mode: m.mode, cli: m.cli, count: m.items.length, rev: m.rev ?? 0, hosted: false }
   }
   return s
 }

@@ -1,5 +1,5 @@
 // A workspace's memory the way the app reaches it: the page's clique.call('memory', …) is main.js's memory action, which
-// is Clique.memoryAction (core/clique.js): the settings sheet's get and set, Remember and Forget in the chat on screen.
+// is Clique.memoryAction (core/clique.js): the Memory place's get and set, Remember and Forget in the chat on screen.
 // Throwaway CLIQUE_HOME. Run with `npm test`.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -26,7 +26,7 @@ test("main.js hands the page's memory calls to Clique.memoryAction, as they're s
   assert.match(main, /\n {2}memory: \(op, id, arg\) => clique\.memoryAction\(String\(op\), id, arg\),\n/)
 })
 
-test('the settings sheet gets and sets each workspace\'s own; Remember and Forget go to the one on screen', async () => {
+test('the Memory place gets and sets each workspace\'s own; Remember and Forget go to the one on screen', async () => {
   clique = new Clique({ bin: '/nonexistent', computerName: 'Studio' })
   Object.assign(clique.runner, { running: () => false, submit() {}, write() {} })
   assert.deepEqual(clique.memoryAction('get', 'shop'), { mode: 'use', cli: false, hosted: false, broken: false, items: [] })
