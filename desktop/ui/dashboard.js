@@ -71,8 +71,7 @@ const TOUR = [
   { at: '.side-nav [data-place="tasks"]', say: 'Tasks: a board for bigger work. An agent takes a task and reports back when it’s done.' },
   { at: '.side-nav [data-place="terminals"]', say: 'Every agent is a real Claude Code or Codex in a terminal. Watch one work, or type into it.' },
   { at: '.chan-sec', say: 'Channels keep one topic, with its own clique and its own rules.' },
-  { at: '.side-ws .ws-switch', say: 'Each project is a workspace, with its own folder, agents and chat. They all run at once. Click the name to add another.' },
-  { at: '.side-more', say: 'Settings has Computers. Link another Mac or PC and its agents work here too, or add your phone and answer away from your desk.' },
+  { at: '.side-ws .ws-switch', say: 'Each project is a workspace. Add another here, or link another computer and share its clique.' }, // (the name: the rail is only there from the second workspace on)
   { say: 'That’s the tour. Tell me what we’re working on.' },
 ]
 const tour = mountTour({
@@ -601,12 +600,12 @@ membersPop.addEventListener('click', async (e) => {
 // ---- an empty #general: what to do first -------------------------------------------------------------------------------
 // One question at display size and three things to ask, for the kind of work this workspace was made for (ui/setup.js
 // WORK; a click writes one in the message box). Under them, quietly: who works here and where, each a click away.
-// And last, what makes it bigger, for as long as each is still to do: your phone, another computer, another workspace.
+// And one more line as quiet, for as long as each is still to do: your phone, another computer, another workspace.
 // (A computer that linked to this one is in links only while it's connected: me.share says this one has been linked.)
 const MORE = [
-  { key: 'phone', icon: 'phone', title: 'Add your phone', sub: 'Answer away from your desk', todo: (s) => !s.computers?.phones?.devices?.length },
-  { key: 'computer', icon: 'computers', title: 'Link another computer', sub: 'Run agents there too', todo: (s) => !s.computers?.links?.length && !s.computers?.me?.share },
-  { key: 'workspace', icon: 'folder', title: 'Add a workspace', sub: 'One for each project', todo: (s) => (s.workspaces?.length ?? 0) < 2 },
+  { key: 'phone', say: 'Add your phone', todo: (s) => !s.computers?.phones?.devices?.length },
+  { key: 'computer', say: 'Link another computer', todo: (s) => !s.computers?.links?.length && !s.computers?.me?.share },
+  { key: 'workspace', say: 'Add a workspace', todo: (s) => (s.workspaces?.length ?? 0) < 2 },
 ]
 function welcomeHTML() {
   const w = state.workspace
@@ -620,7 +619,7 @@ function welcomeHTML() {
     <h2 class="display wl-ask">${starters.length ? 'What should we do first?' : `Welcome to ${esc(w.name)}`}</h2>
     ${starters.length ? `<div class="wl-starters">${starters.map((s) => `<button type="button" class="wl-start" data-welcome-say="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}
     <p class="wl-meta"><button type="button" data-welcome="members">${esc(who)}</button><span>·</span><button type="button" data-welcome="settings">${w.folder ? esc(tildePath(w.folder)) : 'Pick its folder'}</button></p>
-    ${more.length ? `<div class="wl-more">${more.map((m) => `<button type="button" class="wl-tile" data-welcome="${m.key}">${ICONS[m.icon]}<span><b>${m.title}</b> <small>${m.sub}</small></span></button>`).join('')}</div>` : ''}</div>`
+    ${more.length ? `<p class="wl-meta wl-more">${more.map((m) => `<button type="button" data-welcome="${m.key}">${m.say}</button>`).join('<span>·</span>')}</p>` : ''}</div>`
 }
 $('.feed').addEventListener('click', (e) => {
   const act = e.target.closest('[data-welcome]')?.dataset.welcome
