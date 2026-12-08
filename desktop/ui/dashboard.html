@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="collection.css">
   <link rel="stylesheet" href="tasks.css">
   <link rel="stylesheet" href="usage.css">
+  <link rel="stylesheet" href="memory.css">
   <link rel="stylesheet" href="workspaces.css">
   <link rel="stylesheet" href="setup.css">
   <style>
@@ -783,6 +784,7 @@
         <button class="nv" data-place="tasks" title="Tasks: to do, in progress, review, done (⌘3)"><span class="nv-icon"></span><span>Tasks</span><i class="nv-n"></i></button>
         <button class="nv" data-place="terminals" title="The terminals running now (⌘4)"><span class="nv-icon"></span><span>Terminals</span><i class="nv-n"></i></button>
         <button class="nv" data-place="usage" title="What Claude Code and Codex used, day by day (⌘5)"><span class="nv-icon"></span><span>Usage</span><i class="nv-n"></i></button>
+        <button class="nv" data-place="memory" title="What this workspace keeps for every conversation, and how its agents use it (⌘6)"><span class="nv-icon"></span><span>Memory</span><i class="nv-n"></i></button>
       </div>
       <div class="side-sec chan-sec">
         <span class="sec-label">Channels</span>
@@ -820,6 +822,7 @@
         <div class="collection hidden"></div>
         <div class="tasks-view hidden"></div>
         <div class="usage-view hidden" aria-label="Usage"></div>
+        <div class="memory-view hidden" aria-label="Memory"></div>
         <div class="blank empty-state hidden"><span class="blank-mark"></span><h1 class="display">No agents yet</h1><p class="lead">Give each one a name, an area of work and a model.</p><div class="acts"><button class="btn primary lg" data-act="add">Add your first agent</button></div></div>
       </div>
     </section>
@@ -932,6 +935,7 @@
   <script src="tasks.js"></script>
   <script src="review.js"></script>
   <script src="usage.js"></script>
+  <script src="memory.js"></script>
   <script src="workspaces.js"></script>
   <script src="setup.js"></script>
   <script src="tour.js"></script>

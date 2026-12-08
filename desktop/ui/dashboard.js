@@ -1,7 +1,7 @@
 // Full-screen view, laid out like a group chat: the sidebar (the workspace, its places, and a conversation with each
 // agent) and what's open: a channel (#general or one you made), one agent's conversation with its terminal docked beside it,
 // Agents, Tasks, Terminals or Usage.
-/* global stopNow, mountSchedules, mountAccounts, mountUsage, shownName, mountTour, pageHead, headTitle, mountSearch, glide, reduceMotion, EASE, DUR, isUnread, mountWorkspaces, shortPath, pathParts, keys, keysIn, commandKey, workspaceKey, ON_WINDOWS, THIS_COMPUTER, upFirst, notify, oops, errorReason, errorLine, burst, wsColor, wsTile, wsLabel, statusClass, displayName, contextRing, ctxLevel, mountTasks, clique, live, store, morph, modeMarks, modeChips, powerSwitch, statusText, brainShort, brainLabel, brainWords, cliqueGroups, grouped, segmented, celebrate, agentColor, markSVG, mountFeed, mountComposer, mountCollection, avatarHTML, esc, plural, popMenu, ICONS, svg, Terminal, FitAddon, needsYou, needText, clonesOf, cloneTag, runningSubs, blockedOn, activityWords, isConvo, familyOf, nameHTML, hasWorkspaces, paceWarning, usageTip, usageLine, usageByComputer, resetsText, modelName, PRODUCT_NAME, mountSetup, faceStack, computerIcon, channelOf, pauseMenu, notifyTime, notifyClock, notifyHeld */
+/* global stopNow, mountSchedules, mountAccounts, mountUsage, mountMemory, shownName, mountTour, pageHead, headTitle, mountSearch, glide, reduceMotion, EASE, DUR, isUnread, mountWorkspaces, shortPath, pathParts, keys, keysIn, commandKey, workspaceKey, ON_WINDOWS, THIS_COMPUTER, upFirst, notify, oops, errorReason, errorLine, burst, wsColor, wsTile, wsLabel, statusClass, displayName, contextRing, ctxLevel, mountTasks, clique, live, store, morph, modeMarks, modeChips, powerSwitch, statusText, brainShort, brainLabel, brainWords, cliqueGroups, grouped, segmented, celebrate, agentColor, markSVG, mountFeed, mountComposer, mountCollection, avatarHTML, esc, plural, popMenu, ICONS, svg, Terminal, FitAddon, needsYou, needText, clonesOf, cloneTag, runningSubs, blockedOn, activityWords, isConvo, familyOf, nameHTML, hasWorkspaces, paceWarning, usageTip, usageLine, usageByComputer, resetsText, modelName, PRODUCT_NAME, mountSetup, faceStack, computerIcon, channelOf, pauseMenu, notifyTime, notifyClock, notifyHeld */
 
 const $ = (s) => document.querySelector(s)
 const THEME = {
@@ -55,6 +55,8 @@ const collection = mountCollection($('.collection'), {
 const tasks = mountTasks($('.tasks-view'), { headIn: $('.heads'), onAgent: (name) => (openDM(name), composer.focus()), onTerminal: (name) => select(name) })
 // What Claude Code and Codex used on this computer, day by day (ui/usage.js)
 const usage = mountUsage($('.usage-view'), { headIn: $('.heads') })
+// What the workspace on screen keeps for every conversation, and how its agents use it (ui/memory.js)
+const memory = mountMemory($('.memory-view'), { headIn: $('.heads') })
 const workspaces = mountWorkspaces({ button: $('.ws-switch'), banner: $('.ws-banner'), dock: $('.ws-dock'), dialog: $('#ws'), onSwitch: (id, opts) => switchTo(id, opts), onSwitched: (next) => switched(next), onMembers: (at) => openMembers(at) })
 // A new install's first run: Q makes its first workspace and clique with you, then shows you around (ui/setup.js). After
 // that, the setup screen: Claude Code and Codex, what to install or sign in to, then the first agent.
@@ -92,8 +94,8 @@ function startTour() {
 }
 
 // Where you are: 'chat' (the channel open, see setChannel), 'dm' (the conversation the composer is aimed at), 'clique' (Agents, the cards),
-// 'tasks', 'terminals' or 'usage'. The terminals are laid out as a grid or one big one.
-const PLACES = ['chat', 'clique', 'tasks', 'terminals', 'usage']
+// 'tasks', 'terminals', 'usage' or 'memory'. The terminals are laid out as a grid or one big one.
+const PLACES = ['chat', 'clique', 'tasks', 'terminals', 'usage', 'memory']
 let place = store.get('clique.place') === 'dm' || PLACES.includes(store.get('clique.place')) ? store.get('clique.place') : 'chat'
 let layout = store.get('clique.layout') === 'focus' ? 'focus' : 'grid'
 let lastDm = null // the agent whose conversation was open last, and when you left it (an agent renamed or gone)
@@ -121,7 +123,7 @@ else if (isConvo(composer.target()) && place !== 'dm') composer.setTarget('auto'
 $('.blank .blank-mark').outerHTML = ICONS.mark
 // Windows has no traffic lights: the app's mark sits at the sidebar's top instead
 if (ON_WINDOWS) $('.side-top').innerHTML = `<span class="app-mark" aria-hidden="true">${markSVG('0 4 24 18')}</span>`
-const NAV_ICON = { clique: markSVG('0 4 24 18'), tasks: ICONS.task, terminals: ICONS.terminal, usage: ICONS.chart }
+const NAV_ICON = { clique: markSVG('0 4 24 18'), tasks: ICONS.task, terminals: ICONS.terminal, usage: ICONS.chart, memory: ICONS.memory }
 for (const b of document.querySelectorAll('.nv .nv-icon')) b.outerHTML = NAV_ICON[b.closest('.nv').dataset.place]
 // Terminals' header: the grid or one big one. (Every terminal shows; the ones waiting on you come first.)
 $('.heads').insertAdjacentHTML('beforeend', pageHead({
@@ -178,6 +180,8 @@ function showPlace(next) {
   tasks.setVisible(place === 'tasks')
   usage.setVisible(place === 'usage')
   $('.usage-view').classList.toggle('hidden', place !== 'usage')
+  memory.setVisible(place === 'memory')
+  $('.memory-view').classList.toggle('hidden', place !== 'memory')
   $('.chat').classList.toggle('hidden', place !== 'chat' && place !== 'dm')
   $('.collection').classList.toggle('hidden', place !== 'clique')
   $('.tasks-view').classList.toggle('hidden', place !== 'tasks')
@@ -1466,7 +1470,7 @@ $('[data-layout]').addEventListener('click', (e) => {
 // ⌘1 the channel, ⌘2 Agents, ⌘3 Tasks, ⌘4 Terminals, ⌘5 Usage; ⌘F searches the messages in a channel and a conversation (elsewhere it
 // finds an agent), ⌘K finds an agent, ⌘N makes one (Ctrl on Windows, where Ctrl+F and Ctrl+N typed in a terminal are
 // the agent's: windowsTerminalKey)
-const KEYS = { 1: 'chat', 2: 'clique', 3: 'tasks', 4: 'terminals', 5: 'usage' }
+const KEYS = { 1: 'chat', 2: 'clique', 3: 'tasks', 4: 'terminals', 5: 'usage', 6: 'memory' }
 document.addEventListener('keydown', (e) => {
   if (!commandKey(e)) return
   if (document.querySelector('.ed-layer.open, dialog[open]')) return // the agent's sheet or a dialog is in front
@@ -2065,6 +2069,7 @@ const ready = live((next) => {
   collection.render(state)
   tasks.render(state)
   usage.render(state)
+  memory.render(state)
   setup.render(state)
   drawNav()
   if (membersPop.matches(':popover-open')) drawMembers()
@@ -2078,6 +2083,12 @@ function drawNav() {
   const html = badge.review ? `<span class="need-badge">${badge.review}</span>` : badge.open ? String(badge.open) : ''
   morph(el, html)
   el.title = badge.review ? `${badge.review} waiting for your review` : badge.open ? `${badge.open} open` : ''
+  // Memory: how many things the workspace keeps (none for a linked computer's: its memory is there)
+  const m = state.memory
+  const kept = m && !m.hosted && !state.workspace?.ownerName ? m.count : 0
+  const mel = $('.nv[data-place=memory] .nv-n')
+  morph(mel, kept ? String(kept) : '')
+  mel.title = kept ? `${plural(kept, 'memory', 'memories')} kept${m.mode === 'off' ? ', and off: agents start without them' : ''}` : ''
 }
 
 // ---- Computers (CLIque Link) -------------------------------------------------------

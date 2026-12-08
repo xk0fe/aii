@@ -3430,6 +3430,36 @@ const SHOTS = {
     win.destroy()
   },
   // The Clones setting on an agent's card, with the clones at work right now.
+  // A workspace's memory (core/memory.js): the Memory place with what Storefront keeps (and its count in the sidebar),
+  // Remember on a message (its box), the line that leaves in the chat (with Forget), and Memory in an agent's sheet.
+  async memory(theme) {
+    const win = await dashboard(theme, 'chat', { width: 1180, height: 820 })
+    await sleep(800)
+    await js(win, click('.nv[data-place=memory]'))
+    await sleep(900)
+    await save(win, `memory-place-${theme}`)
+    await js(win, click('.nv[data-place=chat], .chan[data-channel=general], [data-channel=general]'))
+    await js(win, "goPlace('chat')")
+    await sleep(600)
+    // Remember on Milo's reply: the box, with its words
+    await js(win, "const b = [...document.querySelectorAll('.feed [data-remember]')].find((x) => x.closest('.item.said:not(.mine)') && /order API/.test(x.closest('.item').textContent)) ?? document.querySelector('.feed [data-remember]'); b.closest('.item').scrollIntoView({ block: 'center' }); await new Promise((r) => setTimeout(r, 300)); b.click()")
+    await sleep(600)
+    await save(win, `memory-remember-${theme}`)
+    await js(win, "const t = document.querySelector('.remember-box textarea'); t.value = 'The cart reads its total from the order API, never its own sum.'; t.dispatchEvent(new Event('input')); document.querySelector('.remember-box [data-rb-keep]').click()")
+    await sleep(900)
+    await js(win, "document.querySelector('.feed').scrollTop = 1e9")
+    await sleep(400)
+    await save(win, `memory-line-${theme}`)
+    // an agent's sheet: Workspace memory, under Advanced
+    await js(win, "collection.open('Ada', { at: 'setup' })")
+    await sleep(1100)
+    await js(win, click('.ed [data-act=advanced]'))
+    await sleep(600)
+    await js(win, "document.querySelector('.ed .memory-row [data-v=ignore]').click(); document.querySelector('.ed .memory-row').scrollIntoView({ block: 'center' })")
+    await sleep(600)
+    await save(win, `memory-agent-${theme}`)
+    win.destroy()
+  },
   async clonesEditor(theme) {
     const win = await dashboard(theme, 'clique', { fixture: 'clones' })
     await js(win, click('[data-mode=cards]'))

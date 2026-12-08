@@ -8,7 +8,7 @@
 const LIGHT = new Set(['yellow', 'lime', 'mint', 'sky', 'peach'])
 const pad = (n) => String(n).padStart(3, '0')
 const slug = (s) => String(s ?? '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
-const FIELDS = ['name', 'area', 'prompt', 'images', 'skills', 'provider', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'contextLimit', 'onContextLimit', 'clones', 'account']
+const FIELDS = ['name', 'area', 'prompt', 'images', 'skills', 'provider', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'contextLimit', 'onContextLimit', 'clones', 'account', 'memory']
 // How many clones an agent may run at once (core/hub.js MAX_CLONES).
 const CLONES = [1, 2, 3, 4, 5]
 // Context limits offered as one tap (only those below the model's window, at most four); any other can be typed.
@@ -456,11 +456,11 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     if (!force && editing && name !== editing && dirty() && !confirm('Discard your changes?')) return
     const a = name && agentNamed(name)
     original = a
-      ? { name: a.seed ?? a.name, home: a.home ?? '', area: a.area ?? '', prompt: a.prompt ?? '', images: a.images ?? [], skills: a.skills ?? [], provider: a.provider ?? 'claude', model: a.model ?? '', effort: a.effort ?? '', tier: a.tier ?? '', cwd: a.cwd ?? '', args: a.args ?? '', yolo: a.yolo, on: a.on, avatar: avatarOf(a), contextLimit: a.contextLimit ?? '', onContextLimit: a.onContextLimit ?? 'fresh', clones: a.clones || '', account: a.account ?? '' }
+      ? { name: a.seed ?? a.name, home: a.home ?? '', area: a.area ?? '', prompt: a.prompt ?? '', images: a.images ?? [], skills: a.skills ?? [], provider: a.provider ?? 'claude', model: a.model ?? '', effort: a.effort ?? '', tier: a.tier ?? '', cwd: a.cwd ?? '', args: a.args ?? '', yolo: a.yolo, on: a.on, avatar: avatarOf(a), contextLimit: a.contextLimit ?? '', onContextLimit: a.onContextLimit ?? 'fresh', clones: a.clones || '', account: a.account ?? '', memory: a.memory === 'ignore' ? 'ignore' : '' }
       : null
     draft = original
       ? structuredClone(original)
-      : { name: '', home: '', area: '', prompt: '', images: [], skills: [], provider: 'claude', model: '', effort: '', tier: '', cwd: '', args: '', yolo: store.get('clique.yolo') === '1', on: true, avatar: randomAvatar(), contextLimit: '', onContextLimit: 'fresh', clones: '', shared: '', account: '' }
+      : { name: '', home: '', area: '', prompt: '', images: [], skills: [], provider: 'claude', model: '', effort: '', tier: '', cwd: '', args: '', yolo: store.get('clique.yolo') === '1', on: true, avatar: randomAvatar(), contextLimit: '', onContextLimit: 'fresh', clones: '', shared: '', account: '', memory: '' }
     if (home !== undefined && !a) draft.home = home
     editing = a ? a.name : ':new'
     stage = !a && !force
@@ -905,7 +905,9 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
       '<p class="limit-note"></p>' +
       // its provider's spend check-in (ui/dashboard.js drawCheckIn), as it stands: set for every agent on that provider
       (state.providers?.[draft.provider]?.meter ? row('Spend check-in', '<em class="checkin-read"></em>', { cls: 'checkin-row' }) : '') +
-      `<div class="ed-row clones-row"><span class="ed-label">Clones at once<small>when it's busy</small></span><div class="ed-ctl">${choices('clones', choice('', 'None') + CLONES.map((v) => choice(v, v)).join(''))}</div></div>`
+      `<div class="ed-row clones-row"><span class="ed-label">Clones at once<small>when it's busy</small></span><div class="ed-ctl">${choices('clones', choice('', 'None') + CLONES.map((v) => choice(v, v)).join(''))}</div></div>` +
+      // the workspace's memory (core/memory.js): what it keeps for every conversation, or fresh eyes (Q always has it)
+      (a?.system ? '' : row('Memory', choices('memory', choice('', 'Use it') + choice('ignore', 'Ignore it')), { note: "each workspace's", cls: 'memory-row' }) + '<p class="limit-note memory-note"></p>')
     syncLimit()
   }
 
@@ -933,6 +935,10 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
       read.closest('.ed-row').title = `Set for every ${label} agent in the sidebar's ⋯ menu, under Spend check-in`
     }
     host.querySelector('.clones-row').title = clonesTip()
+    const mem = host.querySelector('.memory-note')
+    if (mem) mem.textContent = draft.memory === 'ignore'
+      ? `${draft.name.trim() || 'It'} starts every conversation with fresh eyes: no workspace memory, and its CLI's own memory is off too.`
+      : `${draft.name.trim() || 'It'} gets what each workspace it works in keeps (set in the workspace's settings).`
   }
 
   // Clones: busy with one task, it takes the next on a clone of itself (its own conversation) instead of making it
@@ -961,7 +967,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     const flags = String(draft.args ?? '').split(/\s+/).filter((t) => t.startsWith('-')).length || (String(draft.args ?? '').trim() ? 1 : 0)
     host.textContent = [
       limit ? `${tokenCount(limit)} context, then ${draft.onContextLimit === 'notify' ? 'a heads-up' : 'a new conversation'}` : `Full ${win ? `${tokenCount(win)} ` : ''}context`,
-      ...(agentNamed(editing)?.system ? [] : [n ? `up to ${plural(n, 'clone')}` : 'no clones', flags ? plural(flags, 'extra flag') : 'no extra flags']),
+      ...(agentNamed(editing)?.system ? [] : [n ? `up to ${plural(n, 'clone')}` : 'no clones', ...(draft.memory === 'ignore' ? ['no memory'] : []), flags ? plural(flags, 'extra flag') : 'no extra flags']),
     ].join(' · ')
   }
 
@@ -1243,6 +1249,11 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
       const name = clone.dataset.clone
       if (close()) onTerminal(name)
       return
+    }
+    if (p && p.closest('[data-pick]').dataset.pick === 'memory') {
+      draft.memory = p.dataset.v
+      syncLimit()
+      return syncSave()
     }
     if (p && ['contextLimit', 'onContextLimit'].includes(p.closest('[data-pick]').dataset.pick)) {
       const k = p.closest('[data-pick]').dataset.pick
