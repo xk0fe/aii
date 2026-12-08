@@ -2,10 +2,10 @@
 //   assets/favicon.ico (16, 32, 48), assets/icon-192.png (rounded, for browsers), assets/apple-touch-icon.png (180,
 //   full bleed: iOS rounds it), assets/og.png (1200 x 630: the icon, the wordmark, the headline and the CLIque room).
 //
-//   desktop/node_modules/.bin/electron site/tools/icons.mjs [--icon icon-1024.png]
+//   desktop/node_modules/.bin/electron site/tools/icons.mjs [--icon icon-1024.png] [--og]
 //
 // --icon is the 1024 artwork without baked corners (default desktop/assets/icon.png). Run it again after a rename
-// (the preview shows the wordmark) or a new icon.
+// (the preview shows the wordmark) or a new icon. --og redraws only og.png, for when just the headline changed.
 import { app, BrowserWindow, nativeImage, nativeTheme } from 'electron'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -60,10 +60,12 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = 'light'
   const win = new BrowserWindow({ show: false, width: 1200, height: 630, useContentSize: true, frame: false, webPreferences: { sandbox: false } })
   await win.loadURL('about:blank')
-  fs.writeFileSync(path.join(assets, 'icon-192.png'), await draw(win, 192, true))
-  fs.writeFileSync(path.join(assets, 'apple-touch-icon.png'), await draw(win, 180, false))
-  fs.writeFileSync(path.join(assets, 'favicon.ico'), ico([[16, await draw(win, 16, true)], [32, await draw(win, 32, true)], [48, await draw(win, 48, true)]]))
-  console.log('saved site/assets/icon-192.png, apple-touch-icon.png, favicon.ico')
+  if (!args.includes('--og')) {
+    fs.writeFileSync(path.join(assets, 'icon-192.png'), await draw(win, 192, true))
+    fs.writeFileSync(path.join(assets, 'apple-touch-icon.png'), await draw(win, 180, false))
+    fs.writeFileSync(path.join(assets, 'favicon.ico'), ico([[16, await draw(win, 16, true)], [32, await draw(win, 32, true)], [48, await draw(win, 48, true)]]))
+    console.log('saved site/assets/icon-192.png, apple-touch-icon.png, favicon.ico')
+  }
 
   // the preview card, drawn by the site's own build
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'site-og-'))

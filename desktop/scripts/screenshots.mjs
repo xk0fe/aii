@@ -682,6 +682,44 @@ const SHOTS = {
     await save(win, `platforms-${theme}`, { bare: true })
     win.destroy()
   },
+  // The README's four small pictures of what CLIque is for (scripts/values.html), each cut out on its own.
+  async values(theme) {
+    const win = await open('../scripts/values.html', { theme, width: 2000, height: 380, transparent: true })
+    await sleep(900)
+    const boxes = await js(win, 'await document.fonts.ready; return window.__boxes')
+    for (const { id, ...crop } of boxes) await save(win, `value-${id}-${theme}`, { bare: true, crop })
+    win.destroy()
+  },
+  // The first run, a still of each scene (ui/setup.js): the two lines Q opens with, what he asks, the clique he
+  // proposes, and #general as the app opens on it.
+  async firstRun(theme) {
+    const win = await dashboard(theme, 'chat', { width: 1100, height: 700, fixture: 'first-run', reset: ['clique.firstRun', 'clique.firstWork', 'clique.hints'] })
+    await js(win, "const call = clique.call; clique.call = (a, ...rest) => (a === 'pickFolder' ? Promise.resolve('~/Projects/storefront') : call(a, ...rest))")
+    const still = async (name) => (await sleep(1500), save(win, `first-run-${name}-${theme}`))
+    await until(win, '[data-fr=new]')
+    await still('meet')
+    await js(win, click('[data-fr=new]'))
+    await until(win, '.fr[data-step=hello] .fr-line:not([hidden])')
+    await still('hello')
+    await until(win, '.fr[data-step=role] .fr-line:not([hidden])')
+    await still('role')
+    await until(win, '[data-fr-work=software]')
+    await still('work')
+    await js(win, click('[data-fr-work=software]'))
+    await until(win, '[data-fr=pick]')
+    await still('workspace')
+    await js(win, click('[data-fr=pick]'))
+    await sleep(500)
+    await still('folder')
+    await js(win, click('[data-fr=make]'))
+    await until(win, '[data-fr=bring]')
+    await still('clique')
+    await js(win, click('[data-fr=bring]'))
+    await until(win, '.welcome', 15000)
+    await sleep(1600) // everyone carried to their rows
+    await still('landed')
+    win.destroy()
+  },
   // A new install's first minute (ui/setup.js), for the README: "CLI agent queue" folds into the name, Q pops out of
   // + New agent and says who he is, asks what kind of work it is and where it lives (the shop's folder), proposes a
   // clique for it, and everyone is carried into the app.
@@ -729,91 +767,126 @@ const SHOTS = {
   // width GitHub shows it, and on the stage with --frame. The phone's own captures (docs/images/src, taken in the
   // Simulator: mobile/README.md) stand in two of them when they're there.
   async readme(theme) {
+    let win
+    // --only=hero,machines: just those pictures (npm run readme -- hero machines)
+    const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(',') ?? []
+    const want = (name) => !only.length || only.includes(name)
+    // The pictures shown two to a row are one column of a narrower window: at half the page's width a whole window
+    // would be too small to read.
+    const column = (win) => js(win, "const r = document.querySelector('.page-head[data-for=chat]').getBoundingClientRect(); return { x: Math.round(r.x), y: 0, width: Math.round(innerWidth - r.x), height: innerHeight }")
     const shot = async (name, win, opts) => {
       await save(win, `readme-${name}-${theme}`, opts)
       win.destroy()
     }
     const phone = (name) => [path.join(root, '..', 'docs', 'images', 'src', `phone-${name}-${DARK ? 'dark' : theme}.webp`)].find((f) => fs.existsSync(f))
     // #general: a question and a permission prompt answered where they were asked, with the phone asking the same
-    let win = await dashboard(theme, 'chat', { width: 1060, height: 690 })
-    await sleep(1300)
-    await shot('hero', win, { phone: phone('ask') })
+    if (want('hero')) {
+      win = await dashboard(theme, 'chat', { width: 1060, height: 690 })
+      await sleep(1300)
+      await shot('hero', win, { phone: phone('ask') })
+    }
     // Q, the agent in every workspace: what you send goes to him, and he gets it to whoever should do it
-    win = await dashboard(theme, 'chat', { width: 1060, height: 560, fixture: 'q' })
-    await sleep(1300)
-    await shot('q', win)
-    // The pictures shown two to a row are one column of a narrower window: at half the page's width a whole window
-    // would be too small to read.
-    const column = (win) => js(win, "const r = document.querySelector('.page-head[data-for=chat]').getBoundingClientRect(); return { x: Math.round(r.x), y: 0, width: Math.round(innerWidth - r.x), height: innerHeight }")
+    if (want('q')) {
+      win = await dashboard(theme, 'chat', { width: 1060, height: 560, fixture: 'q' })
+      await sleep(1300)
+      await shot('q', win)
+    }
     // a canvas: an agent draws its answer, and a teammate adds to it (as tall as the one beside it)
-    win = await dashboard(theme, 'chat', { width: 800, height: 1120 })
-    await js(win, `const s = window.__cliqueState; const t = (m) => Date.now() - m * 60000
-      s.feed = ${JSON.stringify(CANVAS_FEED)}.map((e, i, all) => ({ ...e, ts: t(all.length - i) }))
-      for (const a of s.agents) Object.assign(a, { status: a.on === false ? a.status : 'idle', activity: '', pending: false, subs: [] })
-      s.reads = { since: Date.now() + 1e6, agents: {} }
-      window.__cliqueEmit('state', s)`)
-    await sleep(3200)
-    await shot('canvas', win, { crop: await column(win) })
+    if (want('canvas')) {
+      win = await dashboard(theme, 'chat', { width: 800, height: 1120 })
+      await js(win, `const s = window.__cliqueState; const t = (m) => Date.now() - m * 60000
+        s.feed = ${JSON.stringify(CANVAS_FEED)}.map((e, i, all) => ({ ...e, ts: t(all.length - i) }))
+        for (const a of s.agents) Object.assign(a, { status: a.on === false ? a.status : 'idle', activity: '', pending: false, subs: [] })
+        s.reads = { since: Date.now() + 1e6, agents: {} }
+        window.__cliqueEmit('state', s)`)
+      await sleep(3200)
+      await shot('canvas', win, { crop: await column(win) })
+    }
     // what agents show you rather than tell you: the phone's screens, a recording playing where it is, a page that runs
-    const feed = await filesFeed()
-    win = await dashboard(theme, 'chat', { width: 800, height: 1120, cache: FILES_CACHE })
-    await js(win, `for (const a of window.__cliqueState.agents) Object.assign(a, { status: a.on === false ? a.status : 'idle', activity: '', pending: false, subs: [], ask: null }); window.__cliqueState.reads = { since: Date.now() + 1e6, agents: {} }; ${FILES_STATE(feed.slice(2, 5))}`)
-    await sleep(1500)
-    await js(win, `${click('.fxp-big')}; ${click('[data-fx=run]')}`)
-    await sleep(2200)
-    // the recording stopped on a frame, its bar showing (it shows while the pointer is on it)
-    await js(win, "document.querySelector('.fx-video video').pause(); for (const p of document.querySelectorAll('.fxp.on')) p.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))")
-    await sleep(300)
-    await shot('embeds', win, { crop: await column(win) })
+    if (want('embeds')) {
+      const feed = await filesFeed()
+      win = await dashboard(theme, 'chat', { width: 800, height: 1120, cache: FILES_CACHE })
+      await js(win, `for (const a of window.__cliqueState.agents) Object.assign(a, { status: a.on === false ? a.status : 'idle', activity: '', pending: false, subs: [], ask: null }); window.__cliqueState.reads = { since: Date.now() + 1e6, agents: {} }; ${FILES_STATE(feed.slice(2, 5))}`)
+      await sleep(1500)
+      await js(win, `${click('.fxp-big')}; ${click('[data-fx=run]')}`)
+      await sleep(2200)
+      // the recording stopped on a frame, its bar showing (it shows while the pointer is on it)
+      await js(win, "document.querySelector('.fx-video video').pause(); for (const p of document.querySelectorAll('.fxp.on')) p.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))")
+      await sleep(300)
+      await shot('embeds', win, { crop: await column(win) })
+    }
     // Tasks: one that came back, with who was on it and where its time went
-    win = await dashboard(theme, 'tasks', { width: 1100, height: 700 })
-    await js(win, "localStorage.setItem('clique.tasks.view', 'board'); localStorage.setItem('clique.tasks.done', '0')")
-    win.webContents.reload()
-    await new Promise((r) => win.webContents.once('did-finish-load', r))
-    await sleep(1000)
-    await js(win, click('.tk-views [data-mode=review]'))
-    await sleep(700)
-    await js(win, click('.rv-row[data-rv-open="5"]'))
-    await sleep(500)
-    await shot('review', win)
+    if (want('review')) {
+      win = await dashboard(theme, 'tasks', { width: 1100, height: 700 })
+      await js(win, "localStorage.setItem('clique.tasks.view', 'board'); localStorage.setItem('clique.tasks.done', '0')")
+      win.webContents.reload()
+      await new Promise((r) => win.webContents.once('did-finish-load', r))
+      await sleep(1000)
+      await js(win, click('.tk-views [data-mode=review]'))
+      await sleep(700)
+      await js(win, click('.rv-row[data-rv-open="5"]'))
+      await sleep(500)
+      await shot('review', win)
+    }
     // Usage, everything: tokens a week by workspace with the workspaces ranked beside it, and a calendar per provider
-    win = await dashboard(theme, 'usage', { width: 1160, height: 950, reset: ['clique.usage.range', 'clique.usage.scope', 'clique.usage.by.here', 'clique.usage.by.all'] })
-    await js(win, click('.us-scope [data-scope=all]'))
-    await sleep(900)
-    await shot('usage', win)
+    if (want('usage')) {
+      win = await dashboard(theme, 'usage', { width: 1160, height: 950, reset: ['clique.usage.range', 'clique.usage.scope', 'clique.usage.by.here', 'clique.usage.by.all'] })
+      await js(win, click('.us-scope [data-scope=all]'))
+      await sleep(900)
+      await shot('usage', win)
+    }
+    // Two computers at once: everyone's card, this computer's agents and the linked one's, each at its own work
+    if (want('machines')) {
+      win = await dashboard(theme, 'clique', { width: 1060, height: 850, reset: ['clique.collection'] })
+      await js(win, `const s = window.__cliqueState; const now = Date.now()
+        const set = (name, more) => Object.assign(s.agents.find((a) => (a.seed ?? a.name) === name), more)
+        set('Rex', { on: true, status: 'working', activity: 'Bash: npm run build', since: now - 4 * 60000 })
+        set('Noor', { on: true, status: 'working', activity: 'Read api/orders.ts', since: now - 2 * 60000 })
+        window.__cliqueEmit('state', s)`)
+      await sleep(900)
+      await shot('machines', win)
+    }
     // Computers: linked, nearby, and the phones
-    win = await dashboard(theme, 'clique', { width: 1060, height: 780, fixture: 'big' })
-    await sleep(900)
-    await js(win, 'openComputers()')
-    await sleep(900)
-    // the sheet itself, with a little of the app around it
-    await shot('computers', win, { crop: await js(win, "const r = document.querySelector('#link').getBoundingClientRect(); const m = 22; return { x: Math.round(r.x - m), y: Math.round(Math.max(0, r.y - m)), width: Math.round(r.width + 2 * m), height: Math.round(Math.min(innerHeight, r.bottom + m) - Math.max(0, r.y - m)) }") })
+    if (want('computers')) {
+      win = await dashboard(theme, 'clique', { width: 1060, height: 780, fixture: 'big' })
+      await sleep(900)
+      await js(win, 'openComputers()')
+      await sleep(900)
+      // the sheet itself, with a little of the app around it
+      await shot('computers', win, { crop: await js(win, "const r = document.querySelector('#link').getBoundingClientRect(); const m = 22; return { x: Math.round(r.x - m), y: Math.round(Math.max(0, r.y - m)), width: Math.round(r.width + 2 * m), height: Math.round(Math.min(innerHeight, r.bottom + m) - Math.max(0, r.y - m)) }") })
+    }
     // workspaces: the rail (one needs you, one on screen, one asleep, two from other computers) and the workspace's menu
-    win = await dashboard(theme, 'chat', { width: 1060, height: 620, fixture: 'workspaces' })
-    await sleep(1000)
-    await js(win, click('.ws-switch'))
-    await sleep(600)
-    await shot('workspaces', win, { crop: { x: 0, y: 0, width: 620, height: 440 } })
+    if (want('workspaces')) {
+      win = await dashboard(theme, 'chat', { width: 1060, height: 620, fixture: 'workspaces' })
+      await sleep(1000)
+      await js(win, click('.ws-switch'))
+      await sleep(600)
+      await shot('workspaces', win, { crop: { x: 0, y: 0, width: 620, height: 440 } })
+    }
     // the pill and the chat that opens from it
-    win = await open('overlay.html', { theme, width: 520, height: 660, backdrop: 'desktop' })
-    await sleep(400)
-    await js(win, "window.__cliqueEmit('toggle', { open: true, focus: false })")
-    await sleep(700)
-    await fitToContent(win)
-    await shot('floating', win)
+    if (want('floating')) {
+      win = await open('overlay.html', { theme, width: 520, height: 660, backdrop: 'desktop' })
+      await sleep(400)
+      await js(win, "window.__cliqueEmit('toggle', { open: true, focus: false })")
+      await sleep(700)
+      await fitToContent(win)
+      await shot('floating', win)
+    }
     // the same chat hanging from the notch
-    win = await open('overlay.html', { theme, width: 560, height: 660, backdrop: 'desktop' })
-    await win.webContents.insertCSS(SCREEN_TOP)
-    // on the stage the menu bar is only a hint of where the screen's top is
-    await win.webContents.insertCSS('html::before { background: rgba(0, 0, 0, .05) !important; } @media (prefers-color-scheme: dark) { html::before { background: rgba(255, 255, 255, .07) !important; } }')
-    await sleep(300)
-    await js(win, "window.__cliqueEmit('place', { side: 'hatch', align: 'center', hatch: { width: 185, height: 32, real: true } })")
-    await sleep(600)
-    await js(win, "window.__cliqueEmit('toggle', { open: true, focus: false })")
-    await sleep(900)
-    await shot('hatch', win)
+    if (want('hatch')) {
+      win = await open('overlay.html', { theme, width: 560, height: 660, backdrop: 'desktop' })
+      await win.webContents.insertCSS(SCREEN_TOP)
+      // on the stage the menu bar is only a hint of where the screen's top is
+      await win.webContents.insertCSS('html::before { background: rgba(0, 0, 0, .05) !important; } @media (prefers-color-scheme: dark) { html::before { background: rgba(255, 255, 255, .07) !important; } }')
+      await sleep(300)
+      await js(win, "window.__cliqueEmit('place', { side: 'hatch', align: 'center', hatch: { width: 185, height: 32, real: true } })")
+      await sleep(600)
+      await js(win, "window.__cliqueEmit('toggle', { open: true, focus: false })")
+      await sleep(900)
+      await shot('hatch', win)
+    }
     // the phone app: who needs you, and the chat (only on the stage, and only with its captures at hand)
-    if (FRAME && phone('ask') && phone('chat')) {
+    if (want('phone') && FRAME && phone('ask') && phone('chat')) {
       const { image } = await stage([['kind', 'phones'], ['h', 640], ['w', 880], ['phone', fileURL(phone('ask'))], ['phone', fileURL(phone('chat'))]])
       fs.writeFileSync(path.join(out, `readme-phone-${theme}.png`), image.toPNG())
       console.log('saved', `readme-phone-${theme}.png`)

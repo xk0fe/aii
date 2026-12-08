@@ -13,7 +13,8 @@ page, `privacy.html`, `support.html` and a 404 page, in light and dark (followin
 | `privacy.md` | the privacy policy (the source of `privacy.html`, and plain text for the store forms) |
 | `src/` | the pages' words (`index.html`, `support.html`, `404.html`) |
 | `build.mjs` | makes the site in `_site/` from all of the above |
-| `assets/` | styles, the Fredoka font (and its licence), icons, the link-preview picture, screenshots |
+| `assets/` | styles, the Fredoka font (and its licence), icons, the link-preview picture |
+| `../docs/images/` | the screenshots: the README's own pictures (`SHOTS` in `build.mjs` names the ones the site uses) |
 | `creatures/` | the demo clique as SVGs, drawn by the app's own avatar code |
 | `tools/` | `creatures.mjs` redraws the creatures, `icons.mjs` the icons and `og.png` |
 
@@ -140,23 +141,16 @@ the draft's files first (step 8), then publish.
 - The policy says CLIque collects no data; the stores' privacy questions should be answered the same way, checked
   against the app being submitted.
 
-## Pictures to replace with real screenshots
+## Pictures
 
-Until the app looks like the approved design, the screenshots are the design's renders with the demo clique. Replace
-each file with a real screenshot of the same thing (demo clique and the Storefront workspace only, nothing personal),
-at the same size, as WebP (`cwebp -q 82`). If a size changes, change the `width` and `height` in `src/index.html`.
+The home page says what CLIque is for in the README's words and order: one ask and a whole team, every computer at
+once, the phone, a workspace per project. Its screenshots are the README's too. `build.mjs` copies them from
+`docs/images` (the ones named in `SHOTS`) and reads each one's size from the file, so there is nothing to keep in step
+by hand: after `npm run readme` in `desktop/` takes the pictures again, the next build of the site has them.
 
-| File in `assets/shots/` | Shows | Size |
-|---|---|---|
-| `clique-light.webp`, `clique-dark.webp` (+ `-800` halves) | the Mac app, CLIque tab: the room, the cards, the chat | 1600 × 978 (a 1440 × 880 window) |
-| `needs-you-light.webp`, `needs-you-dark.webp` | the Needs you panel: Milo's "Can I run npm run build?", Iris's question | 782 × 822 |
-| `computers-light.webp`, `computers-dark.webp` (+ `-800`) | the Mac (Studio) and the PC (Workstation) showing the same clique | 1600 × 1067 |
-| `phone-clique-light.webp`, `phone-clique-dark.webp` | the phone app's CLIque tab | 600 × 1301 |
-| `phone-ask-light.webp`, `phone-ask-dark.webp` | the phone app's Needs you tab | 600 × 1301 |
-
-Also drawn from the design for now:
-- `creatures/*.svg`: from the design's avatar code with poses. Once `desktop/ui/avatar.js` has the poses, redraw them
-  from the app: `desktop/node_modules/.bin/electron site/tools/creatures.mjs` (it reads the app's avatar code and
+Drawn separately:
+- `creatures/*.svg`: the demo clique, from the app's avatar code:
+  `desktop/node_modules/.bin/electron site/tools/creatures.mjs` (it reads `desktop/ui/avatar.js` and
   `desktop/ui/common.css` by default).
 - `assets/favicon.ico`, `icon-192.png`, `apple-touch-icon.png`, `og.png`: from the app icon's full-bleed square (no
   corners: the browser and iOS cut their own). Draw the square, then the site's pictures from it:
@@ -168,5 +162,4 @@ Also drawn from the design for now:
 Change `PRODUCT` in `config.mjs`: every page, title, the wordmark (drawn letter by letter in Fredoka, as written, in
 the creatures' colours) and `privacy.html` follow. Then redraw `og.png` (it shows the wordmark) with `tools/icons.mjs`.
 `privacy.md` itself says "CLIque" for anyone pasting it into a store form: replace the word there too, and in the
-`replace` that `build.mjs` gives it. The headline's "working as a clique" is the ordinary word and stays. (`og.png` still
-shows the wordmark from before the rename to CLIque until it's redrawn.)
+`replace` that `build.mjs` gives it. "Working as a clique", under the headline, is the ordinary word and stays.
