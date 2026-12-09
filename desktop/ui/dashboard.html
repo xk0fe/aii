@@ -712,6 +712,8 @@
     .wl-meta { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 22px 0 0; color: var(--fg3); font-size: 12px; line-height: 18px; }
     .wl-meta button { padding: 0; border: 0; background: none; color: var(--fg2); font: inherit; cursor: pointer; }
     .wl-meta button:hover { color: var(--fg); text-decoration: underline; }
+    .wl-meta.wl-more { margin-top: 6px; } /* what makes it bigger, as quiet as the line above it and right under it */
+    @media (max-height: 640px) { .chat .feed .welcome { padding: 12px 0; } } /* a short window: that line's height comes off the padding, so Q's head and the last line both stay on screen */
     /* Q's row: by himself above the clique, the same size as everyone, his word in the brand's colour while he's at it */
     .q-row { flex: none; padding: 10px 8px 0; }
     .q-row:empty, .q-row.hidden { display: none; }

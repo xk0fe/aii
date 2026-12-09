@@ -28,6 +28,7 @@
     "probe:review": "electron scripts/review-probe.mjs",
     "probe:scroll": "electron scripts/channel-scroll-probe.mjs",
     "probe:canvas": "electron scripts/canvas-probe.mjs",
+    "probe:first-run": "electron scripts/first-run-probe.mjs",
     "probe:memory": "electron scripts/memory-probe.mjs",
     "readme": "node scripts/readme.mjs"
   },
