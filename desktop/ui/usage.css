@@ -97,7 +97,7 @@
 @container usage (max-width: 760px) { .us-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ---- a card: the chart, a provider (its name, its numbers, its limits now, its calendar), the lists ---- */
-.us-card { display: flex; flex-direction: column; gap: 12px; padding: 14px 18px 18px; border-radius: var(--r-card); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.us-card { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 18px; border-radius: 19px; background: var(--surface); box-shadow: var(--lift); }
 
 /* ---- tokens over time: a bar a week (or a day), its parts stacked from the baseline, and its legend as a list ---- */
 .us-trend .us-by { align-self: center; }

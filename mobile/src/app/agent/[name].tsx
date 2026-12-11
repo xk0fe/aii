@@ -13,9 +13,9 @@ import { useAppActive, useNow } from '@/ui/hooks'
 import { Icon, type IconName } from '@/ui/icon'
 import { ContextRing, Dot, Press, Tag, tap } from '@/ui/parts'
 import { needsOf } from '@/ui/room'
-import { Patch } from '@/ui/surface'
+import { Wash } from '@/ui/surface'
 import { offlineText } from '@/ui/topbar'
-import { fonts, useTheme, type Theme } from '@/ui/theme'
+import { useTheme, type Theme } from '@/ui/theme'
 
 const k = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
 
@@ -109,11 +109,10 @@ export default function AgentSheet() {
               {a.yolo ? <Tag t={t} text="YOLO" label="YOLO: skips every permission prompt" /> : null}
             </View>
           </View>
-          <Patch color={a.on ? agentColor(a) : '#9A9A9A'} width={128} height={128}>
-            <View style={styles.heroCreature} pointerEvents="none">
-              <Creature agent={a} size={116} posed ask={asks.get(a.name)} />
-            </View>
-          </Patch>
+          <View style={styles.heroCreature} pointerEvents="none">
+            <Wash color={a.on ? agentColor(a) : t.fg3} height={128} />
+            <Creature agent={a} size={116} posed ask={asks.get(a.name)} />
+          </View>
         </View>
 
         <View style={[styles.group, { backgroundColor: t.surface }]}>
@@ -170,11 +169,11 @@ const styles = StyleSheet.create({
   gone: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   hero: { flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 4 },
   heroText: { flex: 1, gap: 4 },
-  heroCreature: { position: 'absolute', left: 6, bottom: 3 },
-  name: { fontFamily: fonts.brand, fontSize: 28, lineHeight: 34 },
+  heroCreature: { width: 128, height: 128, alignItems: 'center', justifyContent: 'center' },
+  name: { fontWeight: '700', letterSpacing: -0.82, fontSize: 28, lineHeight: 34 },
   area: { fontSize: 15, lineHeight: 20 },
   idLine: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  group: { borderRadius: 14, padding: 16, gap: 8 },
+  group: { borderRadius: 22, padding: 16, gap: 8 },
   list: { paddingVertical: 0 },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   status: { fontSize: 17, lineHeight: 22, fontWeight: '600', flexShrink: 1 },

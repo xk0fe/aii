@@ -35,7 +35,10 @@
     .panel header .brand { display: flex; align-items: center; gap: 7px; }
     .panel header b { font-size: 15px; font-weight: 600; }
     .panel header .sums { margin-left: 4px; }
-    .panel header .icon { width: 28px; height: 28px; padding: 0; }
+    .panel header .icon { width: 30px; height: 30px; padding: 0; border-radius: 50%; background: var(--fill); }
+    .panel header .icon:hover { background: var(--fill-hover); }
+    .wrap:not([data-side=hatch]) .panel { background: var(--wash); border-radius: 26px; }
+    .dots .face:has(.av.waiting) { border-radius: 50%; background: var(--needs-tint); box-shadow: 0 0 0 2px var(--needs-tint); }
     /* in a conversation with one agent, it takes the header's left side (same height, so nothing moves) */
     .panel header.in-convo { padding-left: 9px; }
     .panel header.in-convo .brand, .panel header.in-convo .sums, .panel header.in-convo > .grow { display: none; }

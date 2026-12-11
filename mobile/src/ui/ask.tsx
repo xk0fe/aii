@@ -197,7 +197,7 @@ function Choice({ t, label, description, onPress, busy, disabled, on, role }: { 
       accessibilityRole={role ?? 'button'}
       accessibilityState={role && role !== 'button' ? { checked: Boolean(on), disabled } : { disabled, busy }}
       accessibilityLabel={description ? `${label}. ${description}` : label}
-      style={[styles.choice, { backgroundColor: on ? t.needsTint : t.fill, borderColor: on ? t.waiting : 'transparent' }]}
+      style={[styles.choice, { backgroundColor: on ? t.needsTint : t.surface, borderColor: on ? t.waiting : t.line }]}
     >
       <View style={[styles.choiceText, busy && { opacity: 0 }]}>
         <Text style={[styles.choiceLabel, { color: t.fg }]}>{label}</Text>
@@ -205,7 +205,7 @@ function Choice({ t, label, description, onPress, busy, disabled, on, role }: { 
       </View>
       {role === 'radio' || role === 'checkbox' ? (
         // the check's place is kept, so picking never moves the text
-        <View style={[styles.check, role === 'checkbox' && styles.checkSquare, { borderColor: on ? t.waiting : t.lineStrong, backgroundColor: on ? t.waiting : 'transparent' }]}>{on ? <Icon name="check" size={11} color="#fff" weight="bold" /> : null}</View>
+        <View style={[styles.check, role === 'checkbox' && styles.checkSquare, { borderColor: on ? t.waiting : t.lineStrong, backgroundColor: on ? t.brand : 'transparent' }]}>{on ? <Icon name="check" size={11} color="#fff" weight="bold" /> : null}</View>
       ) : null}
       {busy ? <ActivityIndicator style={StyleSheet.absoluteFill} color={t.fg} size="small" /> : null}
     </Press>
@@ -444,23 +444,23 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8, marginTop: 8 },
   more: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingVertical: 4 },
   moreText: { fontSize: 15, lineHeight: 20 },
-  note: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  note: { minHeight: 50, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   noteWithSend: { paddingRight: 48 },
-  noteSend: { position: 'absolute', right: 6, top: 6, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  noteSend: { position: 'absolute', right: 8, top: 9, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   foot: { gap: 6, marginTop: 4 },
   error: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
   elsewhere: { fontSize: 13, lineHeight: 18 },
   elsewhereBtn: { alignSelf: 'flex-start', paddingVertical: 4 },
   question: { gap: 8 },
   qhead: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
-  qtext: { fontSize: 17, lineHeight: 22, fontWeight: '600' },
+  qtext: { fontSize: 19, lineHeight: 24, fontWeight: '600', letterSpacing: -0.45 },
   words: { gap: 8 },
   steps: { gap: 5 },
   step: { flexDirection: 'row' },
   stepNumber: { minWidth: 24, fontWeight: '400', fontVariant: ['tabular-nums'] },
   stepText: { flex: 1, fontWeight: '400' },
   options: { gap: 8 },
-  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, borderWidth: 1.5 },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 16, borderWidth: 1 },
   choiceText: { flex: 1, gap: 2 },
   choiceLabel: { fontSize: 17, lineHeight: 22, fontWeight: '500' },
   choiceDesc: { fontSize: 15, lineHeight: 20 },

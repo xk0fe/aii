@@ -19,7 +19,7 @@ import { Press } from '@/ui/parts'
 import { Reactions } from '@/ui/reactions'
 import { threadLines } from '@/ui/threads'
 import { TopBar, offlineText } from '@/ui/topbar'
-import { fonts, useTheme } from '@/ui/theme'
+import { useTheme } from '@/ui/theme'
 
 const say = (n: string) => displayName(n).base
 
@@ -119,7 +119,7 @@ export default function ThreadScreen() {
           <Icon name="back" size={20} color={t.fg} weight="semibold" />
         </Press>
         <View style={styles.title}>
-          <Text style={[styles.titleText, { color: t.fg, fontFamily: fonts.brand }]}>Thread</Text>
+          <Text style={[styles.titleText, { color: t.fg, fontWeight: '600', letterSpacing: -0.5 }]}>Thread</Text>
           <Text style={[styles.sub, { color: t.fg2 }]} numberOfLines={1}>
             {plural(hidden, 'message')}
             {people.length ? ` · ${people.map(say).join(', ')}` : ''}

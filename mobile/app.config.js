@@ -26,7 +26,7 @@ const BUILD = 1
 
 // The splash, and what shows before the first screen: the app's own page colours (ui/theme.ts bg), with the icon's C
 // mark on them, so the first screen arrives on the same ground.
-const SPLASH = { light: '#F2F2F7', dark: '#000000' }
+const SPLASH = { light: '#F3F3F8', dark: '#19191E' }
 // The icon's tile (desktop/scripts/make-icon.mjs draws the icon and every picture here: --phone assets/images)
 const ICON_GROUND = '#161618'
 
@@ -38,7 +38,7 @@ module.exports = () => ({
   icon: './assets/images/icon.png', // full bleed, no corners: the system masks it
   scheme: 'clique',
   userInterfaceStyle: 'automatic',
-  backgroundColor: '#F2F2F7',
+  backgroundColor: '#F3F3F8',
   ios: {
     bundleIdentifier: process.env.CLIQUE_BUNDLE_ID || APP_ID,
     ...(process.env.CLIQUE_APPLE_TEAM && { appleTeamId: process.env.CLIQUE_APPLE_TEAM }),

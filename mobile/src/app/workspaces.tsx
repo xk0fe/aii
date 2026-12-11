@@ -89,7 +89,7 @@ const styles = StyleSheet.create({
   content: { padding: 16, paddingTop: 26, gap: 10 },
   title: { fontSize: 22, lineHeight: 28, fontWeight: '700' },
   hint: { fontSize: 14, lineHeight: 19 },
-  list: { borderRadius: 18, padding: 6, marginTop: 6 },
+  list: { borderRadius: 22, padding: 6, marginTop: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, paddingVertical: 10, borderRadius: 13 },
   rowText: { flex: 1, gap: 2 },
   rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

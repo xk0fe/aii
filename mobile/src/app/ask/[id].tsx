@@ -7,8 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Reply } from '@/net/types'
 import { useClique, useDerived } from '@/state/hooks'
 import { AskCard, AskSummary, askVerb } from '@/ui/ask'
-import { agentColor } from '@/ui/avatar'
-import { nameInk } from '@/ui/color'
+import { Wash } from '@/ui/surface'
 import { Creature } from '@/ui/creature'
 import { someone } from '@/ui/feed'
 import { ago, displayName } from '@/ui/format'
@@ -41,14 +40,11 @@ export default function AskSheet() {
     // The sheet fits what it holds (fitToContents measures this view): as tall as the card, up to most of the screen,
     // and a long card (a big plan) scrolls inside it.
     <KeyboardAwareScrollView style={{ backgroundColor: t.bg, flexGrow: 0, maxHeight: height - insets.top - 24 }} contentContainerStyle={[styles.content, { paddingBottom: 20 }]} bottomOffset={20} keyboardShouldPersistTaps="handled">
+      <Wash height={260} />
       <View style={styles.head}>
-        <Creature agent={a} size={44} />
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.who, { color: t.fg2 }]}>
-            <Text style={{ color: nameInk(agentColor(a), t.fg), fontWeight: '700' }}>{displayName(e.from).base}</Text> {askVerb(e)}
-          </Text>
-          <Text style={[styles.when, { color: t.fg3 }]}>{ago(e.ts) === 'just now' ? 'just now' : `${ago(e.ts)} ago`}</Text>
-        </View>
+        <Creature agent={a} size={84} mood="still" />
+        <Text style={[styles.who, { color: t.brandInk }]}>{displayName(e.from).base} {askVerb(e)}</Text>
+        <Text style={[styles.when, { color: t.fg2 }]}>{ago(e.ts) === 'just now' ? 'just now' : `${ago(e.ts)} ago`}</Text>
       </View>
       {e.answer ? (
         <View style={styles.done}>
@@ -65,8 +61,8 @@ export default function AskSheet() {
 const styles = StyleSheet.create({
   content: { padding: 18, paddingTop: 26, gap: 18 },
   gone: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  who: { fontSize: 17, fontWeight: '500' },
+  head: { alignItems: 'center', gap: 4 },
+  who: { fontSize: 17, fontWeight: '600', textAlign: 'center' },
   when: { fontSize: 13 },
   done: { gap: 16 },
 })

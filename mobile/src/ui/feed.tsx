@@ -1,6 +1,6 @@
-// The chat, one entry at a time, as Slack and Discord set it: every message, yours too, is a row with a face in the
-// gutter, the name and time on top and the words beside it, with no bubbles. Messages in a row from one sender stack
-// under one face; clique events are a quiet line with an icon in the gutter. A reply right under what it answers doesn't
+// Agent replies line up under their portraits. Your messages keep the recipient,
+// delivery status, attachments, thread and reactions together on the right.
+// Clique events are a quiet line with an icon in the gutter. A reply right under what it answers doesn't
 // quote it again. What the agents say to each other stays out of the way: a few lines, with the rest a tap away. A line
 // marks where each day starts. Long-press a message to copy or share it.
 import { memo, useRef, useState, type ReactNode } from 'react'
@@ -89,8 +89,8 @@ function Where({ e, c }: { e: FeedEntry; c: FeedCtx }) {
 function Row({ e, c, cont, face, head, quote, long = true, children }: { e: FeedEntry; c: FeedCtx; cont: boolean; face: ReactNode; head: ReactNode; quote: boolean; long?: boolean; children: ReactNode }) {
   const inner = (
     <>
-      <View style={styles.gutter}>{cont ? null : face}</View>
-      <View style={styles.main}>
+      {face ? <View style={styles.gutter}>{cont ? null : face}</View> : null}
+      <View style={[styles.main, e.from === 'you' && styles.outgoing]}>
         {cont ? null : (
           <View style={styles.head}>
             <Text style={[styles.headText, { color: c.t.fg2 }]} numberOfLines={1}>
@@ -121,15 +121,6 @@ function Face({ e, c }: { e: FeedEntry; c: FeedCtx }) {
     <Press onPress={() => c.onFace(familyOf(e.from))} disabled={c.here === familyOf(e.from)} hitSlop={6} accessibilityLabel={`Talk to ${displayName(e.from).base}`}>
       <Creature agent={someone(e.from, c.byName)} size={36} mood="still" />
     </Press>
-  )
-}
-
-// Yours: a plain disc, so the creatures stay the clique's.
-function YouFace({ t }: { t: Theme }) {
-  return (
-    <View style={[styles.you, { backgroundColor: t.fill }]} accessibilityLabel="You">
-      <Icon name="person" size={17} color={t.fg2} />
-    </View>
   )
 }
 
@@ -419,6 +410,7 @@ function Entry({ e, c, cont, quote }: { e: FeedEntry; c: FeedCtx; cont: boolean;
       </Quiet>
     )
   if (e.from === 'you') {
+    const bubble = { ...t, fg: t.onBrand, link: t.onBrand, codeBg: 'rgba(0,0,0,0.16)', line: '#ffffff45', lineStrong: '#ffffff90', surface: t.brand }
     const to = e.cc ?? [e.to ?? '']
     // in a conversation with one agent, who it went to goes without saying
     const elsewhere = Boolean(c.channels) && channelOf(e, c.channels ?? undefined) !== GENERAL
@@ -444,7 +436,7 @@ function Entry({ e, c, cont, quote }: { e: FeedEntry; c: FeedCtx; cont: boolean;
       </>
     )
     return (
-      <Row e={e} c={c} cont={cont} quote={quote} face={<YouFace t={t} />} head={head}>
+      <Row e={e} c={c} cont={cont} quote={quote} face={null} head={head}>
         {e.ticket !== undefined ? (
           // you sent a task to an agent: the task, not its whole brief
           <View style={styles.ticket}>
@@ -455,7 +447,11 @@ function Entry({ e, c, cont, quote }: { e: FeedEntry; c: FeedCtx; cont: boolean;
           </View>
         ) : (
           <>
-            {e.text ? <Markdown text={e.text} t={t} color={t.fg} size={TEXT} mention={mentionInk(c)} /> : null}
+            {e.text ? (
+              <View style={[styles.bubble, { backgroundColor: t.brand }]}>
+                <Markdown text={e.text} t={bubble} color={t.onBrand} size={TEXT} mention={() => t.onBrand} />
+              </View>
+            ) : null}
             {e.images?.length ? <Sent paths={e.images} t={t} /> : null}
           </>
         )}
@@ -526,7 +522,8 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'baseline', gap: 7, marginBottom: 2 },
   headText: { fontSize: 15.5, flexShrink: 1 },
   time: { fontSize: 12, fontVariant: ['tabular-nums'] },
-  you: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  outgoing: { alignItems: 'flex-end', paddingLeft: '10%' },
+  bubble: { paddingVertical: 10, paddingHorizontal: 15, borderRadius: 21, borderBottomRightRadius: 6, maxWidth: '100%' },
   between: { fontSize: 15, lineHeight: 21 },
   more: { alignSelf: 'flex-start', paddingTop: 3 },
   moreText: { fontSize: 13, lineHeight: 18, fontWeight: '600' },

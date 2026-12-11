@@ -1,6 +1,6 @@
 // The plush creatures of desktop/ui/avatar.js, drawn with react-native-svg: the same bodies, colours, eyes, mouths,
-// hats and cheeks, so a spec gives the same creature as on the Mac. From 40px up they're felt (felt.ts: a fuzzy edge
-// and the fibre grain), and from 64px up they can act out their status with a felt prop (avatar.ts poseArt): at a
+// hats and cheeks, so a spec gives the same creature as on the Mac. The bodies and portraits come from shared/portraits.
+// From 64px up they can act out their status with a felt prop (avatar.ts poseArt): at a
 // laptop, holding a mug, the "OK?" sign, a question bubble, rising from a hole, asleep. At work a creature is at its
 // laptop at every size (a smaller, simpler one under 64px).
 //
@@ -11,13 +11,13 @@
 // off breathes slowly. Everything holds still when the screen isn't in front (MotionContext) or the system asks for
 // reduced motion.
 import { createContext, memo, useContext, useId } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Image, StyleSheet, View } from 'react-native'
 import Animated, { cubicBezier, css, useReducedMotion } from 'react-native-reanimated'
 import Svg, { Circle, Defs, Ellipse, G, Image as SvgImage, Path, Pattern, RadialGradient, Rect, Stop, Text as SvgText } from 'react-native-svg'
 
 import { dim } from '@/ui/color'
-import { avatarOf, BODIES, colorOf, hash, INK, moodOf, POSE_MIN, poseArt, poseOf, type Body, type Mood, type Pose, type Shape, type Someone, type Spec } from './avatar'
-import { ellipse, flatten, fuzzy, roundRect, type Pt } from './felt'
+import { avatarOf, BODIES, colorOf, hash, INK, moodOf, POSE_MIN, poseArt, poseOf, portraitOf, type Body, type Mood, type Pose, type Shape, type Someone, type Spec } from './avatar'
+import { ellipse, flatten, fuzzy, roundRect } from './felt'
 import { fonts, useTheme } from './theme'
 
 const GRAIN = require('../../assets/images/felt-creature.png')
@@ -197,16 +197,6 @@ function FaceWear({ kind, b, t }: { kind: string; b: Body; t: Tone }) {
 
 // ---- felt ----
 
-// A body's parts (ears, eye bumps, then the body) as outlines, plain or fuzzy.
-function bodyParts(b: Body, felt: boolean): string[] {
-  const parts: { key: string; polys: () => Pt[][]; plain: string }[] = (b.extra ?? []).map((x) =>
-    x.kind === 'circle'
-      ? { key: `c${x.cx},${x.cy},${x.r}`, polys: () => [ellipse(x.cx, x.cy, x.r, x.r)], plain: `M${x.cx - x.r} ${x.cy}a${x.r} ${x.r} 0 1 0 ${2 * x.r} 0a${x.r} ${x.r} 0 1 0 ${-2 * x.r} 0Z` }
-      : { key: `e${x.cx},${x.cy},${x.rx},${x.ry},${x.rotate}`, polys: () => [ellipse(x.cx, x.cy, x.rx, x.ry, x.rotate)], plain: '' },
-  )
-  parts.push({ key: b.d, polys: () => flatten(b.d), plain: b.d })
-  return parts.map((p, i) => (felt || !p.plain ? fuzzy(p.key, p.polys, 911 + i * 37, felt ? FUZZ : { amp: 0, step: 1 }) : p.plain))
-}
 const FUZZ = { amp: 1.7, step: 0.65 }
 
 function shapeOutline(s: Shape): string {
@@ -305,47 +295,67 @@ const Layer = memo(function Layer({ shapes, size, felt }: { shapes: Shape[]; siz
   )
 })
 
-// The still picture: one <Svg>, layered as the Mac layers its parts (body and hat, cheeks, eyes, mouth and facewear).
-// `place`: how a pose sets the figure (scaled, shifted and tilted about its feet), drawn inside the SVG: a transform on
-// the view around it would leave the grain unclipped on iOS.
+// Metro resolves assets statically. A silhouette takes the agent's dye, then its
+// highlights and shadows sit over it. Both layers share the face's coordinate space.
+const portraits = {
+  q: require('../../../shared/portraits/q.png'),
+  iris: require('../../../shared/portraits/iris.png'),
+  milo: require('../../../shared/portraits/milo.png'),
+  june: require('../../../shared/portraits/june.png'),
+  ada: require('../../../shared/portraits/ada.png'),
+  theo: require('../../../shared/portraits/theo.png'),
+}
+const wool: Record<string, [number, number]> = {
+  blob: [require('../../../shared/portraits/blob-mask.png'), require('../../../shared/portraits/blob.png')],
+  frog: [require('../../../shared/portraits/frog-mask.png'), require('../../../shared/portraits/frog.png')],
+  drop: [require('../../../shared/portraits/drop-mask.png'), require('../../../shared/portraits/drop.png')],
+  heart: [require('../../../shared/portraits/heart-mask.png'), require('../../../shared/portraits/heart.png')],
+  bean: [require('../../../shared/portraits/bean-mask.png'), require('../../../shared/portraits/bean.png')],
+  mochi: [require('../../../shared/portraits/mochi-mask.png'), require('../../../shared/portraits/mochi.png')],
+  cat: [require('../../../shared/portraits/cat-mask.png'), require('../../../shared/portraits/cat.png')],
+  bunny: [require('../../../shared/portraits/bunny-mask.png'), require('../../../shared/portraits/bunny.png')],
+}
+
 export type Place = { s: number; dx: number; dy: number; rot: number }
 export const CreatureArt = memo(function CreatureArt({ agent, size, asleep = false, place }: { agent: Someone; size: number; asleep?: boolean; place?: Place }) {
-  const id = useId().replace(/[^a-zA-Z0-9]/g, '')
   const { dark } = useTheme()
   const s = avatarOf(agent)
-  const b = BODIES[s.body] ?? BODIES.blob
+  const body = Object.hasOwn(wool, s.body) ? s.body : 'blob'
+  const b = BODIES[body]
   const t: Tone = asleep ? (c) => dim(c) : same
-  const color = t(colorOf(s))
-  const look = asleep ? 'sleepy' : ['dot', 'sparkle', 'googly', 'happy', 'sleepy', 'line'].includes(s.eyes) ? s.eyes : 'dot'
+  const look = asleep ? 'sleepy' : s.eyes
   const [[x1, y1], [x2, y2]] = b.eyes
-  const felt = size >= FELT_MIN
-  const parts = bodyParts(b, felt)
+  const portrait = !asleep && portraitOf(s)
+  const [mask, texture] = wool[body]
+  const frame = { width: size, height: size }
   return (
-    <Svg width={size} height={size} viewBox="0 0 100 100" style={{ overflow: 'visible' }}>
-      <Defs>
-        <Shading id={id} />
-        {felt ? <GrainPattern id={id} /> : null}
-      </Defs>
-      <G transform={place ? `translate(${50 + place.dx} ${97 + place.dy}) rotate(${place.rot}) scale(${place.s}) translate(-50 -97)` : undefined}>
-      <Ellipse cx={50} cy={97.5} rx={33} ry={3.2} fill="#000" opacity={0.22} />
-      <Felt id={id} outlines={parts} fill={color} grain={felt} />
-      <Hat kind={s.hat} b={b} t={t} dark={dark} />
-      {s.cheeks ? (
-        <G>
-          <Ellipse cx={x1 - 6} cy={y1 + 7} rx={5} ry={3} fill={t('#ff5c9d')} opacity={0.42} />
-          <Ellipse cx={x2 + 6} cy={y2 + 7} rx={5} ry={3} fill={t('#ff5c9d')} opacity={0.42} />
-        </G>
-      ) : null}
-      {s.hat === 'shades' ? null : (
-        <G>
-          <Eye kind={look} x={x1} y={y1} t={t} />
-          <Eye kind={look} x={x2} y={y2} t={t} />
-        </G>
+    <View style={[frame, place && { transformOrigin: '50% 97%', transform: [
+      { translateX: size * place.dx / 100 }, { translateY: size * place.dy / 100 }, { rotate: `${place.rot}deg` }, { scale: place.s },
+    ] }]}>
+      {portrait ? <Image style={frame} source={portraits[portrait]} fadeDuration={0} /> : (
+        <>
+          <Image style={frame} source={mask} tintColor={t(colorOf(s))} fadeDuration={0} />
+          <Image style={[StyleSheet.absoluteFill, frame]} source={texture} fadeDuration={0} />
+          <Svg width={size} height={size} viewBox="0 0 100 100" style={{ position: 'absolute', overflow: 'visible' }}>
+            <Hat kind={s.hat} b={b} t={t} dark={dark} />
+            {s.cheeks ? (
+              <G>
+                <Ellipse cx={x1 - 6} cy={y1 + 7} rx={5} ry={3} fill={t('#ff5c9d')} opacity={0.42} />
+                <Ellipse cx={x2 + 6} cy={y2 + 7} rx={5} ry={3} fill={t('#ff5c9d')} opacity={0.42} />
+              </G>
+            ) : null}
+            {s.hat === 'shades' ? null : (
+              <G>
+                <Eye kind={look} x={x1} y={y1} t={t} />
+                <Eye kind={look} x={x2} y={y2} t={t} />
+              </G>
+            )}
+            <Mouth kind={s.mouth} x={b.mouth[0]} y={b.mouth[1]} t={t} />
+            <FaceWear kind={s.hat} b={b} t={t} />
+          </Svg>
+        </>
       )}
-      <Mouth kind={s.mouth} x={b.mouth[0]} y={b.mouth[1]} t={t} />
-      <FaceWear kind={s.hat} b={b} t={t} />
-      </G>
-    </Svg>
+    </View>
   )
 })
 

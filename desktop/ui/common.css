@@ -1,22 +1,21 @@
 /* Shared look for all views. Light by default, dark when the system is dark or CLIque's theme says so
    (main.js sets nativeTheme.themeSource, which drives prefers-color-scheme in every window).
-   Calm by rule: ink and neutral greys for everything (selection, switches, links, primary buttons), and one colour,
-   Berry, which means "needs you": a question, an OK, a review, the badge that counts them. Red is only for errors.
-   The character lives in the creatures, their felt and the brand face (Fredoka, bundled in ui/fonts under the OFL). */
+   Berry marks actions, selection and questions. Live work has a green dot.
+   Use the platform's typeface for UI and reserve Fredoka for the wordmark and props. */
 @font-face { font-family: "Fredoka"; src: url("fonts/Fredoka.woff2") format("woff2"); font-weight: 300 700; font-display: block; }
 @font-face { font-family: "Patrick Hand"; src: url("fonts/PatrickHand.woff2") format("woff2"); font-display: swap; }
 :root {
   color-scheme: light dark;
   /* type: the platform's own face for everything you read, the brand face for names, headlines and the wordmark */
   --t-caption: 11px; --t-small: 12px; --t-body: 13px; --t-emph: 15px; --t-section: 20px; --t-page: 28px; --t-stage: 44px; --t-title: 64px; /* (the last two: only where a creature has the whole view) */
-  --font-brand: "Fredoka", ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
-  /* shape: tags 4, controls 6, cards, rows and inputs 10, windows, sheets and popovers 14 */
-  --r-tag: 4px; --r-control: 6px; --r-card: 10px; --r-window: 14px;
+  --font-brand: var(--ui);
+  /* Shared radii for controls, content and floating surfaces. */
+  --r-tag: 6px; --r-control: 10px; --r-card: 16px; --r-window: 22px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
-  --bg: #F5F5F4;
-  --fg: #1C1C1C;
-  --fg2: #6B6B6B;
-  --fg3: #9A9A9A;
+  --bg: #F3F3F8;
+  --fg: #1D1C22;
+  --fg2: #686772;
+  --fg3: #777580;
   --line: rgba(0, 0, 0, .08);
   --line-strong: rgba(0, 0, 0, .14);
   --fill: rgba(0, 0, 0, .05);
@@ -29,23 +28,23 @@
   --bubble: var(--fill);
   --bubble-me: var(--fill);
   --surface: #FFFFFF;
-  --surface-2: #FAFAF9;
+  --surface-2: #F7F7FA;
   /* the chat (floating panel and the dashboard's column): one solid sheet, cards and the message box on top */
   --panel: var(--surface);
   --card: var(--surface);
   --float: var(--surface);
   --field: var(--surface);
-  --tip: #1C1C1C;
+  --tip: #1D1C22;
   --tip-fg: #FFFFFF;
-  --accent: #1C1C1C;         /* ink: selection, switches, focus, links (underlined), primary buttons */
+  --accent: #BF1D60;
   --on-accent: #FFFFFF;
   --link: var(--accent);
   --code-bg: var(--fill);
   /* status: dots and the few words that are the message */
-  --working: #5E5E5E;        /* at work is the normal state: it gets words, not a colour */
-  --working-ink: #4A4A4A;
-  --needs: #CC2277;          /* Berry: needs you. White on it 5.17:1 */
-  --needs-ink: #A3155D;      /* berry text: 7.0:1 on white */
+  --working: #1BAD64;
+  --working-ink: #117342;
+  --needs: #C62265;          /* Berry: needs you. White on it 5.17:1 */
+  --needs-ink: #AD1956;      /* berry text: 7.0:1 on white */
   --needs-tint: rgba(204, 34, 119, .09);
   --waiting: var(--needs);
   --waiting-ink: var(--needs-ink);
@@ -71,10 +70,10 @@
   /* a field you're typing in: its edge in ink and a soft halo (every input, search and text box) */
   --focus-ring: inset 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
   /* the brand: Berry on primary buttons (white on it 5.17:1), the brand face, and felt for brand surfaces only */
-  --brand: #CC2277;
-  --brand-hover: #B81D6B;
+  --brand: #C62265;
+  --brand-hover: #B61956;
   --on-brand: #FFFFFF;
-  --brand-ink: #CC2277;      /* brand text: 4.74:1 on bg, 5.17:1 on surface */
+  --brand-ink: #C62265;      /* brand text: 4.74:1 on bg, 5.17:1 on surface */
   --room-wall: #F6EEEA;
   --room-floor: #EEDFD8;
   --room-thread: rgba(204, 34, 119, .32);
@@ -85,14 +84,19 @@
   --row-hover: color-mix(in srgb, #000 4%, var(--side));
   --row-on: color-mix(in srgb, #000 6%, var(--side));
   --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 14px;
-  --r-xl: 14px;
+  --r-sm: 9px;
+  --r-md: 14px;
+  --r-lg: 18px;
+  --r-xl: 24px;
   /* depth: hairlines and fills separate things; one shadow, for floating layers only */
   --shadow-sm: 0 0 0 .5px var(--line-strong);
-  --shadow-lg: 0 8px 24px rgba(0, 0, 0, .12), 0 0 0 1px var(--line);
+  --shadow-lg: 0 10px 36px #1a11211c, 0 2px 6px #1a112108, 0 0 0 .5px var(--line-strong);
   --shadow-float: var(--shadow-lg);
+  --lift: 0 3px 12px #22152d0c, 0 1px 3px #22152d08, 0 0 0 .5px var(--line);
+  --glass: color-mix(in srgb, var(--surface) 88%, transparent);
+  --wash: linear-gradient(145deg, var(--surface), color-mix(in srgb, var(--surface) 68%, var(--side-end)));
+  --side-start: #F0EFF5;
+  --side-end: #DEDBF4;
   /* the system's own faces: San Francisco on a Mac, Segoe UI Variable and Cascadia Mono on Windows 11 (Segoe UI and
      Consolas before it) */
   --ui: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
@@ -123,10 +127,12 @@ html[data-os=win] {
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #161616;
-    --fg: #EDEDED;
-    --fg2: #A0A0A0;
-    --fg3: #6E6E6E;
+    --side-start: #2B2A33;
+    --side-end: #302B40;
+    --bg: #19191E;
+    --fg: #F6F5FA;
+    --fg2: #B6B5C0;
+    --fg3: #92919B;
     --line: rgba(255, 255, 255, .08);
     --line-strong: rgba(255, 255, 255, .14);
     --fill: rgba(255, 255, 255, .06);
@@ -134,20 +140,20 @@ html[data-os=win] {
     --selected: rgba(255, 255, 255, .08);
     --track: rgba(255, 255, 255, .10);
     --seg-on: rgba(255, 255, 255, .12);
-    --surface: #1E1E1E;
-    --surface-2: #232323;
-    --float: #262626;
-    --tip: #EDEDED;
-    --tip-fg: #1C1C1C;
-    --accent: #EDEDED;
-    --on-accent: #161616;
-    --working: #A8A8A8;
-    --working-ink: #BDBDBD;
+    --surface: #222229;
+    --surface-2: #2B2B32;
+    --float: #303037;
+    --tip: #F6F5FA;
+    --tip-fg: #1D1C22;
+    --accent: #FF86B6;
+    --on-accent: #19191E;
+    --working: #46D68A;
+    --working-ink: #68DA9A;
     --needs: #D9327F;          /* white on it 4.6:1 */
-    --needs-ink: #FF7AC0;      /* 7.6:1 on bg */
+    --needs-ink: #FF86B6;      /* 7.6:1 on bg */
     --needs-tint: rgba(255, 122, 192, .13);
     --danger: #F97066;
-    --brand-ink: #FF7AC0;      /* brand text on dark: 7.58:1 on bg; buttons stay #CC2277 */
+    --brand-ink: #FF86B6;      /* brand text on dark: 7.58:1 on bg; buttons stay #C62265 */
     --room-wall: #2A2326;
     --room-floor: #332A2E;
     --room-thread: rgba(255, 122, 192, .30);
@@ -165,20 +171,22 @@ html[data-os=win] {
    one window, and with what :root derives from them, which would otherwise arrive already worked out in the light theme. */
 .hatch-look {
   color-scheme: dark;
-  --bg: #000; --fg: #EDEDED; --fg2: #A0A0A0; --fg3: #6E6E6E;
+  --bg: #000; --fg: #F6F5FA; --fg2: #B6B5C0; --fg3: #92919B;
   --line: rgba(255, 255, 255, .1); --line-strong: rgba(255, 255, 255, .16);
   --fill: rgba(255, 255, 255, .08); --fill-hover: rgba(255, 255, 255, .13); --selected: rgba(255, 255, 255, .1); --track: rgba(255, 255, 255, .12);
   --seg-on: rgba(255, 255, 255, .14); --btn: var(--fill); --btn-hover: var(--fill-hover); --bubble: var(--fill); --bubble-me: var(--fill);
-  --surface: #161616; --surface-2: #1C1C1C; --panel: #000; --card: #161616; --float: #1F1F1F; --field: #161616; --side: #000;
-  --tip: #EDEDED; --tip-fg: #1C1C1C; --accent: #EDEDED; --on-accent: #161616; --link: var(--accent); --code-bg: var(--fill);
-  --working: #A8A8A8; --working-ink: #BDBDBD; --needs: #D9327F; --needs-ink: #FF7AC0; --needs-tint: rgba(255, 122, 192, .13);
+  --surface: #19191E; --surface-2: #1D1C22; --panel: #000; --card: #19191E; --float: #1F1F1F; --field: #19191E; --side: #000;
+  --tip: #F6F5FA; --tip-fg: #1D1C22; --accent: #FF86B6; --on-accent: #19191E; --link: var(--accent); --code-bg: var(--fill);
+  --working: #46D68A; --working-ink: #68DA9A; --needs: #D9327F; --needs-ink: #FF86B6; --needs-tint: rgba(255, 122, 192, .13);
   --waiting: var(--needs); --waiting-ink: var(--needs-ink); --danger: #F97066; --rec: var(--danger);
   --blocked: var(--fg3); --blocked-ink: var(--fg2); --idle: var(--fg3); --starting: var(--fg2); --yolo: var(--fg2); --yolo-ink: var(--fg2); --fast: var(--fg2); --fast-ink: var(--fg2);
   --bug: var(--fg2); --bug-ink: var(--danger); --task: var(--fg2); --feature: var(--fg2); --ctx-calm: var(--fg3); --ctx-warm: var(--needs); --ctx-hot: var(--danger);
   --ring: color-mix(in srgb, var(--accent) 55%, transparent); --focus-ring: inset 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
-  --brand-ink: #FF7AC0; --room-thread: rgba(255, 122, 192, .30); --patch-mix: 20%; --thread-mix: 55%;
+  --brand-ink: #FF86B6; --room-thread: rgba(255, 122, 192, .30); --patch-mix: 20%; --thread-mix: 55%;
   --row-hover: color-mix(in srgb, #fff 5%, var(--side)); --row-on: color-mix(in srgb, #fff 8%, var(--side));
   --shadow-sm: none; --shadow-lg: 0 8px 24px rgba(0, 0, 0, .48), 0 0 0 1px var(--line-strong); --shadow-float: var(--shadow-lg);
+  --wash: var(--surface);
+  --glass: var(--float);
   color: var(--fg);
 }
 .hatch-look .av-acc { fill: #4E4C56; }
@@ -193,15 +201,16 @@ body {
   font: 400 13px/1.38 var(--ui);
   color: var(--fg);
   -webkit-font-smoothing: antialiased;
+  font-optical-sizing: auto; letter-spacing: -.012em;
   user-select: none;
   cursor: default;
 }
 button, input, textarea, select { font: inherit; color: inherit; }
 .grow { flex: 1; }
 .hidden { display: none !important; }
-/* the brand face: names, headlines, the room; never for text you read at length */
+/* Display typography */
 .brand-face { font-family: var(--font-brand); }
-.display { font-family: var(--font-brand); font-size: 32px; line-height: 38px; font-weight: 600; letter-spacing: -.005em; }
+.display { font-family: var(--font-brand); font-size: 32px; line-height: 38px; font-weight: 600; letter-spacing: -.032em; }
 
 /* keyboard focus gets a soft ring; mouse clicks don't */
 :focus { outline: none; }
@@ -215,8 +224,7 @@ textarea:focus-visible, input:not([type=checkbox]):focus-visible { outline: none
 ::-webkit-scrollbar-thumb:hover { background-color: var(--fg3); }
 ::-webkit-scrollbar-corner { background: transparent; }
 
-/* ---- buttons: 28px, radius 6, a quiet fill. Primary is ink, once per decision; Berry only when the decision answers
-   something that needs you (Allow, Send answer, Accept a review, Send a held hand-off). ---- */
+/* Shared buttons and decision controls. */
 .btn {
   display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-height: 28px; padding: 0 12px;
   border: 0; border-radius: var(--r-control); background: var(--fill); color: var(--fg); font-weight: 500; cursor: pointer; white-space: nowrap;
@@ -224,8 +232,8 @@ textarea:focus-visible, input:not([type=checkbox]):focus-visible { outline: none
 }
 .btn:hover { background: var(--fill-hover); }
 .btn svg { width: 15px; height: 15px; flex: none; color: var(--fg2); }
-.btn.primary { background: var(--accent); color: var(--on-accent); }
-.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 84%, var(--bg)); }
+.btn.primary { background: var(--brand); color: var(--on-brand); }
+.btn.primary:hover:not(:disabled) { background: var(--brand-hover); }
 .btn.brand-btn, .btn.primary.good, .ask-card .btn.primary, .item .actions .btn.primary { background: var(--needs); color: #fff; }
 .btn.brand-btn:hover:not(:disabled), .btn.primary.good:hover:not(:disabled), .ask-card .btn.primary:hover:not(:disabled), .item .actions .btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--needs) 88%, #000); }
 .btn.primary svg, .btn.brand-btn svg { color: inherit; }
@@ -288,7 +296,7 @@ textarea:focus-visible, input:not([type=checkbox]):focus-visible { outline: none
 .page-head {
   flex: none; position: relative; display: flex; align-items: center; gap: 16px; height: 56px;
   padding: 0 calc(16px + var(--caption-w, 0px)) 0 calc(var(--gx, 24px) + var(--lights-w, 0px));
-  border-bottom: 1px solid var(--line); background: var(--surface); container-type: inline-size; -webkit-app-region: drag;
+  border-bottom: .5px solid var(--line); background: var(--surface); container-type: inline-size; -webkit-app-region: drag;
 }
 .page-head :is(button, input, label, select, a, [role=button], .seg, .ph-glyph .av) { -webkit-app-region: no-drag; }
 .ph-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; overflow: hidden; }
@@ -297,7 +305,7 @@ textarea:focus-visible, input:not([type=checkbox]):focus-visible { outline: none
 .ph-glyph svg { width: 18px; height: 18px; }
 .ph-glyph .av { cursor: pointer; }
 /* the name keeps its width: the line beside it gives way first */
-.ph-name { flex: none; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 18px/24px var(--font-brand); color: var(--fg); }
+.ph-name { flex: none; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 19px/24px var(--font-brand); letter-spacing: -.032em; color: var(--fg); }
 .ph-name .at { font-family: var(--ui); }
 .ph-title > .tag { flex: none; }
 .ph-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--fg2); }
@@ -685,12 +693,17 @@ body:has(.tasks-view.picking:not(.hidden)) .toast { bottom: 76px; }
   background: var(--bubble); border-radius: var(--r-card); padding: 8px 12px; max-width: 100%; min-width: 0;
   font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; max-height: 22em; overflow: hidden;
 }
-/* an agent's words sit beside its face with no bubble, like a calm group chat; yours are on a quiet fill */
+/* An agent’s words sit beside its face. */
 .item.said .stack > .bubble { background: none; padding: 0; border-radius: 0; }
 /* a turn that ended without a word: CLIque's line, not the agent's */
 .bubble.wordless { color: var(--fg2); font-style: italic; }
-/* your messages: on a quiet fill, in the text colour */
-.me .bubble { background: var(--bubble-me); color: var(--fg); }
+/* Same outgoing bubble in a floating chat and a channel. Keep links, code and mentions legible. */
+.me .bubble:not(.ticket-bubble), .chat .item.mine .stack > .bubble:not(.ticket-bubble) {
+  --fg: white; --fg2: #ffedf6; --fg3: #ffe0ef; --link: white; --accent: white; --line: #ffffff38;
+  --fill: #0002; --code-bg: #0002; --line-strong: #ffffff61;
+  background: linear-gradient(168deg, #CF286C, #BA1A5A); color: white;
+  padding: 9px 15px; border-radius: 19px 19px 5px 19px;
+}
 /* long messages fold with a fade; the toggle sits under them with a chevron that turns */
 .bubble.open, .bubble:has(.canvas) { max-height: none; }
 .bubble.long { cursor: pointer; }
@@ -870,21 +883,22 @@ button.tag.go:hover, button.tag.go:focus-visible { background: var(--btn-hover);
 
 /* Needs you: docked above the message box (see needsHTML), the messages scrolling over it. One at a time: the creature
    holds up its sign and asks in its own words, its card right under them. The one berry thing in the chat. */
-.needs-queue { position: sticky; bottom: 0; z-index: 4; flex: none; margin: auto -4px 0; max-height: 72%; overflow-y: auto; border-radius: 14px; background: var(--float); user-select: none; overscroll-behavior: contain;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--needs) 42%, transparent), 0 12px 28px -14px rgba(0, 0, 0, .45), 0 16px 0 var(--panel), 0 0 0 8px var(--panel), 0 -10px 14px -6px var(--panel); } /* solid shadows under and around it hide messages scrolled into the gaps beside it, a soft one fades them out above it */
+.needs-queue { position: sticky; bottom: 0; z-index: 4; flex: none; margin: auto -4px 0; max-height: 72%; overflow-y: auto; border-radius: 21px; background: var(--wash); user-select: none; overscroll-behavior: contain;
+  box-shadow: inset 0 0 0 1px var(--line), 0 10px 24px -12px #24132933, 0 16px 0 var(--panel), 0 0 0 8px var(--panel), 0 -10px 14px -6px var(--panel); } /* solid shadows under and around it hide messages scrolled into the gaps beside it, a soft one fades them out above it */
 .needs-queue.hidden { display: none; }
 .nq-item { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px 12px 10px; }
 .nq-face { flex: none; margin: -6px 0 -4px; line-height: 0; }
 .nq-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .nq-who { display: flex; align-items: center; gap: 6px; height: 20px; min-width: 0; font-size: 12.5px; color: var(--fg2); white-space: nowrap; }
-.nq-who b { color: var(--fg); font-weight: 600; }
+.nq-who b, .nq-who .nq-verb { color: var(--needs-ink); font-weight: 600; }
+.nq-who .nq-ago { font-weight: 400; color: var(--fg2); }
 .nq-who .nq-verb { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .nq-step { margin-left: auto; display: inline-flex; align-items: center; gap: 1px; font-size: 12px; color: var(--fg3); font-variant-numeric: tabular-nums; }
 .nq-step .icon { width: 22px; height: 22px; padding: 0; }
 .nq-step .icon svg { width: 13px; height: 13px; }
 .nq-step .nq-next svg { transform: rotate(180deg); }
 /* what it asks, in its own words: the line you read first */
-.nq-say { color: var(--fg); font-size: 14px; font-weight: 600; line-height: 19px; overflow-wrap: anywhere; }
+.nq-say { color: var(--fg); font-size: 17px; font-weight: 650; letter-spacing: -.028em; line-height: 1.24; overflow-wrap: anywhere; }
 .nq-say code { font: 500 12.5px var(--mono); padding: 1px 5px; border-radius: 5px; background: var(--code-bg); }
 .nq-item .ask-card { min-width: 0; margin-top: 2px; padding: 0; border-radius: 0; background: none; box-shadow: none; }
 /* the creature has said it: the card's title and a one-line command aren't said twice */
@@ -892,11 +906,17 @@ button.tag.go:hover, button.tag.go:focus-visible { background: var(--btn-hover);
 .nq-item .ask-code.one + .ask-detail, .nq-item .ask-title + .ask-detail { margin-top: 0; }
 .nq-item .ask-card.one .ask-question { display: none; }
 .nq-item .ask-actions { margin-top: 10px; }
-.nq-item .ask-options { gap: 4px; }
-.nq-item .ask-option { flex-direction: row; align-items: center; gap: 9px; padding: 7px 34px 7px 8px; background: var(--fill); box-shadow: none; }
-.nq-item .ask-option:hover { background: var(--fill-hover); box-shadow: none; }
-.nq-item .ask-option b { flex: none; }
-.nq-item .ask-option span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nq-item .ask-options { gap: 6px; }
+.nq-item .ask-option { flex-direction: row; align-items: center; gap: 9px; padding: 10px 34px 10px 12px; background: var(--float); box-shadow: var(--lift); border-radius: 12px; }
+.nq-item .ask-option:hover { background: var(--needs-tint); box-shadow: inset 0 0 0 1px var(--needs); }
+.nq-item .ask-option b { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.nq-item .ask-option span { min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 500px) {
+  .nq-item .ask-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding: 10px 12px; text-align: left; }
+  .nq-item .ask-option b, .nq-item .ask-option span { grid-column: 1; }
+  .nq-item .ask-option .ask-key { grid-area: 1 / 2; }
+  .nq-item .ask-option.on .ask-key { visibility: hidden; }
+}
 .ask-key { flex: none; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--line-strong); font: 600 10.5px/1 var(--ui); font-variant-numeric: tabular-nums; color: var(--fg2); }
 .btn.amber { background: var(--fill); color: var(--fg); }
 .btn.amber:hover { background: var(--fill-hover); }
@@ -1228,7 +1248,7 @@ textarea.inked::selection { background: color-mix(in srgb, var(--accent) 28%, tr
 .rail-tip.on { opacity: 1; transform: translate(-50%, -100%); }
 .rail-tip small { font-weight: 500; opacity: .7; margin-left: 4px; }
 
-.input { display: flex; flex-direction: column; border-radius: var(--r-card); background: var(--field); box-shadow: inset 0 0 0 1px var(--line-strong); transition: box-shadow .2s; }
+.input { display: flex; flex-direction: column; border-radius: 23px; background: var(--float); box-shadow: var(--lift), 0 5px 20px #19112c08; transition: box-shadow .2s; }
 .input:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent); }
 .input textarea {
   display: block; width: 100%; border: 0; outline: 0; background: none; resize: none; padding: 10px 13px 4px;
@@ -1250,8 +1270,8 @@ textarea.inked::selection { background: color-mix(in srgb, var(--accent) 28%, tr
 .composer .later:hover { background: var(--btn); color: var(--fg); }
 .composer .later svg { width: 16px; height: 16px; }
 .composer.task-mode .later { visibility: hidden; }
-.send { width: 28px; height: 28px; border-radius: var(--r-control); border: 0; padding: 0; background: var(--accent); color: var(--on-accent); cursor: pointer; display: grid; place-items: center; flex: none; transition: background .2s, color .2s; }
-.send:disabled { background: var(--fill); color: var(--fg3); cursor: default; }
+.send { width: 30px; height: 30px; border-radius: 50%; border: 0; padding: 0; background: var(--brand); color: var(--on-brand); cursor: pointer; display: grid; place-items: center; flex: none; transition: background .2s, color .2s; }
+.send:disabled { opacity: .52; cursor: default; }
 .send svg { width: 15px; height: 15px; }
 /* Stop: the send button, with nothing written and someone at work here. Same size, same place. */
 .send.stop svg { width: 17px; height: 17px; }
@@ -1539,6 +1559,7 @@ html[data-fx-elsewhere] .fxp-full { display: none; } /* the floating chat: its c
 
 /* ---- avatars (ui/avatar.js) ---- */
 .av { position: relative; display: inline-block; width: var(--size); height: var(--size); flex: none; }
+.av-body { filter: drop-shadow(0 calc(var(--size) * .022) calc(var(--size) * .019) #23122224); }
 .av-in { position: absolute; inset: 0; transform-origin: 50% 96%; animation: av-breathe 3.6s ease-in-out infinite var(--delay); will-change: transform; }
 .av-in svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .av-face { transition: translate .25s var(--out); }
@@ -1552,7 +1573,7 @@ html[data-fx-elsewhere] .fxp-full { display: none; } /* the floating chat: its c
    eye. A small creature bobs by more of itself: 1.2% of it is a fraction of a pixel. */
 .av.working .av-in { animation: av-type 1.2s ease-in-out infinite var(--delay); }
 .av.small.working .av-in { animation-name: av-type-small; }
-.av.waiting .av-in { animation: av-wiggle .55s ease-in-out infinite; }
+.av.waiting .av-in { animation: av-wiggle-soft 2s ease-in-out infinite; }
 /* asleep (off, parked, or on a computer that's asleep): black and white, props and all, breathing slowly */
 .av.asleep { filter: grayscale(1); }
 .av.sleep .av-in { animation-duration: 5.5s; }
@@ -1743,3 +1764,31 @@ dialog::backdrop { background: rgba(0, 0, 0, .28); animation: fade-in var(--t-mo
 .thread-reply { flex: none; padding: 6px 12px 12px; }
 .thread-reply textarea { max-height: 140px; }
 @media (prefers-reduced-motion: reduce) { .thread-pane { animation: none; } }
+
+/* A single baseline for the normal composer. Reply previews, files, mode chips and
+   dictation retain their own rows and the same input as it grows. */
+.compose:not(.voice-on) .input:has(.to-line:empty) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: end;
+  column-gap: 4px; padding: 8px;
+  .thumbs, .reply-to { grid-column: 1 / -1; }
+  .input-bar { display: contents; }
+  .input-bar .grow { display: none; }
+  .attach { grid-area: auto / 1; align-self: end; margin-bottom: 1px; }
+  textarea { grid-column: 2; padding: 5px 3px; font-size: 14px; line-height: 20px; }
+  .mic { grid-column: 3; align-self: end; margin-bottom: 1px; }
+  .send { grid-column: 4; }
+}
+.compose:not(.voice-on) .input:has(.to-line:empty) textarea { order: 1; }
+.compose:not(.voice-on) .input:has(.to-line:empty) :is(.mic, .send) { order: 2; }
+:is(.btn, .icon, .send, .ask-option, .nv):active:not(:disabled) { opacity: .76; }
+:is(.menu, .use-pop, .msg-tools) { background: var(--glass); backdrop-filter: blur(24px) saturate(145%); }
+:is(.sheet-title, .ed-title, .ph-name, .display, .wl-ask) { letter-spacing: -.032em; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root { --glass: var(--surface); --wash: var(--surface); --side-end: var(--side-start); }
+  :is(.menu, .use-pop, .msg-tools) { backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  :root { --line: color-mix(in srgb, var(--fg) 28%, transparent); --line-strong: var(--fg2); --fg3: var(--fg2); }
+  .input, .btn, .ask-option { outline: 1px solid var(--fg2); }
+  :focus-visible { outline: 3px solid var(--accent); }
+}

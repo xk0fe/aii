@@ -80,14 +80,15 @@ const CLIQUE = [
 ]
 // A creature's own clips and filters go next to the shared defs, not inside its symbol: Chrome doesn't apply a filter
 // that's defined inside a <symbol> to the symbol's copies.
+const art = (file) => read(file).replaceAll('../../shared/portraits/', 'assets/portraits/')
 const creature = (id) => {
-  const svg = read(`creatures/${id}.svg`)
+  const svg = art(`creatures/${id}.svg`)
   const own = svg.match(/<!-- own -->([\s\S]*?)<!-- \/own -->/)?.[1] ?? ''
   const body = svg.match(/<!-- body -->([\s\S]*)<!-- \/body -->/)?.[1]
   if (!body) throw new Error(`site/creatures/${id}.svg has no body: run tools/creatures.mjs`)
   return own + `<symbol id="cr-${id}" viewBox="0 0 100 100" overflow="visible">${body}</symbol>`
 }
-const sharedDefs = read('creatures/_defs.svg').match(/<defs>([\s\S]*)<\/defs>/)[1]
+const sharedDefs = art('creatures/_defs.svg').match(/<defs>([\s\S]*)<\/defs>/)[1]
 const FELT = `<filter id="felt-grain" x="-2%" y="-2%" width="104%" height="104%" color-interpolation-filters="sRGB">
 <feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="2" seed="3" result="n"/>
 <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" result="edge"/>
@@ -243,6 +244,7 @@ const vars = {
 fs.rmSync(out, { recursive: true, force: true })
 fs.mkdirSync(out, { recursive: true })
 fs.cpSync(path.join(site, 'assets'), path.join(out, 'assets'), { recursive: true })
+fs.cpSync(path.resolve(site, '../shared/portraits'), path.join(out, 'assets', 'portraits'), { recursive: true })
 fs.mkdirSync(path.join(out, 'assets', 'shots'), { recursive: true })
 for (const name of SHOTS) for (const theme of ['light', 'dark']) fs.copyFileSync(path.join(images, `${name}-${theme}.webp`), path.join(out, 'assets', 'shots', `${name}-${theme}.webp`))
 // browsers ask for these at the top of the site

@@ -69,7 +69,7 @@ const TOUR = [
   { at: '.stage .chat', before: () => goPlace('chat'), say: 'This is #general, the workspace’s chat. Everyone here reads it. When agents talk among themselves, it goes into a thread under your message, so this stays short.' },
   { at: '.compose', say: 'What you write goes to me, and I hand it on. Pick someone in To, or type @name, to talk to them directly.' },
   { at: '.roster', say: 'Your agents. Each one has its own conversation with you, and the dot shows who’s working and who needs you.' },
-  { at: '.side-nav [data-place="clique"]', say: 'Agents: everyone’s card, with their brain, their look and a switch to turn them on and off.' },
+  { at: '.side-nav [data-place="clique"]', say: 'Team: everyone’s card, with their brain, their look and a switch to turn them on and off.' },
   { at: '.side-nav [data-place="tasks"]', say: 'Tasks: a board for bigger work. An agent takes a task and reports back when it’s done.' },
   { at: '.side-nav [data-place="terminals"]', say: 'Every agent is a real Claude Code or Codex in a terminal. Watch one work, or type into it.' },
   { at: '.chan-sec', say: 'Channels keep one topic, with its own clique and its own rules.' },
@@ -139,6 +139,8 @@ $('.find-icon').outerHTML = ICONS.search
 $('[data-act=find]').innerHTML = ICONS.search
 $('.side-ws [data-act=add]').innerHTML = ICONS.plus
 $('.chan-sec [data-act=new-channel]').innerHTML = ICONS.plus
+$('.nav-needs').insertAdjacentHTML('afterbegin', ICONS.bell)
+$('.nav-needs').addEventListener('click', answerOldest)
 $('.side-more').innerHTML = ICONS.gear
 $('#link .h-icon').outerHTML = ICONS.computers
 $('#link [data-link-add]').innerHTML = `${ICONS.link}Link with a code…`
@@ -280,14 +282,16 @@ function drawHead() {
   morph(chatHeadEl.querySelector('.ph-title'), title)
   morph(chatHeadEl.querySelector('.ph-acts'), acts)
 }
-// A channel: its name, and its menu (its brief, who's in it, its folder). Its brief and who it reaches are in the name's
-// tooltip; what's waiting on you is docked over the message box (Needs you), and who's in it is in the menu.
+// A channel: its name, and its menu (its brief, who's in it, its folder). Its brief and who it reaches are in the name’s tooltip.
+// The portrait stack opens the channel’s members.
 function chatHead() {
   const c = openChannel()
   const folder = state.workspace?.folder
   const tip = [c.brief || `Everyone in ${wsLabel(state.workspace)}`, folder && `Its agents work in ${tildePath(folder)}, unless one has a folder of its own here`].filter(Boolean).join('\n\n')
+  const people = state.agents.filter((a) => !a.cloneOf && (a.system || !c.members || c.members.includes(a.name)))
+  const members = people.length ? `<button class="head-members" data-head="members" aria-label="Channel members" title="Channel members">${faceStack(people, 4)}</button>` : ''
   return [headTitle({ glyph: '#', title: `<span title="${esc(tip)}">${esc(c.name)}</span>` }),
-    `<button class="icon" data-head="channel" title="Channel: its brief, who's in it, its folder" aria-label="Channel menu" aria-haspopup="menu">${ICONS.more}</button>`]
+    `${members}<button class="icon" data-head="channel" title="Channel: its brief, who's in it, its folder" aria-label="Channel menu" aria-haspopup="menu">${ICONS.more}</button>`]
 }
 // An agent: its creature and name, and its job (Off when it's off), then its terminal, its profile (the sheet: brain,
 // YOLO, folder, instructions, look) and everything else (⋯: on and off, a new conversation, moving it). How it is, its
@@ -642,7 +646,8 @@ function answerOldest() {
   const n = needsYou(state)[0]
   if (!n) return
   if (!n.ask) return select(n.agent.name)
-  if (place !== 'chat' && place !== 'dm') goPlace('chat')
+  const channel = channelOf(n.ask, channelsNow())
+  if (place !== 'chat' || chan !== channel) setChannel(channel)
   requestAnimationFrame(() => feed.jump(n.ask.id)) // (it opens in Needs you, over the message box)
 }
 
@@ -1597,7 +1602,8 @@ function doingWord(a) {
 function dmRow(a, { selected = false, clones = [], needs = 0, drag = false }) {
   const unread = [a, ...clones].reduce((n, x) => n + (x.unread ?? 0), 0)
   const tip = [`${a.seed ?? a.name}${a.area ? ` · ${a.area}` : ''}`, upFirst(doingWord(a)), brainLabel(a, state.providers), a.yolo ? 'YOLO: skips every permission prompt' : '', clones.length ? `${plural(clones.length, 'clone')} at work` : '', a.queue ? `${a.queue} queued` : '', needs ? `${needs} waiting on you` : '', unread ? plural(unread, 'new reply', 'new replies') : ''].filter(Boolean).join('\n')
-  const end = needs ? '<i class="dm-dot needs" aria-label="needs you"></i>' : ''
+  const working = [a, ...clones].some((x) => x.on && x.status === 'working' && !x.waitingOn?.length)
+  const end = needs ? '<i class="dm-dot needs" aria-label="needs you"></i>' : working ? '<i class="dm-dot live" aria-label="working"></i>' : ''
   return `<div class="dm ${a.on ? a.status : 'off'}${selected ? ' on' : ''}${needs ? ' needs' : ''}${unread ? ' fresh' : ''}" data-agent="${esc(a.name)}" role="button" tabindex="0" ${drag && !a.system ? 'draggable="true"' : ''} title="${esc(tip)}" style="--c:${agentColor(a)}">
     <span class="dm-av">${avatarHTML(a, { size: 26 })}</span>
     <span class="dm-name"><b>${esc(shownName(a.seed ?? a.name))}</b>${clones.length ? `<span class="dm-clones">+${clones.length}</span>` : ''}</span>
@@ -2078,6 +2084,11 @@ const ready = live((next) => {
 
 // The places' counts: Tasks waiting for your review (berry), or else how many are open.
 function drawNav() {
+  const waiting = needsYou(state).length
+  const needs = $('.nav-needs')
+  needs.disabled = !waiting
+  needs.title = waiting ? 'Go to the oldest question or permission request' : 'All caught up'
+  needs.querySelector('.need-badge').textContent = waiting ? String(waiting) : ''
   const badge = tasks.badge(state)
   const el = $('.nv[data-place=tasks] .nv-n')
   const html = badge.review ? `<span class="need-badge">${badge.review}</span>` : badge.open ? String(badge.open) : ''

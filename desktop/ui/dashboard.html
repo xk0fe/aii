@@ -30,17 +30,33 @@
     body.no-side .side { visibility: hidden; overflow: hidden; }
     body.no-side .side.leaving { position: absolute; top: 0; bottom: 0; left: 0; z-index: 3; visibility: visible; pointer-events: none; }
 
-    /* ---- the sidebar: dark in either theme, so the creatures sit on it like stickers ---- */
-    :root { --side-bg: #1B1A1F; }
-    @media (prefers-color-scheme: dark) { :root { --side-bg: #121115; } }
+    /* Inset navigation shares the light/dark palette with the workspace rail. */
+    :root { --side-bg: var(--side-start); --rail-bg: var(--surface); }
     .side {
-      --fg: #EEECF1; --fg2: #B5B1BB; --fg3: #8C8893; --line: rgba(255, 255, 255, .08); --line-strong: rgba(255, 255, 255, .16);
-      --fill: rgba(255, 255, 255, .07); --fill-hover: rgba(255, 255, 255, .12); --btn: var(--fill); --btn-hover: var(--fill-hover); --field: rgba(255, 255, 255, .08);
-      --row-hover: rgba(255, 255, 255, .06); --row-on: rgba(255, 255, 255, .12); --ring: rgba(255, 255, 255, .55); --accent: #EEECF1; --on-accent: #1B1A1F;
-      display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--side-bg); color: var(--fg); color-scheme: dark;
+      --row-hover: var(--fill); --row-on: var(--float);
+      display: flex; flex-direction: column; min-height: 0; min-width: 0;
+      margin: 7px 0 7px 7px; border-radius: 18px; overflow: hidden;
+      background: linear-gradient(165deg, var(--side-bg) 32%, color-mix(in srgb, var(--side-bg), var(--side-end)) 75%, var(--side-end));
+    }
+    body.has-rail .side { margin-left: 0; }
+    .side-nav .nv > svg { color: var(--brand-ink); }
+    .side .nv[aria-current=page], .side .dm.on { box-shadow: var(--lift); color: var(--accent); }
+    .side .nv.ch[aria-current=page], .side .nv.ch[aria-current=page] .hash { color: var(--accent); }
+    .side .nv:disabled { color: var(--fg2); cursor: default; background: none; }
+    .side .nv:disabled svg { color: var(--fg2); }
+    .side .nv .need-badge { margin-left: auto; }
+    .side .nv .need-badge:empty { display: none; }
+    .side .dm.on .dm-name b { color: var(--accent); }
+    .side .nv, .side .dm { border-radius: 10px; }
+    .side .nv:not(.fresh, [aria-current], :disabled), .side .dm:not(.off, .on) { color: var(--fg); }
+    .dm-dot.live { background: var(--working); }
+    @media (max-height: 700px) {
+      .side .side-sec { margin-top: 5px; }
+      .side .nv, .side .dm { height: 29px; }
+      .side .channels { max-height: 21vh; }
     }
     /* a Mac's traffic lights sit in the top band; on Windows the app's mark does */
-    .side-top { flex: none; height: 40px; display: flex; align-items: center; padding: 0 14px; -webkit-app-region: drag; }
+    .side-top { flex: none; height: 34px; display: flex; align-items: center; padding: 0 14px; -webkit-app-region: drag; }
     html[data-os=win] .side-top { height: 34px; }
     .app-mark { flex: none; display: grid; width: 24px; height: 18px; color: var(--fg); }
     .app-mark svg { width: 24px; height: 18px; }
@@ -50,9 +66,7 @@
     /* ---- the rail: every workspace, like Discord's servers, once there's more than one ----
        Its tile, a pill on its left edge (tall: on screen; short: new replies there), a berry count of what needs you
        there, and in black and white while it's parked. Drag one to move it; right-click for the rest. */
-    :root { --rail-bg: #121115; }
-    @media (prefers-color-scheme: dark) { :root { --rail-bg: #0B0A0D; } }
-    .rail { display: none; flex-direction: column; align-items: center; min-height: 0; background: var(--rail-bg); color: #EEECF1; color-scheme: dark; }
+    .rail { display: none; flex-direction: column; align-items: center; min-height: 0; background: var(--rail-bg); color: var(--fg); }
     body.has-rail .rail { display: flex; }
     .rail-top { flex: none; align-self: stretch; height: 44px; -webkit-app-region: drag; }
     html[data-os=win] .rail-top { height: 12px; }
@@ -67,7 +81,7 @@
     .rail-ws .rail-owner { position: absolute; left: calc(50% - 26px); bottom: -4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 10px; background: #EEECF1; color: #1E1C22; box-shadow: 0 0 0 3px var(--rail-bg); }
     .rail-ws .rail-owner svg { width: 12px; height: 12px; }
     .rail-ws.owner-off .ws-tile { opacity: .5; }
-    .rail-pill { position: absolute; left: 0; top: 50%; width: 4px; height: 8px; margin-top: -4px; border-radius: 0 4px 4px 0; background: #fff; opacity: 0; transform: scaleY(.5); transition: opacity var(--t-quick), transform var(--t-move) var(--out); }
+    .rail-pill { position: absolute; left: 0; top: 50%; width: 4px; height: 8px; margin-top: -4px; border-radius: 0 4px 4px 0; background: var(--accent); opacity: 0; transform: scaleY(.5); transition: opacity var(--t-quick), transform var(--t-move) var(--out); }
     .rail-ws.unread .rail-pill { opacity: 1; transform: none; }
     .rail-ws:hover .rail-pill { opacity: 1; transform: scaleY(2.5); }
     .rail-ws.current .rail-pill { opacity: 1; transform: scaleY(5); }
@@ -76,10 +90,10 @@
     .rail-ws.drop-before::before, .rail-ws.drop-after::after { content: ''; position: absolute; left: calc(50% - 22px); right: calc(50% - 22px); height: 3px; border-radius: 2px; background: #EEECF1; }
     .rail-ws.drop-before::before { top: -6px; }
     .rail-ws.drop-after::after { bottom: -6px; }
-    .rail-add { flex: none; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 14px; background: rgba(255, 255, 255, .07); color: #B5B1BB; cursor: pointer; transition: border-radius var(--t-move) var(--out), background var(--t-quick), color var(--t-quick); }
-    .rail-add:hover { border-radius: 11px; background: rgba(255, 255, 255, .13); color: #fff; }
+    .rail-add { flex: none; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 14px; background: var(--fill-hover); color: var(--fg2); cursor: pointer; transition: border-radius var(--t-move) var(--out), background var(--t-quick), color var(--t-quick); }
+    .rail-add:hover { border-radius: 11px; background: var(--fill-hover); color: var(--fg); }
     .rail-add svg { width: 18px; height: 18px; }
-    .rail-sep { flex: none; width: 28px; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .1); }
+    .rail-sep { flex: none; width: 28px; height: 2px; border-radius: 1px; background: var(--fill-hover); }
     .side-ws .ws-switch b { font-size: 15px; font-weight: 700; color: var(--fg); }
     .side-ws .ws-switch { padding-left: 8px; }
     .side-ws .ws-chev svg { transform: rotate(90deg); }
@@ -90,11 +104,11 @@
     .side-ws .icon svg { width: 15px; height: 15px; }
     /* the places (Agents, Tasks, Terminals, Usage) and the channels under them */
     .side-nav { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 0 8px; }
-    .nv { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--fg2); font-size: 13.5px; text-align: left; cursor: pointer; transition: background var(--t-quick), color var(--t-quick); }
+    .nv { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--fg2); font-size: 14px; text-align: left; cursor: pointer; transition: background var(--t-quick), color var(--t-quick); }
     .nv:hover { background: var(--row-hover); color: var(--fg); }
-    .nv[aria-current=page] { background: var(--row-on); color: #fff; font-weight: 600; }
+    .nv[aria-current=page] { background: var(--row-on); color: var(--fg); font-weight: 600; }
     .nv svg { width: 16px; height: 16px; flex: none; color: var(--fg3); }
-    .nv[aria-current=page] svg, .nv[aria-current=page] .hash { color: #fff; }
+    .nv[aria-current=page] svg, .nv[aria-current=page] .hash { color: var(--accent); }
     .nv .hash { width: 16px; flex: none; text-align: center; font-size: 15px; font-weight: 700; color: var(--fg3); }
     .nv-n { margin-left: auto; font-style: normal; font-size: 12px; font-weight: 500; color: var(--fg3); font-variant-numeric: tabular-nums; }
     .nv-n:empty { display: none; }
@@ -117,8 +131,8 @@
        you haven't read, berry when an agent there needs you. A long list scrolls on its own, the agents keep the rest. */
     .channels { flex: none; display: flex; flex-direction: column; gap: 1px; max-height: 34vh; overflow-y: auto; padding: 0 8px; scrollbar-width: none; }
     .nv.ch .ch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .nv.ch.fresh { color: #fff; font-weight: 600; }
-    .nv.ch.fresh .hash { color: var(--fg2); }
+    .nv.ch.fresh:not([aria-current]) { color: var(--fg); font-weight: 600; }
+    .nv.ch.fresh:not([aria-current]) .hash { color: var(--fg2); }
     .side .roster { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 12px; scrollbar-gutter: stable; }
     /* a computer's agents, once there's more than one computer: its name, folded on a click */
     .cg-label { display: flex; align-items: center; gap: 6px; height: 26px; margin-top: 6px; padding: 0 10px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--fg3); cursor: pointer; }
@@ -131,15 +145,15 @@
     .cgroup.over { background: var(--row-hover); box-shadow: inset 0 0 0 1.5px var(--fg2); }
     /* An agent: its creature, its name (and YOLO, its clones), then what needs you (berry), new replies (a quiet count)
        or how it is, in a word. Off: in black and white, dimmed. */
-    .dm { position: relative; display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 8px 0 6px; border-radius: 8px; color: var(--fg2); font-size: 13.5px; cursor: pointer; transition: background var(--t-quick); }
+    .dm { position: relative; display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 8px 0 6px; border-radius: 8px; color: var(--fg2); font-size: 14px; cursor: pointer; transition: background var(--t-quick); }
     .dm:hover { background: var(--row-hover); }
-    .dm.on { background: var(--row-on); color: #fff; }
+    .dm.on { background: var(--row-on); color: var(--fg); }
     .dm.cursor { box-shadow: inset 0 0 0 1.5px var(--fg3); }
     .dm.dragging { opacity: .5; }
     .dm-av { flex: none; width: 26px; height: 26px; display: grid; place-items: center; line-height: 0; }
     .dm-name { min-width: 0; display: flex; align-items: center; gap: 6px; }
     .dm-name b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-    .dm.needs .dm-name b, .dm.fresh .dm-name b, .dm.on .dm-name b { color: #fff; font-weight: 600; }
+    .dm.needs .dm-name b, .dm.fresh .dm-name b, .dm.on .dm-name b { color: var(--fg); font-weight: 600; }
     .dm .mark-yolo { flex: none; height: 15px; padding: 0 3px; border-radius: var(--r-tag); box-shadow: inset 0 0 0 1px var(--line-strong); font: 600 9.5px/15px var(--ui); font-style: normal; letter-spacing: .02em; color: var(--fg2); }
     .dm-clones { flex: none; font-size: 11.5px; font-weight: 500; color: var(--fg3); font-variant-numeric: tabular-nums; }
     .dm-end { margin-left: auto; flex: none; display: flex; align-items: center; gap: 6px; padding-left: 6px; }
@@ -148,7 +162,7 @@
     .dm-dot { display: block; width: 7px; height: 7px; border-radius: 50%; }
     .dm-dot.needs { background: var(--needs); }
     .dm.on .dm-word { color: var(--fg2); }
-    .dm-new { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center; background: rgba(255, 255, 255, .16); color: #fff; font: 600 11px/1 var(--ui); font-variant-numeric: tabular-nums; }
+    .dm-new { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center; background: var(--fill-hover); color: var(--fg); font: 600 11px/1 var(--ui); font-variant-numeric: tabular-nums; }
     .dm.off { color: var(--fg3); }
     .dm.off .dm-av { opacity: .75; }
     .roster-none { padding: 8px 10px; font-size: 13px; color: var(--fg3); }
@@ -159,9 +173,9 @@
     .use-line:hover { background: var(--row-hover); color: var(--fg); }
     .use-line.none { visibility: hidden; }
     .use-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
-    .use-bar { flex: 1; min-width: 24px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+    .use-bar { flex: 1; min-width: 24px; height: 4px; border-radius: 2px; background: var(--fill-hover); overflow: hidden; }
     .use-bar i { display: block; height: 100%; border-radius: 2px; background: var(--fg); }
-    .use-line.warm, .use-row.warm { color: #FF8CC6; }
+    .use-line.warm, .use-row.warm { color: var(--needs-ink); }
     :is(.use-line.warm, .use-row.warm) .use-bar i { background: var(--needs); }
     /* a row per computer: its icon and name, then its fullest account; the bars start and end together */
     .use-line.each { display: grid; grid-template-columns: 14px minmax(0, max-content) minmax(20px, 1fr) auto; column-gap: 8px; row-gap: 2px; align-content: center; height: auto; min-height: 32px; padding: 4px 8px; }
@@ -238,6 +252,12 @@
     /* a conversation's header: its switch, and the agent's YOLO next to its name as everywhere else */
     .mh-power { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--r-control); font-size: 13px; color: var(--fg2); cursor: pointer; }
     .mh-power:hover { background: var(--fill); }
+    .head-members { order: -1; display: flex; padding: 4px 8px; border: none; background: none; border-radius: 18px; cursor: pointer; }
+    .head-members:hover { background: var(--fill); }
+    .head-members .av + .av { margin-left: -2px; }
+    .page-head[data-for=chat] .ph-tools:has(.head-members) { gap: 3px; padding: 3px 5px; border-radius: 22px; box-shadow: var(--lift); }
+    .page-head[data-for=chat] .icon { border-radius: 50%; }
+    @container (max-width: 570px) { .head-members { display: none; } }
     .ph-tools .mode { height: 22px; }
     /* a channel: what's waiting on you (a berry pill that jumps to the oldest), and who's in it */
     @keyframes mh-in { from { opacity: 0; } }
@@ -665,11 +685,10 @@
     .mv-busy { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--r-control); font-size: 13px; line-height: 1.45; color: var(--fg); background: var(--needs-tint); }
 
     /* ---- the chat: a channel, or your conversation with one agent ----
-       Messages across the window, down the left like a group chat: each sender's creature beside what it said, you
-       included. What needs you is a card in the conversation (760px at most, as wide as the lines of who's at work),
+       Agent messages have a portrait on the left. Yours sit on the right. What needs you is a card in the conversation (760px at most, as wide as the lines of who's at work),
        answered where it is. */
     .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--surface); }
-    .chat .feed { flex: 1; gap: 14px; padding: 20px var(--gx, 24px) 12px; -webkit-mask-image: none; }
+    .chat .feed { flex: 1; gap: 18px; padding: 20px var(--gx, 24px) 12px; -webkit-mask-image: none; }
     .chat .composer { padding: 6px var(--gx, 24px) 18px; }
     /* Needs you, docked over the message box (common.css): as wide as the lines of who's at work, its card inside it */
     .chat .needs-queue { width: min(820px, 100%); margin: auto 0 0; }
@@ -678,10 +697,16 @@
     .chat .item.said { gap: 12px; }
     .chat .item.said .face { width: 36px; }
     .chat .item .cap { margin-bottom: 1px; font-size: 12px; }
-    .chat .item .cap .who, .chat .item .cap .you { font-size: 14px; font-weight: 700; color: var(--fg); }
+    .chat .item .cap .who, .chat .item .cap .you { font-size: 14px; font-weight: 600; color: var(--fg); }
     .chat .item .cap .to { color: var(--fg3); }
-    .chat .bubble { font-size: 14px; line-height: 1.5; }
-    .chat .item.mine .stack > .bubble { background: none; padding: 0; border-radius: 0; }
+    .chat .bubble { font-size: 15px; line-height: 1.5; }
+    .chat .item.mine { align-self: flex-end; max-width: 86%; }
+    .chat .item.mine > .face, .chat .item.mine .cap .you { display: none; }
+    .chat .item.mine > .stack { align-items: flex-end; }
+    .chat .item.mine .cap { justify-content: flex-end; margin: 0 4px 4px 0; }
+    .chat .item.mine .cap .to { overflow: hidden; text-overflow: ellipsis; color: var(--fg2); }
+    .chat .item.mine > .msg-tools { right: auto; left: 0; }
+    .chat .item.mine .bubble .who { color: inherit; }
     .chat .item.cont { margin-top: -10px; }
     .you-av { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--fg); color: var(--surface); font: 600 11px/1 var(--ui); letter-spacing: .01em; }
     .chat .feed { --gut: 36px; --gut-gap: 12px; }
@@ -696,9 +721,9 @@
     .chat .typing-row, .chat .sub-tree { max-width: 760px; } /* the line stays near its words: its dots and steps don't drift to the far edge */
     .chat .typing-row .tr-what { flex: 0 1 auto; }
     /* a question's options: one line each, its words after its label, so a card stays a glance tall */
-    .chat .ask-options { gap: 4px; }
-    .chat .ask-option { flex-direction: row; align-items: baseline; gap: 10px; padding: 7px 34px 7px 12px; }
-    .chat .ask-option b { flex: none; }
+    .chat .ask-options { gap: 7px; }
+    .chat .ask-option { flex-direction: row; align-items: baseline; gap: 10px; padding: 10px 34px 10px 12px; border-radius: 12px; }
+    .chat .ask-option b { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
     .chat .ask-option span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .chat .ask-other { margin-top: 6px; }
     .chat .ask-question { margin: 4px 0 10px; font-size: 14px; }
@@ -719,7 +744,7 @@
     .q-row { flex: none; padding: 10px 8px 0; }
     .q-row:empty, .q-row.hidden { display: none; }
     .side.fr-carrying .dm-av { visibility: hidden; } /* (the first run's creatures are on their way to these: ui/setup.js carry) */
-    .q-row .dm.working .dm-word, .q-row .dm.starting .dm-word { color: #FF7AC0; }
+
     /* what a new thing is, the first time it shows (dashboard.js hints): a small note of Q's on it, in the brand face */
     .hint-tip { position: fixed; z-index: 45; max-width: 280px; margin: 0; padding: 8px 14px; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--brand), 0 12px 30px -12px rgba(204, 34, 119, .45); color: var(--brand-ink); font: 500 15px/20px var(--font-brand); pointer-events: none; animation: hint-in .4s var(--out) both; }
     .hint-tip.leaving { opacity: 0; transition: opacity var(--t-leave) var(--in); }
@@ -781,7 +806,8 @@
         <button class="icon" data-act="add" title="New agent (⌘N)" aria-label="New agent"></button>
       </div>
       <div class="side-nav">
-        <button class="nv" data-place="clique" title="Every agent as a card: turn them on and off, edit, compare (⌘2)"><span class="nv-icon"></span><span>Agents</span><i class="nv-n"></i></button>
+        <button class="nv nav-needs" disabled><span>Needs You</span><i class="need-badge"></i></button>
+        <button class="nv" data-place="clique" title="Every agent as a card: turn them on and off, edit, compare (⌘2)"><span class="nv-icon"></span><span>Team</span><i class="nv-n"></i></button>
         <button class="nv" data-place="tasks" title="Tasks: to do, in progress, review, done (⌘3)"><span class="nv-icon"></span><span>Tasks</span><i class="nv-n"></i></button>
         <button class="nv" data-place="terminals" title="The terminals running now (⌘4)"><span class="nv-icon"></span><span>Terminals</span><i class="nv-n"></i></button>
         <button class="nv" data-place="usage" title="What Claude Code and Codex used, day by day (⌘5)"><span class="nv-icon"></span><span>Usage</span><i class="nv-n"></i></button>
@@ -794,14 +820,14 @@
       <div class="channels" role="list" aria-label="Channels"></div>
       <div class="q-row" aria-label="Q, who runs the clique"></div>
       <div class="side-sec dm-sec">
-        <span class="sec-label">Clique</span>
+        <span class="sec-label">Direct Messages</span>
         <button class="icon" data-act="find" title="Find an agent (⌘K)" aria-label="Find an agent"></button>
         <label class="find"><span class="find-icon"></span><input type="search" data-find spellcheck="false" autocomplete="off" aria-label="Find an agent"></label>
       </div>
       <div class="roster"></div>
       <footer class="side-foot">
         <button class="use-line none" data-act="usage" popovertarget="use-pop"></button>
-        <button class="icon side-more" data-act="more" title="Autopilot, Computers, Claude Code and Codex, theme" aria-label="More" aria-haspopup="menu"></button>
+        <button class="icon side-more" data-act="more" title="Autopilot, Computers, Claude Code and Codex, theme" aria-label="Settings" aria-haspopup="dialog"></button>
       </footer>
     </nav>
     <section class="center">

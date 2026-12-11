@@ -683,7 +683,7 @@ function openDashboard(focus = '') {
   showDock()
   dash = page('dashboard.html', {
     width: Math.min(1500, wa.width), height: Math.min(940, wa.height), minWidth: 980, minHeight: 560,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#161719' : '#f3f3f6', title: PRODUCT_NAME,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#222229' : '#FFFFFF', title: PRODUCT_NAME,
     // a Mac's traffic lights sit in the page's titlebar; Windows draws its window buttons over the titlebar's right end
     ...(MAC ? { titleBarStyle: 'hiddenInset' } : { titleBarStyle: 'hidden', titleBarOverlay: captionColors(), icon: WINDOWS ? WIN_ICON : path.join(dir, 'assets', 'icon.png') }),
   }, { focus })
@@ -715,7 +715,7 @@ function openDashboard(focus = '') {
 // Windows' window buttons over the dashboard's titlebar, in the titlebar's colors (--bg and --fg in ui/common.css); 45px
 // tall, so the line under the titlebar shows under them too.
 // the window buttons sit over the top of what's open, on its surface (ui/common.css --surface)
-const captionColors = () => ({ height: 45, ...(nativeTheme.shouldUseDarkColors ? { color: '#1E1E1E', symbolColor: '#f2f2f4' } : { color: '#FFFFFF', symbolColor: '#1d1d1f' }) })
+const captionColors = () => ({ height: 45, ...(nativeTheme.shouldUseDarkColors ? { color: '#222229', symbolColor: '#F6F5FA' } : { color: '#FFFFFF', symbolColor: '#1D1C22' }) })
 
 // `npm run dev` runs Electron's generic app, so give the Dock our icon each time it appears (CLIque.app has it built in).
 function showDock() {

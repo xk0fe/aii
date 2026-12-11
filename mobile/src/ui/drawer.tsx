@@ -66,10 +66,10 @@ function RailTile({ t, w, on, going, disabled, onPress }: { t: Theme; w: Workspa
 function ChannelRow({ t, c, on, unread, needs, onPress }: { t: Theme; c: Channel; on: boolean; unread: number; needs: number; onPress: () => void }) {
   const loud = on || unread > 0 || needs > 0
   return (
-    <Press onPress={onPress} style={[styles.row, on && { backgroundColor: t.fill }]} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`#${c.name}${needs ? `, ${needs} waiting for you` : ''}${unread ? `, ${unread} new` : ''}`}>
+    <Press onPress={onPress} style={[styles.row, on && { backgroundColor: t.needsTint }]} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`#${c.name}${needs ? `, ${needs} waiting for you` : ''}${unread ? `, ${unread} new` : ''}`}>
       {unread && !on ? <View style={[styles.newDot, { backgroundColor: t.fg }]} /> : null}
-      <Text style={[styles.hash, { color: loud ? t.fg2 : t.fg3 }]}>#</Text>
-      <Text style={[styles.rowName, { color: loud ? t.fg : t.fg2, fontWeight: loud ? '600' : '500' }]} numberOfLines={1}>
+      <Text style={[styles.hash, { color: on ? t.brandInk : loud ? t.fg2 : t.fg3 }]}>#</Text>
+      <Text style={[styles.rowName, { color: on ? t.brandInk : loud ? t.fg : t.fg2, fontWeight: loud ? '600' : '500' }]} numberOfLines={1}>
         {c.name}
       </Text>
       {needs ? <CountBadge t={t} n={needs} warm /> : unread ? <CountBadge t={t} n={unread} /> : null}
@@ -80,7 +80,7 @@ function ChannelRow({ t, c, on, unread, needs, onPress }: { t: Theme; c: Channel
 function AgentRow({ t, a, on, unread, now, onPress }: { t: Theme; a: Agent; on: boolean; unread: number; now: number; onPress: () => void }) {
   const line = rowLine(a, now)
   return (
-    <Press onPress={onPress} style={[styles.row, styles.dm, on && { backgroundColor: t.fill }, !a.on && { opacity: 0.6 }]} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${displayName(a.name).base}, ${line.text}${unread ? `, ${unread} new` : ''}`}>
+    <Press onPress={onPress} style={[styles.row, styles.dm, on && { backgroundColor: t.needsTint }, !a.on && { opacity: 0.6 }]} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${displayName(a.name).base}, ${line.text}${unread ? `, ${unread} new` : ''}`}>
       {unread && !on ? <View style={[styles.newDot, { backgroundColor: t.fg }]} /> : null}
       <Who t={t} kind={line.kind} size={32} ring={t.dark ? t.surface : t.page}>
         <Creature agent={a} size={32} mood="still" />
@@ -118,7 +118,7 @@ export function Drawer({ t, d, workspaces, ws, going, title, summary, here, chan
   const on = d.agents.filter((a) => a.on)
   const off = d.agents.filter((a) => !a.on)
   return (
-    <View style={[styles.wrap, { backgroundColor: t.bg, paddingTop: insets.top }]}>
+    <View style={[styles.wrap, { backgroundColor: t.sidebar, paddingTop: insets.top }]}>
       <ScrollView style={styles.rail} contentContainerStyle={styles.railInner} showsVerticalScrollIndicator={false}>
         {workspaces.map((w) => (
           <RailTile key={w.id} t={t} w={w} on={w.id === ws} going={going === w.id} disabled={away} onPress={() => (tap(), onWorkspace(w.id))} />
