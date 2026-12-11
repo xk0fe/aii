@@ -835,6 +835,17 @@ const SHOTS = {
       await sleep(900)
       await shot('usage', win)
     }
+    // The six felt portraits and the controls for building a custom one.
+    if (want('look')) {
+      win = await dashboard(theme, 'clique', { width: 1060, height: 750, reset: ['clique.collection'] })
+      await js(win, click('[data-mode=cards]'))
+      await sleep(300)
+      await js(win, click('.pcard[data-name="Iris"]'))
+      await sleep(900)
+      await js(win, click('.ed-tabs [data-tab=look]'))
+      await sleep(600)
+      await shot('look', win)
+    }
     // Two computers at once: everyone's card, this computer's agents and the linked one's, each at its own work
     if (want('machines')) {
       win = await dashboard(theme, 'clique', { width: 1060, height: 850, reset: ['clique.collection'] })

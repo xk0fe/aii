@@ -11,6 +11,7 @@ import { useClique } from '@/state/hooks'
 
 import { clock, when } from './format'
 import { Press, WsTile } from './parts'
+import { Wash } from './surface'
 import { type as typeScale, themes, type Theme } from './theme'
 
 // "Studio unreachable since 14:02", or why the computer turned us away.
@@ -42,6 +43,7 @@ export function TabHead({ t, title, sub, workspace = true }: { t: Theme; title: 
   const line = offline || connecting || (workspace ? [name, sub].filter(Boolean).join('  ·  ') : (sub ?? ''))
   return (
     <View style={[styles.head, { paddingTop: insets.top + 8, backgroundColor: t.bg }]}>
+      <Wash height="100%" />
       <View style={styles.headText}>
         <Text style={[typeScale.display, { color: t.fg }]} accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.4}>
           {title}

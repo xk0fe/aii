@@ -1,7 +1,7 @@
 // The words and pictures the screens are made of, without React: status in plain words, the creatures' own voice,
 // the clique's headline, the poses, the felt.
 import type { Agent, FeedEntry } from '@/net/types'
-import { BODIES, COLORS, moodOf, poseArt, poseOf, type Pose, type Spec } from '@/ui/avatar'
+import { avatarOf, portraitOf, BODIES, COLORS, moodOf, poseArt, poseOf, type Pose, type Spec } from '@/ui/avatar'
 import { ellipse, flatten, fuzz, fuzzy, roundRect, toPath } from '@/ui/felt'
 import { activityWords, brainLine, fileLine, reachedOver, reasonOf, statusWord, tryWords, voiceOf } from '@/ui/format'
 import { andList, headline, needsOf } from '@/ui/room'
@@ -180,7 +180,7 @@ describe('felt', () => {
   test('a path becomes its outline, curves in short steps', () => {
     const [ring] = flatten('M10 10H90V90H10Z')
     expect(ring).toEqual([[10, 10], [90, 10], [90, 90], [10, 90]])
-    const curvy = flatten(BODIES.blob.d)
+    const curvy = flatten('M21 96C10 96 4 88 8 79C1 71 5 57 17 54C16 41 29 32 42 37C48 26 64 25 71 35C85 33 95 45 90 57C98 63 98 77 90 83C93 91 88 96 80 96Z')
     expect(curvy).toHaveLength(1)
     expect(curvy[0].length).toBeGreaterThan(80)
     expect(flatten('M0 0l10 0l0 10z m20 20 h5 v5 z')).toEqual([[[0, 0], [10, 0], [10, 10]], [[20, 20], [25, 20], [25, 25]]])
@@ -219,5 +219,18 @@ describe('files an agent attached', () => {
     expect(fileLine({ name: 'shot.png', kind: 'image', size: 900 })).toBe('Picture · 900 B')
     expect(fileLine({ name: 'report.pdf', kind: 'file', size: 1536 })).toBe('PDF · 1.5 KB')
     expect(fileLine({ name: 'Makefile', kind: 'file', size: 10 })).toBe('File · 10 B')
+  })
+})
+
+describe('felt portraits', () => {
+  test('the demo and the coordinator keep their portraits after renaming', () => {
+    for (const a of store.agents) {
+      const name = a.name.split('@')[0].toLowerCase()
+      if (!['ada', 'iris', 'theo', 'milo', 'june'].includes(name)) continue
+      const spec = avatarOf({ ...a, name: 'renamed' })
+      expect(portraitOf(spec)).toBe(name)
+      expect(portraitOf({ ...spec, cheeks: !spec.cheeks })).toBeUndefined()
+    }
+    expect(portraitOf({ body: 'bean', color: 'pink', eyes: 'sparkle', mouth: 'smile', hat: 'none', cheeks: true })).toBe('q')
   })
 })

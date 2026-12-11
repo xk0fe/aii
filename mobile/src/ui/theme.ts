@@ -1,49 +1,46 @@
-// CLIque's look on the phone, light and dark, following the system: the calm v1 tokens (neutral greys, one accent for
-// selection and links, status colours only where status is the message) and the v2 brand layer on top (Berry for
-// primary buttons and brand moments, Fredoka for display type, felt for the creatures' patches).
-// The values are the design's (mock/tokens.css, phone section, and mock/brand-v2.css).
+// System typography, berry actions and cool grouped surfaces throughout the phone app.
 import { Platform, useColorScheme } from 'react-native'
 
 const light = {
   dark: false,
-  bg: '#F2F2F7',
+  wash: '#FFE1ED',
+  sidebar: '#EBE9F5',
+  bg: '#F3F3F8',
   page: '#FFFFFF', // where you read: the chat
   surface: '#FFFFFF',
-  fg: '#1C1C1C',
-  fg2: '#6B6B6B', // the lowest contrast any text you have to read uses
-  fg3: '#9A9A9A', // icons, placeholders and disabled only
+  fg: '#1D1C22',
+  fg2: '#676571', // the lowest contrast any text you have to read uses
+  fg3: '#767480', // icons, placeholders and disabled only
   line: 'rgba(60,60,67,0.14)',
   lineStrong: 'rgba(0,0,0,0.14)',
   fill: 'rgba(120,120,128,0.12)', // secondary buttons, fields, code
   fillPressed: 'rgba(120,120,128,0.2)',
-  accent: '#007AFF', // selection and links; primary buttons are the brand's
+  accent: '#BB1B5B', // selection and links; primary buttons are the brand's
   working: '#1F9D55', // dots
   workingInk: '#1A7F45',
-  waiting: '#D97706', // the needs-you dot
-  waitingInk: '#B45309', // needs-you text (#D97706 is 3.2:1 on white, this is 5:1)
-  needsTint: 'rgba(217,119,6,0.10)',
+  waiting: '#C62265', // the needs-you dot
+  waitingInk: '#AD1956',
+  needsTint: 'rgba(198,34,101,0.10)',
   danger: '#D92D20',
-  ctxWarm: '#D97706',
+  ctxWarm: '#C62265',
   ctxHot: '#D92D20',
   // brand
-  brand: '#CC2277', // Berry: white on it is 5.17:1
+  brand: '#C62265',
   onBrand: '#FFFFFF',
-  brandInk: '#CC2277', // brand text
-  patchMix: 0.13, // a creature's felt patch: this much of its colour in the surface
-  threadMix: 0.46, // and its stitch
+  brandInk: '#C62265', // brand text
   // older names the screens use, now on the tokens above
   btn: 'rgba(120,120,128,0.12)',
   btnPressed: 'rgba(120,120,128,0.2)',
   card: '#FFFFFF',
-  panel: '#F2F2F7',
+  panel: '#F3F3F8',
   field: 'rgba(120,120,128,0.12)',
   codeBg: 'rgba(120,120,128,0.12)',
   track: 'rgba(0,0,0,0.08)',
-  link: '#007AFF',
-  idle: '#9A9A9A',
-  starting: '#9A9A9A',
-  blocked: '#9A9A9A',
-  blockedInk: '#6B6B6B',
+  link: '#BB1B5B',
+  idle: '#767480',
+  starting: '#767480',
+  blocked: '#767480',
+  blockedInk: '#676571',
 }
 
 export type Theme = typeof light
@@ -51,40 +48,40 @@ export type Theme = typeof light
 const dark: Theme = {
   ...light,
   dark: true,
-  bg: '#000000',
-  page: '#000000',
-  surface: '#1C1C1E',
-  fg: '#EDEDED',
-  fg2: '#A0A0A0',
-  fg3: '#6E6E6E',
+  wash: '#402539',
+  sidebar: '#292733',
+  bg: '#19191E',
+  page: '#19191E',
+  surface: '#292931',
+  fg: '#F6F5FA',
+  fg2: '#B6B5C0',
+  fg3: '#92919B',
   line: 'rgba(84,84,88,0.6)',
   lineStrong: 'rgba(255,255,255,0.16)',
   fill: 'rgba(118,118,128,0.24)',
   fillPressed: 'rgba(118,118,128,0.32)',
-  accent: '#0A84FF',
+  accent: '#FF86B6',
   working: '#3DD68C',
   workingInk: '#3DD68C',
-  waiting: '#F5A524',
-  waitingInk: '#F5A524',
-  needsTint: 'rgba(245,165,36,0.14)',
+  waiting: '#FF86B6',
+  waitingInk: '#FF86B6',
+  needsTint: 'rgba(255,134,182,0.14)',
   danger: '#F97066',
-  ctxWarm: '#F5A524',
+  ctxWarm: '#FF86B6',
   ctxHot: '#F97066',
-  brandInk: '#FF7AC0', // 7.58:1 on the background
-  patchMix: 0.2,
-  threadMix: 0.55,
+  brandInk: '#FF86B6',
   btn: 'rgba(118,118,128,0.24)',
   btnPressed: 'rgba(118,118,128,0.32)',
-  card: '#1C1C1E',
-  panel: '#000000',
+  card: '#292931',
+  panel: '#19191E',
   field: 'rgba(118,118,128,0.24)',
   codeBg: 'rgba(118,118,128,0.24)',
   track: 'rgba(255,255,255,0.1)',
-  link: '#0A84FF',
-  idle: '#6E6E6E',
-  starting: '#6E6E6E',
-  blocked: '#6E6E6E',
-  blockedInk: '#A0A0A0',
+  link: '#FF86B6',
+  idle: '#92919B',
+  starting: '#92919B',
+  blocked: '#92919B',
+  blockedInk: '#B6B5C0',
 }
 
 export const themes = { light, dark }
@@ -103,9 +100,9 @@ export const fonts = {
 }
 
 // iOS's Dynamic Type styles at their default size, nothing else (the system scales them with the reader's setting).
-// One display size per screen, in the brand face: a screen's title.
+// One display size per screen for the title.
 export const type = {
-  display: { fontFamily: fonts.brand, fontSize: 28, lineHeight: 34 },
+  display: { fontSize: 30, lineHeight: 37, fontWeight: '700', letterSpacing: -0.95 },
   largeTitle: { fontSize: 34, lineHeight: 41, fontWeight: '600' },
   title: { fontSize: 28, lineHeight: 34, fontWeight: '600' },
   title3: { fontSize: 20, lineHeight: 25, fontWeight: '600' },
@@ -116,4 +113,4 @@ export const type = {
 } as const
 
 // Shapes: controls, cards and rows, sheets.
-export const radius = { control: 10, card: 14, sheet: 28 }
+export const radius = { control: 14, card: 22, sheet: 30 }

@@ -1,4 +1,4 @@
-// Plush little creatures, one per agent. Pure SVG: a fuzzy felt body (filtered) under a crisp face.
+// Plush little creatures, one per agent. Local wool portraits with editable faces and accessories.
 // An avatar is a spec { body, color, eyes, mouth, hat, cheeks }; agents without one get a stable random one from their name.
 // From 64px up a creature can act out its status with a felt prop (a pose: poseOf below). The dark felt accessories
 // (the beret, the headphones) carry class="av-acc" / "av-acc-line", so dark mode can lift them (common.css).
@@ -12,43 +12,47 @@ const COLORS = {
   pink: '#ff45a8', red: '#ff5252', purple: '#8b5cf6', lilac: '#c38bff', peach: '#ffa27f', teal: '#16b9c6',
 }
 
-// Each body: outline path, optional extra shapes (ears, eye bumps), and where its face and head-top sit (100x100 box).
+// Face and accessory anchors on the wool bodies in shared/portraits (100 × 100).
 const BODIES = {
   blob: {
-    d: 'M21 96C10 96 4 88 8 79C1 71 5 57 17 54C16 41 29 32 42 37C48 26 64 25 71 35C85 33 95 45 90 57C98 63 98 77 90 83C93 91 88 96 80 96Z',
     eyes: [[40, 67], [60, 67]], mouth: [50, 77], top: [55, 31],
   },
   frog: {
-    d: 'M9 96C7 73 24 57 50 57C76 57 93 73 91 96Z',
-    extra: '<circle cx="31" cy="54" r="14.5"/><circle cx="69" cy="54" r="14.5"/>',
     eyes: [[31, 52], [69, 52]], mouth: [50, 80], top: [50, 41], wide: true,
   },
   drop: {
-    d: 'M50 25C61 25 91 65 91 81C91 92 80 96 50 96C20 96 9 92 9 81C9 65 39 25 50 25Z',
     eyes: [[41, 70], [59, 70]], mouth: [50, 80], top: [50, 27],
   },
   heart: {
-    d: 'M50 95C33 85 8 71 8 50C8 34 19 25 31 25C40 25 46 30 50 37C54 30 60 25 69 25C81 25 92 34 92 50C92 71 67 85 50 95Z',
     eyes: [[38, 55], [62, 55]], mouth: [50, 65], top: [69, 27],
   },
   bean: {
-    d: 'M31 96C19 96 17 88 17 72V51C17 32 31 19 50 19C69 19 83 32 83 51V72C83 88 81 96 69 96Z',
     eyes: [[40, 53], [60, 53]], mouth: [50, 63], top: [50, 20],
   },
   mochi: {
-    d: 'M5 96C5 71 25 51 50 51C75 51 95 71 95 96Z',
     eyes: [[37, 76], [63, 76]], mouth: [50, 84], top: [50, 51], wide: true,
   },
   cat: {
-    d: 'M12 96C10 77 15 63 22 57L19 31L39 45C46 43 54 43 61 45L81 31L78 57C85 63 90 77 88 96Z',
     eyes: [[39, 67], [61, 67]], mouth: [50, 76], top: [50, 43],
   },
   bunny: {
-    d: 'M14 96C12 75 28 59 50 59C72 59 88 75 86 96Z',
-    extra: '<ellipse cx="38" cy="38" rx="8.5" ry="22" transform="rotate(-12 38 38)"/><ellipse cx="62" cy="38" rx="8.5" ry="22" transform="rotate(12 62 38)"/>',
     eyes: [[40, 77], [60, 77]], mouth: [50, 85], top: [50, 59],
   },
 }
+
+// Match the entire look so that importing, cloning and renaming keep the portrait.
+// Changing even one detail switches to the editable layers on the same body.
+const FELT_LOOKS = {
+  q: { body: 'bean', color: 'pink', eyes: 'sparkle', mouth: 'smile', hat: 'none', cheeks: true },
+  iris: { body: 'heart', color: 'pink', eyes: 'sparkle', mouth: 'smile', hat: 'flower', cheeks: true },
+  milo: { body: 'cat', color: 'sky', eyes: 'happy', mouth: 'cat', hat: 'party', cheeks: true },
+  june: { body: 'bunny', color: 'peach', eyes: 'happy', mouth: 'smile', hat: 'bow', cheeks: true },
+  ada: { body: 'blob', color: 'mint', eyes: 'dot', mouth: 'none', hat: 'glasses', cheeks: false },
+  theo: { body: 'frog', color: 'lime', eyes: 'googly', mouth: 'grin', hat: 'none', cheeks: false },
+}
+const lookKey = (s) => [s.body, s.color, s.eyes, s.mouth, s.hat, s.cheeks].join(' ')
+const portraits = new Map(Object.entries(FELT_LOOKS).map(([name, spec]) => [lookKey(spec), name]))
+const portraitOf = (spec) => portraits.get(lookKey(spec))
 
 const EYES = {
   dot: (x, y) => `<ellipse cx="${x}" cy="${y}" rx="3.8" ry="5" fill="${INK}"/><circle cx="${x - 1.2}" cy="${y - 1.9}" r="1.35" fill="#fff"/>`,
@@ -139,12 +143,16 @@ function randomAvatar() {
   return { ...spec, hat: any(PARTS.hat), mouth: any(PARTS.mouth) }
 }
 
+const portraitRoot = '../node_modules/clique-shared/portraits'
+const feltImage = (name) => `<image href="${portraitRoot}/${name}.png" width="100" height="100"/>`
+
 // The SVG filter + gradients are shared by every avatar on the page.
 function ensureDefs() {
   if (document.getElementById('av-defs')) return
   document.body.insertAdjacentHTML(
     'afterbegin',
     `<svg id="av-defs" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      ${PARTS.body.map((name) => `<mask id="av-${name}" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">${feltImage(name + '-mask')}</mask>`).join('')}
       <filter id="av-fuzz" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">
         <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4" result="n"/>
         <feDisplacementMap in="SourceGraphic" in2="n" scale="4.2" xChannelSelector="R" yChannelSelector="G" result="fuzz"/>
@@ -296,11 +304,12 @@ function poseLayers(pose, b, body, color, fuzz, size) {
 // they land on the same pixels as before (see common.css).
 function creatureHTML(agent, size, mood, pose) {
   const s = avatarOf(agent)
-  const b = BODIES[s.body] ?? BODIES.blob
+  const b = Object.hasOwn(BODIES, s.body) ? BODIES[s.body] : BODIES.blob
   const color = COLORS[s.color] ?? s.color
   const asleep = mood === 'sleep'
   const fuzz = size >= 40 ? 'filter="url(#av-fuzz)"' : ''
-  const shape = `${b.extra ?? ''}<path d="${b.d}"/>`
+  const portrait = !asleep && portraitOf(s)
+  const body = Object.hasOwn(BODIES, s.body) ? s.body : 'blob'
   const look = asleep ? 'sleepy' : EYES[s.eyes] ? s.eyes : 'dot'
   const eye = EYES[look]
   const [[x1, y1], [x2, y2]] = b.eyes
@@ -317,14 +326,16 @@ function creatureHTML(agent, size, mood, pose) {
   const sig = hash(JSON.stringify([s, mood, size, pose ?? '', grey])) // lets morph() keep a running avatar untouched
   const p = pose ? poseLayers(pose, b, s.body, color, fuzz, size) : null
   const layer = (cls, inner) => (inner ? `<svg viewBox="0 0 100 100" class="av-prop ${cls}" aria-hidden="true">${inner}</svg>` : '')
-  let figure = `<svg viewBox="0 0 100 100" class="av-body" aria-hidden="true">
-        <ellipse cx="50" cy="97.5" rx="33" ry="3.2" fill="#000" opacity=".22"/>
-        <g ${fuzz}>
-          <g fill="${color}">${shape}</g><g fill="url(#av-hi)">${shape}</g><g fill="url(#av-lo)">${shape}</g>
-          ${HATS[s.hat]?.(b.top, b) ?? ''}
-        </g>
-      </svg>
-      ${cheeks ? `<svg viewBox="0 0 100 100" class="av-face" aria-hidden="true">${cheeks}</svg>` : ''}${eyes}${over ? `<svg viewBox="0 0 100 100" class="av-face" aria-hidden="true">${over}</svg>` : ''}`
+  const wool = portrait ? feltImage(portrait) : `
+        <rect width="100" height="100" fill="${color}" mask="url(#av-${body})"/>
+        ${feltImage(body)}
+        <g ${fuzz}>${HATS[s.hat]?.(b.top, b) ?? ''}</g>`
+  let figure = `<svg viewBox="0 0 100 100" class="av-body" aria-hidden="true">${wool}</svg>`
+  if (!portrait) {
+    if (cheeks) figure += `<svg viewBox="0 0 100 100" class="av-face" aria-hidden="true">${cheeks}</svg>`
+    figure += eyes
+    if (over) figure += `<svg viewBox="0 0 100 100" class="av-face" aria-hidden="true">${over}</svg>`
+  }
   if (p) {
     figure = `<span class="av-fig" style="transform:translate(${+p.dx.toFixed(2)}%, ${+p.dy.toFixed(2)}%) rotate(${p.rot ?? 0}deg) scale(${p.s})">${figure}</span>`
     if (p.clip) figure = `<span class="av-clip" style="clip-path:inset(-40% -40% ${p.clip}% -40%)">${figure}</span>`

@@ -16,6 +16,7 @@ page, `privacy.html`, `support.html` and a 404 page, in light and dark (followin
 | `assets/` | styles, the Fredoka font (and its licence), icons, the link-preview picture |
 | `../docs/images/` | the screenshots: the README's own pictures (`SHOTS` in `build.mjs` names the ones the site uses) |
 | `creatures/` | the demo clique as SVGs, drawn by the app's own avatar code |
+| `../shared/portraits/` | the local felt artwork used by desktop, mobile and the site |
 | `tools/` | `creatures.mjs` redraws the creatures, `icons.mjs` the icons and `og.png` |
 
 ## See it on your computer

@@ -7,6 +7,7 @@ read; filling the stores in does.
 - [privacy.md](privacy.md): App Privacy and Data safety answers, permissions, with the code they're based on
 - [review.md](review.md): age ratings, App Review notes (the demo clique), Play's App access
 - [screenshots/iphone-6.9/](screenshots/iphone-6.9/): iPhone 6.9" (1320 x 2868), light, from the demo clique (App Store Connect scales them down for the smaller iPhones)
+- [screenshots/android/](screenshots/android/) shows the same demo on an Android 16 emulator at 1080 × 2400 in light mode.
 
 ## What's set in the app already
 
@@ -56,8 +57,5 @@ The app does its own encryption, with standard published algorithms (X25519, HKD
 
 ## Not done here
 
-- **Android build and screenshots.** The Android SDK is on an external drive that wasn't mounted, so there's no local
-  APK/AAB and no emulator screenshots yet. `npx expo prebuild --platform android` was checked (manifest, version,
-  adaptive icon, fonts); to finish: mount the SDK, `npx expo run:android --variant release` (signed with the debug key),
-  open the demo on Pixel_6_API_36 and take the same five screens.
+- **Android release build.** The screenshots use a local arm64 debug build. A signed release bundle for Google Play still needs the final package name and signing credentials.
 - The accounts, the store records, the support and privacy URLs, the support email.

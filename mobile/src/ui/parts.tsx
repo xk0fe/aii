@@ -193,8 +193,8 @@ export function Faces({ faces, size = 20, max = 4 }: { faces: (Face | Agent)[]; 
 export function CountBadge({ t, n, warm }: { t: Theme; n: number; warm?: boolean }) {
   if (!n) return null
   return (
-    <View style={[styles.badge, { backgroundColor: warm ? t.waiting : t.accent, borderColor: t.panel }]}>
-      <Text style={[styles.badgeText, { color: warm ? '#241500' : '#fff' }]}>{n > 9 ? '9+' : n}</Text>
+    <View style={[styles.badge, { backgroundColor: warm ? t.brand : t.fg2, borderColor: t.panel }]}>
+      <Text style={[styles.badgeText, { color: warm || !t.dark ? '#fff' : t.bg }]}>{n > 9 ? '9+' : n}</Text>
     </View>
   )
 }
@@ -214,8 +214,8 @@ export function Pill({ t, kind, text }: { t: Theme; kind: string; text: string }
 
 const styles = StyleSheet.create({
   // thumb-sized: 50pt, 44pt where space is short; they grow with the text size
-  button: { minHeight: 50, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  buttonSmall: { minHeight: 44, paddingHorizontal: 12, borderRadius: 10 },
+  button: { minHeight: 52, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  buttonSmall: { minHeight: 44, paddingHorizontal: 12, borderRadius: 22 },
   buttonStart: { alignItems: 'flex-start' },
   buttonInner: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   buttonText: { fontSize: 17, lineHeight: 22, fontWeight: '600', flexShrink: 1 },

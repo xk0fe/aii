@@ -29,8 +29,8 @@ const Row = memo(function Row({ t, a, kind, helpers, clones, providers, now, fir
   return (
     <Press onPress={() => open(a)} style={styles.row} accessibilityRole="button" accessibilityLabel={spoken(a, kind, now, who)} accessibilityHint="Opens what you can do with it">
       {first ? null : <View style={[styles.sep, { backgroundColor: t.line }]} />}
-      <Who t={t} kind={a.on ? (a.status === 'waiting' ? 'waiting' : a.status === 'working' && !a.waitingOn?.length ? 'working' : '') : ''} size={44}>
-        <Creature agent={a} size={44} mood="still" />
+      <Who t={t} kind={a.on ? (a.status === 'waiting' ? 'waiting' : a.status === 'working' && !a.waitingOn?.length ? 'working' : '') : ''} size={48}>
+        <Creature agent={a} size={48} mood="still" />
       </Who>
       <View style={styles.text}>
         <View style={styles.l1}>
@@ -59,7 +59,7 @@ const Row = memo(function Row({ t, a, kind, helpers, clones, providers, now, fir
 export default function CliqueScreen() {
   const t = useTheme()
   const insets = useSafeAreaInsets()
-  const { client, state } = useClique()
+  const { client, state, link } = useClique()
   const d = useDerived(state)
   const now = useNow(30000)
   const focused = useIsFocused()
@@ -83,21 +83,27 @@ export default function CliqueScreen() {
     }
     return [...out].filter(([, list]) => list.length).map(([slug, list]) => {
       const c = computers.find((x) => x.slug === slug)
-      return { slug, name: c?.name ?? list[0].homeName ?? (slug || client?.macName || 'This computer'), offline: c ? !c.online : false, list }
+      return { slug, name: c?.name ?? list[0].homeName ?? (slug || client?.macName || 'This computer'), online: link.status === 'online' ? c?.online : undefined, list }
     })
-  }, [state?.computers, shown, client?.macName])
+  }, [state?.computers, shown, client?.macName, link.status])
 
   return (
     <MotionContext.Provider value={moving}>
       <View style={{ flex: 1, backgroundColor: t.bg }}>
-        <TabHead t={t} title="Clique" sub={state ? head.title : ''} />
+        <TabHead t={t} title="Team" sub={state ? head.title : ''} />
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}>
           {sections.map((s) => (
             <View key={s.slug || 'here'}>
-              <Text style={[styles.section, { color: t.fg }]} accessibilityRole="header">
-                {s.name}
-                {s.offline ? <Text style={{ color: t.fg2, fontWeight: '400' }}>{'  Offline'}</Text> : null}
-              </Text>
+              <View style={styles.section}>
+                <Icon name="mac" size={16} color={t.fg2} />
+                <Text style={[styles.computer, { color: t.fg }]} accessibilityRole="header" numberOfLines={1}>{s.name}</Text>
+                {s.online !== undefined ? (
+                  <>
+                    <View style={[styles.dot, { backgroundColor: s.online ? t.working : t.fg3 }]} />
+                    <Text style={[styles.since, { color: t.fg2 }]}>{s.online ? 'Connected' : 'Offline'}</Text>
+                  </>
+                ) : null}
+              </View>
               <View style={[styles.group, { backgroundColor: t.surface }]}>
                 {s.list.map((a, i) => (
                   <Row key={a.name} t={t} a={a} kind={asks.get(a.name)} helpers={(a.subs ?? []).filter((x) => !x.ended).length} clones={(d.clones.get(a.name) ?? []).filter((c) => c.on && c.status !== 'off').length} providers={state?.providers} now={now} first={i === 0} />
@@ -113,16 +119,18 @@ export default function CliqueScreen() {
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 16 },
-  section: { fontSize: 13, lineHeight: 18, fontWeight: '600', paddingHorizontal: 4, paddingTop: 12, paddingBottom: 6 },
-  group: { borderRadius: 14, overflow: 'hidden' },
+  section: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, paddingTop: 14, paddingBottom: 9 },
+  computer: { fontSize: 16, lineHeight: 20, fontWeight: '600', flex: 1 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  group: { borderRadius: 22, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 14, paddingVertical: 10 },
   sep: { position: 'absolute', top: 0, left: 70, right: 0, height: StyleSheet.hairlineWidth },
   text: { flex: 1, minWidth: 0 },
   l1: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  name: { fontSize: 16, lineHeight: 21, fontWeight: '600', flexShrink: 1 },
+  name: { fontSize: 17, letterSpacing: -0.32, lineHeight: 22, fontWeight: '600', flexShrink: 1 },
   end: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 8 },
   since: { fontSize: 13, lineHeight: 18 },
-  l2: { fontSize: 14, lineHeight: 19 },
+  l2: { fontSize: 15, lineHeight: 20 },
   needs: { fontWeight: '500' },
   l3: { fontSize: 13, lineHeight: 18 },
 })

@@ -117,7 +117,7 @@ export function Composer({ t, agents, convo, channel, place, disabled, backgroun
           ))}
         </Animated.View>
       ) : null}
-      <View style={[styles.box, { backgroundColor: t.field, borderColor: error ? t.danger : 'transparent' }]}>
+      <View style={[styles.box, { backgroundColor: t.surface, borderColor: error ? t.danger : t.line }]}>
         <TextInput
           ref={input}
           value={text}
@@ -151,13 +151,13 @@ export function Composer({ t, agents, convo, channel, place, disabled, backgroun
 
 const styles = StyleSheet.create({
   wrap: { paddingTop: 4, paddingBottom: 6 },
-  box: { flexDirection: 'row', alignItems: 'flex-end', marginHorizontal: 12, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth * 2, paddingLeft: 16, paddingRight: 5, paddingVertical: 4, minHeight: 44 },
+  box: { flexDirection: 'row', alignItems: 'flex-end', marginHorizontal: 14, borderRadius: 26, boxShadow: '0 3px 12px #170f2112', borderWidth: StyleSheet.hairlineWidth * 2, paddingLeft: 16, paddingRight: 7, paddingVertical: 7, minHeight: 50 },
   input: { flex: 1, fontSize: 17, lineHeight: 22, maxHeight: 132, paddingTop: 7, paddingBottom: 7 },
   at: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
   atText: { fontSize: 18, lineHeight: 22, fontWeight: '500' },
   send: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
   error: { fontSize: 13, marginHorizontal: 18, marginTop: 6 },
-  picker: { position: 'absolute', left: 12, right: 12, bottom: '100%', marginBottom: 6, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth * 2, paddingVertical: 6, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
+  picker: { position: 'absolute', left: 12, right: 12, bottom: '100%', marginBottom: 6, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth * 2, paddingVertical: 6, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
   pick: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 7 },
   pickText: { flex: 1 },
   pickName: { fontSize: 15, fontWeight: '600' },

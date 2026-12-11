@@ -4,7 +4,7 @@
 // paste and Check again; once one is, the clique invites you to make its first agent. "Claude Code and Codex…" in the ⋯
 // menu shows the same screen any time. Add provider… (here, and in the model picker) adds GLM or Ollama, which the
 // picker offers only once added (state.providers[id].added, core/providers.js).
-/* global clique, esc, morph, avatarHTML, oops, errorLine, ON_WINDOWS, foldHTML, PRODUCT_NAME, store, ICONS, tildePath, pathParts */
+/* global FELT_LOOKS, clique, esc, morph, avatarHTML, oops, errorLine, ON_WINDOWS, foldHTML, PRODUCT_NAME, store, ICONS, tildePath, pathParts */
 
 let setupScreen = null // the dashboard's, once mounted: the model picker (ui/collection.js) opens Add provider… with it
 function openAddProvider() {
@@ -57,16 +57,16 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
   // told), and three things to ask first (ui/dashboard.js offers them in an empty #general).
   const WORK = [
     { id: 'software', label: 'Software', for: 'software', clique: [
-      { name: 'Ada', job: 'Builds and fixes', area: 'Builder: features, fixes and refactors across the codebase', avatar: look('blob', 'mint', 'sparkle') },
-      { name: 'Theo', job: 'Tests and reviews', area: 'Tester and reviewer: writes and runs the tests, and reviews changes before they land', avatar: look('frog', 'lime', 'googly', false) },
-      { name: 'Iris', job: 'Designs the screens', area: 'Designer: UI and UX, layouts, styles and the words on screen', avatar: look('heart', 'lilac', 'happy') },
-      { name: 'June', job: 'Writes the docs', area: 'Writer: docs, release notes and copy', avatar: look('bunny', 'peach', 'dot') },
+      { name: 'Ada', job: 'Builds and fixes', area: 'Builder: features, fixes and refactors across the codebase', avatar: FELT_LOOKS.ada },
+      { name: 'Theo', job: 'Tests and reviews', area: 'Tester and reviewer: writes and runs the tests, and reviews changes before they land', avatar: FELT_LOOKS.theo },
+      { name: 'Iris', job: 'Designs the screens', area: 'Designer: UI and UX, layouts, styles and the words on screen', avatar: FELT_LOOKS.iris },
+      { name: 'June', job: 'Writes the docs', area: 'Writer: docs, release notes and copy', avatar: FELT_LOOKS.june },
     ], starters: ['Look around this project and tell me what you see', 'Find something small to fix, and fix it', 'Write a README for this project'] },
     { id: 'design', label: 'Design', for: 'design', clique: [
-      { name: 'Iris', job: 'Explores directions', area: 'Explorer: sketches several directions for a screen or a flow before one is chosen', avatar: look('heart', 'lilac', 'happy') },
-      { name: 'Milo', job: 'Builds the screens', area: 'Maker: turns the chosen direction into finished screens, components and assets', avatar: look('cat', 'sky', 'sparkle') },
-      { name: 'June', job: 'Writes the words', area: 'Writer: labels, messages and every word on screen', avatar: look('bunny', 'peach', 'dot') },
-      { name: 'Theo', job: 'Checks every detail', area: 'Checker: contrast, spacing, consistency and whether everyone can use it', avatar: look('frog', 'lime', 'googly', false) },
+      { name: 'Iris', job: 'Explores directions', area: 'Explorer: sketches several directions for a screen or a flow before one is chosen', avatar: FELT_LOOKS.iris },
+      { name: 'Milo', job: 'Builds the screens', area: 'Maker: turns the chosen direction into finished screens, components and assets', avatar: FELT_LOOKS.milo },
+      { name: 'June', job: 'Writes the words', area: 'Writer: labels, messages and every word on screen', avatar: FELT_LOOKS.june },
+      { name: 'Theo', job: 'Checks every detail', area: 'Checker: contrast, spacing, consistency and whether everyone can use it', avatar: FELT_LOOKS.theo },
     ], starters: ['Look at what’s in this folder and tell me what you see', 'Show me two better versions of one screen', 'Check everything here for consistency'] },
     { id: 'writing', label: 'Writing', for: 'writing', clique: [
       { name: 'Nora', job: 'Drafts', area: 'Drafter: writes first drafts from notes, outlines and what’s already in the folder', avatar: look('blob', 'mint', 'sparkle') },
@@ -417,7 +417,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
   const THINK = '<span class="su-think" aria-hidden="true"><i style="--n:0"></i><i style="--n:1"></i><i style="--n:2"></i></span>'
 
   // The clique from the app's icon: Q in front (core/system-agent.js), the blue one and the green one behind him.
-  const Q = { name: 'Q', avatar: { body: 'bean', color: 'pink', eyes: 'sparkle', mouth: 'smile', hat: 'none', cheeks: true }, status: 'idle' }
+  const Q = { name: 'Q', avatar: FELT_LOOKS.q, status: 'idle' }
   const BLUE = { name: 'Blue', avatar: { body: 'blob', color: 'sky', eyes: 'sparkle', mouth: 'none', hat: 'none', cheeks: true }, status: 'idle' }
   const GREEN = { name: 'Green', avatar: { body: 'blob', color: 'lime', eyes: 'happy', mouth: 'none', hat: 'none', cheeks: true }, status: 'idle' }
 

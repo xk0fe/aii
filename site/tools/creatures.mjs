@@ -123,7 +123,9 @@ app.whenReady().then(async () => {
     const face = new FontFace('Fredoka', Uint8Array.from(atob('${font}'), (c) => c.charCodeAt(0)), { weight: '300 700' })
     document.fonts.add(await face.load())
   })()`)
-  await win.webContents.executeJavaScript(code)
+  // Stored SVGs point to the same art as the apps. When inlined, build.mjs
+  // rewrites these relative references for the generated public pages.
+  await win.webContents.executeJavaScript(code.replace('../node_modules/clique-shared/portraits', '../../shared/portraits'))
   await win.webContents.executeJavaScript(`window.__flatten = ${flatten.toString()}; true`)
 
   const out = path.join(site, 'creatures')

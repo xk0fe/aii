@@ -99,7 +99,7 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, gap: 14 },
-  card: { borderRadius: 14, padding: 16, gap: 10 },
+  card: { borderRadius: 22, padding: 16, gap: 10 },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   macName: { fontSize: 17, lineHeight: 22, fontWeight: '600' },
   status: { fontSize: 15, lineHeight: 20, marginTop: 1 },

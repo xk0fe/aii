@@ -3,7 +3,7 @@
 // or compact (compact by default once the clique outgrows a screen), or as a Stats table. Click a card to open its
 // sheet: who it is on the left (creature, name, area, a few facts), everything you can set on the right, in five
 // tabs. "Select" (in the header's ⋯) turns on bulk mode to change many agents at once.
-/* global stopButton, glowBedHTML, reduceMotion, DUR, EASE, shownName, pageHead, markSVG, powerSwitch, patchSVG, firstRoomHTML, poseOf, statusWord, askTypes, brainWords, helpersText, activityWords, clique, store, esc, statusClass, nameHTML, clonesOf, cloneTag, displayName, contextRing, contextTip, ctxLevel, usageLine, tokenCount, plural, money, spentText, linesText, spendLine, spendTip, SPEND_NOTE, avatarHTML, avatarOf, colorOf, randomAvatar, statusText, mountAttach, morph, segmented, bounce, celebrate, duration, levelOf, ago, cliqueGroups, grouped, popMenu, PARTS, COLORS, ICONS, wsTile, hasWorkspaces, shortPath, needsYou, needText, runningSubs, brainShort, brainLabel, keys, commandKey, THIS_COMPUTER, tildePath, oops, errorLine */
+/* global FELT_LOOKS, portraitOf, stopButton, glowBedHTML, reduceMotion, DUR, EASE, shownName, pageHead, markSVG, powerSwitch, firstRoomHTML, poseOf, statusWord, askTypes, brainWords, helpersText, activityWords, clique, store, esc, statusClass, nameHTML, clonesOf, cloneTag, displayName, contextRing, contextTip, ctxLevel, usageLine, tokenCount, plural, money, spentText, linesText, spendLine, spendTip, SPEND_NOTE, avatarHTML, avatarOf, colorOf, randomAvatar, statusText, mountAttach, morph, segmented, bounce, celebrate, duration, levelOf, ago, cliqueGroups, grouped, popMenu, PARTS, COLORS, ICONS, wsTile, hasWorkspaces, shortPath, needsYou, needText, runningSubs, brainShort, brainLabel, keys, commandKey, THIS_COMPUTER, tildePath, oops, errorLine */
 
 const LIGHT = new Set(['yellow', 'lime', 'mint', 'sky', 'peach'])
 const pad = (n) => String(n).padStart(3, '0')
@@ -31,7 +31,7 @@ const atWork = (a) => (a?.status === 'working' && !a.waitingOn?.length) || a?.st
 function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, onWorkspace, onRenamed, onAccounts }) {
   // the header: in the dashboard's row of place headers (common.js pageHead), like every place's
   headIn.insertAdjacentHTML('beforeend', pageHead({
-    id: 'clique', glyph: markSVG('0 4 24 18'), title: 'Agents',
+    id: 'clique', glyph: markSVG('0 4 24 18'), title: 'Team',
     tools: `<div class="seg icons" data-mode-switch><button data-mode="cards" title="Cards" aria-label="Cards">${ICONS.grid}</button><button data-mode="tiles" title="Compact cards" aria-label="Compact cards">${ICONS.tiles}</button><button data-mode="stats" title="Stats: compare the clique" aria-label="Stats">${ICONS.table}</button></div>
       <button class="btn" data-act="new" title="${esc(keysIn('New agent (⌘N)'))}">${ICONS.plus}<span>New agent</span></button>
       <button class="icon" data-act="more" title="Select, export, import" aria-label="More" aria-haspopup="menu">${ICONS.more}</button>`,
@@ -134,7 +134,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
       <span class="pc-power">${powerSwitch(a)}</span>
       <span class="c-job">${esc(a.area || 'No job yet. Open the card to give it one.')}</span>
       <span class="c-state"><span class="c-line"><span class="c-doing${needs ? ' needs-text' : ''}">${esc(line)}</span>${stopButton(a, 'c-stop')}</span>${ctx && ctx.pct >= 80 ? `<span class="c-meta"><span class="c-ctx">${contextRing(a, { label: false, size: 13 })}Context ${ctx.pct}% full</span></span>` : ''}</span>
-      <span class="c2-stage felt${huddle ? ' has-helpers' : ''}">${patchSVG(136, 136, { r: 8, inset: 5, dash: '4 3' })}<span class="c2-av">${avatarHTML(a, { size: huddle ? 92 : 112, pose })}</span>${helpers}${needs ? '<i class="dot needs c2-dot"></i>' : ''}</span>
+      <span class="c2-stage felt${huddle ? ' has-helpers' : ''}"><span class="c2-av">${avatarHTML(a, { size: huddle ? 92 : 112, pose })}</span>${helpers}${needs ? '<i class="dot needs c2-dot"></i>' : ''}</span>
       <span class="pick pc-check">${ICONS.check}</span>
     </div>`
   }
@@ -609,7 +609,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     card.innerHTML = `
       <aside class="ed-id">
         <div class="ed-top"><span class="pd-state"></span></div>
-        <button class="ed-av felt" ${sys ? 'disabled' : 'data-tab="look" title="Change its look"'}>${patchSVG(256, 220, { r: 10, inset: 6, dash: '5 3.5' })}<span class="pd-av"></span><i class="ed-av-edit">${ICONS.palette}</i></button>
+        <button class="ed-av felt" ${sys ? 'disabled' : 'data-tab="look" title="Change its look"'}><span class="pd-av"></span><i class="ed-av-edit">${ICONS.palette}</i></button>
         <input class="pd-name" data-k="name" value="${esc(sys ? shownName(d.name) : d.name)}" placeholder="Name" spellcheck="false" autocomplete="off" aria-label="Name" ${sys ? 'readonly' : ''}>
         <textarea class="pd-area" data-k="area" rows="2" placeholder="What does it own? e.g. Checkout: the cart, payments and coupons" aria-label="Area of work" ${sys ? 'readonly' : ''}>${esc(d.area)}</textarea>
         <div class="ed-facts"></div>
@@ -1126,6 +1126,10 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     const opt = (k, v) => `<button class="opt ${s[k] === v ? 'on' : ''}" data-look="${k}" data-v="${v}" title="${v}">${avatarHTML({ name, avatar: { ...s, [k]: v } }, { size: 50, mood: 'still' })}</button>`
     const line = (title, k) => `<div class="look-row"><span>${title}</span><div class="opts">${PARTS[k].map((v) => opt(k, v)).join('')}</div></div>`
     card.querySelector('.look').innerHTML =
+      `<div class="look-row"><span>Felt</span><div class="opts">${Object.entries(FELT_LOOKS).map(([id, avatar]) => {
+        const active = portraitOf(s) === id
+        return `<button class="opt ${active ? 'on' : ''}" data-portrait="${id}" aria-pressed="${active}" title="${avatar.color} ${avatar.body}">${avatarHTML({ name, avatar }, { size: 50, mood: 'still' })}</button>`
+      }).join('')}</div></div>` +
       line('Body', 'body') +
       `<div class="look-row"><span>Color</span><div class="opts">${PARTS.color.map((c) => `<button class="swatch ${s.color === c ? 'on' : ''}" data-look="color" data-v="${c}" style="--sw:${COLORS[c]}" title="${c}"></button>`).join('')}</div></div>` +
       line('Eyes', 'eyes') + line('Mouth', 'mouth') + line('Extras', 'hat') +
@@ -1272,6 +1276,13 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
       const k = p.closest('[data-pick]').dataset.pick
       draft[k] = p.dataset.v
       drawWhere()
+      return syncSave()
+    }
+    const portrait = e.target.closest('[data-portrait]')?.dataset.portrait
+    if (portrait && Object.hasOwn(FELT_LOOKS, portrait)) {
+      draft.avatar = { ...draft.avatar, ...FELT_LOOKS[portrait] }
+      drawLook()
+      drawAvatar(true)
       return syncSave()
     }
     const look = e.target.closest('[data-look]')

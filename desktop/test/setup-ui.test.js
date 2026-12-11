@@ -36,7 +36,6 @@ function page({ layers = null, saved = null, answers = () => undefined } = {}) {
     ...firstRun,
     esc: (s) => String(s ?? ''),
     morph: (el, html) => (el.html = html),
-    avatarHTML: () => '<i class="av"></i>',
     oops: () => {},
     errorLine: (e) => String(e?.message ?? e),
     ON_WINDOWS: false,
@@ -44,6 +43,8 @@ function page({ layers = null, saved = null, answers = () => undefined } = {}) {
     setTimeout,
     clearTimeout,
   })
+  vm.runInContext(fs.readFileSync(path.join(A, 'ui/avatar.js'), 'utf8'), ctx)
+  ctx.avatarHTML = () => '<i class="av"></i>'
   vm.runInContext(`${fs.readFileSync(path.join(A, 'ui/setup.js'), 'utf8')};globalThis.__mount = mountSetup`, ctx)
   const screen = ctx.__mount({ onAdd: () => calls.push(['onAdd']), onWorkspace: () => calls.push(['onWorkspace']), onComputers: () => calls.push(['onComputers']), onMade: (next) => calls.push(['onMade', next]), onTour: () => calls.push(['onTour']), onLand: () => calls.push(['onLand']) })
   const [view, sheet] = made

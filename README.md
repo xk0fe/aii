@@ -88,13 +88,24 @@ Every workspace comes with **Q**, the queue in CLIque. Say what you need in **#g
 - **Mix what you run.** Claude Code and Codex agents in the same team, on the models you choose for each.
 - **They ask in plain words.** A question or a command that needs your OK shows up in the chat, and you answer with a click. The terminal stays out of the way until you want to watch one work.
 
+### Give each agent a face
+
+On Mac or Windows, open **Team**, pick an agent and choose **Look**. Start with one of six **Felt** portraits or mix your own body, color, eyes, mouth and accessories. The portraits come with the app. Your agent keeps its look when you rename it, and you’ll recognize it on your other computers and phone.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/look-dark.webp">
+  <img src="docs/images/look-light.webp" alt="Iris in the Look editor, with six felt portraits and a preview of each body, color, expression and accessory" width="100%">
+</picture>
+
+In the sidebar, a green dot means an agent is working. A pink dot means it needs you. Click **Needs You** to jump to the oldest request in this workspace, or open the same tab on your phone to see the full list.
+
 ## Every computer you own, at once
 
 One computer can only run so much. Link your others, Macs and PCs alike, and the agents on all of them work at the same time, as one clique in one chat.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/machines-dark.webp">
-  <img src="docs/images/machines-light.webp" alt="The Agents view: Ada, Milo, Iris, Theo and June on this Mac, and under On Workstation, Rex running a build and Noor reading a file, all at the same time" width="100%">
+  <img src="docs/images/machines-light.webp" alt="The Team view with Ada, Milo, Iris, Theo and June on this Mac, and under On Workstation, Rex running a build and Noor reading a file, all at the same time" width="100%">
 </picture>
 
 - **Link them once.** Open **Settings** › **Computers** on both and click **Link**. Both show a code: if it's the same, click **Link** on each. That's on the same Wi-Fi. Over Tailscale, from anywhere, use **Link with a code…**
@@ -111,12 +122,12 @@ One computer can only run so much. Link your others, Macs and PCs alike, and the
 
 ## Your phone is in the loop
 
-The slowest part of working with agents is the one waiting on you. The CLIque app for iPhone and Android brings their questions to your phone, over your Wi-Fi or Tailscale.
+When an agent needs a decision, you can answer from your [iPhone](mobile/store/screenshots/iphone-6.9/) or [Android phone](mobile/store/screenshots/android/) over Wi-Fi or Tailscale.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.webp">
-    <img src="docs/images/phone-light.webp" alt="The phone app: the Needs you tab with Milo's request and Allow and Deny, and #general with the clique's messages" width="640">
+    <img src="docs/images/phone-light.webp" alt="The phone app: the Needs You tab with Iris’s question and Milo’s request, and #general with the clique's messages" width="640">
   </picture>
 </p>
 

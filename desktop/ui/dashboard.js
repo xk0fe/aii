@@ -1,6 +1,6 @@
 // Full-screen view, laid out like a group chat: the sidebar (the workspace, its places, and a conversation with each
 // agent) and what's open: a channel (#general or one you made), one agent's conversation with its terminal docked beside it,
-// Agents, Tasks, Terminals or Usage.
+// Team, Tasks, Terminals or Usage.
 /* global stopNow, mountSchedules, mountAccounts, mountUsage, mountMemory, shownName, mountTour, pageHead, headTitle, mountSearch, glide, reduceMotion, EASE, DUR, isUnread, mountWorkspaces, shortPath, pathParts, keys, keysIn, commandKey, workspaceKey, ON_WINDOWS, THIS_COMPUTER, upFirst, notify, oops, errorReason, errorLine, burst, wsColor, wsTile, wsLabel, statusClass, displayName, contextRing, ctxLevel, mountTasks, clique, live, store, morph, modeMarks, modeChips, powerSwitch, statusText, brainShort, brainLabel, brainWords, cliqueGroups, grouped, segmented, celebrate, agentColor, markSVG, mountFeed, mountComposer, mountCollection, avatarHTML, esc, plural, popMenu, ICONS, svg, Terminal, FitAddon, needsYou, needText, clonesOf, cloneTag, runningSubs, blockedOn, activityWords, isConvo, familyOf, nameHTML, hasWorkspaces, paceWarning, usageTip, usageLine, usageByComputer, resetsText, modelName, PRODUCT_NAME, mountSetup, faceStack, computerIcon, channelOf, pauseMenu, notifyTime, notifyClock, notifyHeld */
 
 const $ = (s) => document.querySelector(s)
@@ -69,7 +69,7 @@ const TOUR = [
   { at: '.stage .chat', before: () => goPlace('chat'), say: 'This is #general, the workspace’s chat. Everyone here reads it. When agents talk among themselves, it goes into a thread under your message, so this stays short.' },
   { at: '.compose', say: 'What you write goes to me, and I hand it on. Pick someone in To, or type @name, to talk to them directly.' },
   { at: '.roster', say: 'Your agents. Each one has its own conversation with you, and the dot shows who’s working and who needs you.' },
-  { at: '.side-nav [data-place="clique"]', say: 'Agents: everyone’s card, with their brain, their look and a switch to turn them on and off.' },
+  { at: '.side-nav [data-place="clique"]', say: 'Team: everyone’s card, with their brain, their look and a switch to turn them on and off.' },
   { at: '.side-nav [data-place="tasks"]', say: 'Tasks: a board for bigger work. An agent takes a task and reports back when it’s done.' },
   { at: '.side-nav [data-place="terminals"]', say: 'Every agent is a real Claude Code or Codex in a terminal. Watch one work, or type into it.' },
   { at: '.chan-sec', say: 'Channels keep one topic, with its own clique and its own rules.' },
@@ -93,7 +93,7 @@ function startTour() {
   if (state?.workspace && !tour.isOn()) tour.start()
 }
 
-// Where you are: 'chat' (the channel open, see setChannel), 'dm' (the conversation the composer is aimed at), 'clique' (Agents, the cards),
+// Where you are: 'chat' (the channel open, see setChannel), 'dm' (the conversation the composer is aimed at), 'clique' (Team, the cards),
 // 'tasks', 'terminals', 'usage' or 'memory'. The terminals are laid out as a grid or one big one.
 const PLACES = ['chat', 'clique', 'tasks', 'terminals', 'usage', 'memory']
 let place = store.get('clique.place') === 'dm' || PLACES.includes(store.get('clique.place')) ? store.get('clique.place') : 'chat'
@@ -115,7 +115,7 @@ const folds = new Set((() => {
   }
 })())
 let find = ''
-// The conversation the composer was aimed at last time is the one that opens (in the chat), and Agents, Tasks or
+// The conversation the composer was aimed at last time is the one that opens (in the chat), and Team, Tasks or
 // Terminals open on everyone's.
 if (isConvo(composer.target()) && place === 'chat') place = 'dm'
 else if (isConvo(composer.target()) && place !== 'dm') composer.setTarget('auto')
@@ -139,6 +139,8 @@ $('.find-icon').outerHTML = ICONS.search
 $('[data-act=find]').innerHTML = ICONS.search
 $('.side-ws [data-act=add]').innerHTML = ICONS.plus
 $('.chan-sec [data-act=new-channel]').innerHTML = ICONS.plus
+$('.nav-needs').insertAdjacentHTML('afterbegin', ICONS.bell)
+$('.nav-needs').addEventListener('click', answerOldest)
 $('.side-more').innerHTML = ICONS.gear
 $('#link .h-icon').outerHTML = ICONS.computers
 $('#link [data-link-add]').innerHTML = `${ICONS.link}Link with a code…`
@@ -280,14 +282,16 @@ function drawHead() {
   morph(chatHeadEl.querySelector('.ph-title'), title)
   morph(chatHeadEl.querySelector('.ph-acts'), acts)
 }
-// A channel: its name, and its menu (its brief, who's in it, its folder). Its brief and who it reaches are in the name's
-// tooltip; what's waiting on you is docked over the message box (Needs you), and who's in it is in the menu.
+// A channel: its name, and its menu (its brief, who's in it, its folder). Its brief and who it reaches are in the name’s tooltip.
+// The portrait stack opens the channel’s members.
 function chatHead() {
   const c = openChannel()
   const folder = state.workspace?.folder
   const tip = [c.brief || `Everyone in ${wsLabel(state.workspace)}`, folder && `Its agents work in ${tildePath(folder)}, unless one has a folder of its own here`].filter(Boolean).join('\n\n')
+  const people = state.agents.filter((a) => !a.cloneOf && (a.system || !c.members || c.members.includes(a.name)))
+  const members = people.length ? `<button class="head-members" data-head="members" aria-label="Channel members" title="Channel members">${faceStack(people, 4)}</button>` : ''
   return [headTitle({ glyph: '#', title: `<span title="${esc(tip)}">${esc(c.name)}</span>` }),
-    `<button class="icon" data-head="channel" title="Channel: its brief, who's in it, its folder" aria-label="Channel menu" aria-haspopup="menu">${ICONS.more}</button>`]
+    `${members}<button class="icon" data-head="channel" title="Channel: its brief, who's in it, its folder" aria-label="Channel menu" aria-haspopup="menu">${ICONS.more}</button>`]
 }
 // An agent: its creature and name, and its job (Off when it's off), then its terminal, its profile (the sheet: brain,
 // YOLO, folder, instructions, look) and everything else (⋯: on and off, a new conversation, moving it). How it is, its
@@ -642,7 +646,8 @@ function answerOldest() {
   const n = needsYou(state)[0]
   if (!n) return
   if (!n.ask) return select(n.agent.name)
-  if (place !== 'chat' && place !== 'dm') goPlace('chat')
+  const channel = channelOf(n.ask, channelsNow())
+  if (place !== 'chat' || chan !== channel) setChannel(channel)
   requestAnimationFrame(() => feed.jump(n.ask.id)) // (it opens in Needs you, over the message box)
 }
 
@@ -1446,7 +1451,7 @@ function drawBlank() {
   const parked = state.parked && state.agents.some((a) => a.on)
   const resting = state.agents.some((a) => a.on && a.status === 'resting')
   $('.blank h1').textContent = parked ? `${state.workspace.name} is asleep` : resting ? 'Nobody is at work right now' : state.agents.some((a) => !a.system) ? 'All agents are off' : 'No agents yet'
-  $('.blank .lead').textContent = parked ? 'Send a message to wake it: each agent picks up its conversation.' : resting ? 'A terminal shows here once its agent has work. A message starts it, and it picks up its conversation.' : state.agents.length ? 'Turn one on in Agents: it picks up its last session.' : 'Make your first one in Agents.'
+  $('.blank .lead').textContent = parked ? 'Send a message to wake it: each agent picks up its conversation.' : resting ? 'A terminal shows here once its agent has work. A message starts it, and it picks up its conversation.' : state.agents.length ? 'Turn an agent on in Team to resume its last session.' : 'Create your first agent in Team.'
   $('.blank .acts').classList.toggle('hidden', state.agents.some((a) => !a.system)) // Add your first agent, only when there's none
 }
 
@@ -1467,7 +1472,7 @@ $('[data-layout]').addEventListener('click', (e) => {
   const b = e.target.closest('[data-layout]')
   if (b?.dataset.layout) setLayout(b.dataset.layout)
 })
-// ⌘1 the channel, ⌘2 Agents, ⌘3 Tasks, ⌘4 Terminals, ⌘5 Usage; ⌘F searches the messages in a channel and a conversation (elsewhere it
+// ⌘1 the channel, ⌘2 Team, ⌘3 Tasks, ⌘4 Terminals, ⌘5 Usage; ⌘F searches the messages in a channel and a conversation (elsewhere it
 // finds an agent), ⌘K finds an agent, ⌘N makes one (Ctrl on Windows, where Ctrl+F and Ctrl+N typed in a terminal are
 // the agent's: windowsTerminalKey)
 const KEYS = { 1: 'chat', 2: 'clique', 3: 'tasks', 4: 'terminals', 5: 'usage', 6: 'memory' }
@@ -1597,7 +1602,8 @@ function doingWord(a) {
 function dmRow(a, { selected = false, clones = [], needs = 0, drag = false }) {
   const unread = [a, ...clones].reduce((n, x) => n + (x.unread ?? 0), 0)
   const tip = [`${a.seed ?? a.name}${a.area ? ` · ${a.area}` : ''}`, upFirst(doingWord(a)), brainLabel(a, state.providers), a.yolo ? 'YOLO: skips every permission prompt' : '', clones.length ? `${plural(clones.length, 'clone')} at work` : '', a.queue ? `${a.queue} queued` : '', needs ? `${needs} waiting on you` : '', unread ? plural(unread, 'new reply', 'new replies') : ''].filter(Boolean).join('\n')
-  const end = needs ? '<i class="dm-dot needs" aria-label="needs you"></i>' : ''
+  const working = [a, ...clones].some((x) => x.on && x.status === 'working' && !x.waitingOn?.length)
+  const end = needs ? '<i class="dm-dot needs" aria-label="needs you"></i>' : working ? '<i class="dm-dot live" aria-label="working"></i>' : ''
   return `<div class="dm ${a.on ? a.status : 'off'}${selected ? ' on' : ''}${needs ? ' needs' : ''}${unread ? ' fresh' : ''}" data-agent="${esc(a.name)}" role="button" tabindex="0" ${drag && !a.system ? 'draggable="true"' : ''} title="${esc(tip)}" style="--c:${agentColor(a)}">
     <span class="dm-av">${avatarHTML(a, { size: 26 })}</span>
     <span class="dm-name"><b>${esc(shownName(a.seed ?? a.name))}</b>${clones.length ? `<span class="dm-clones">+${clones.length}</span>` : ''}</span>
@@ -2078,6 +2084,11 @@ const ready = live((next) => {
 
 // The places' counts: Tasks waiting for your review (berry), or else how many are open.
 function drawNav() {
+  const waiting = needsYou(state).length
+  const needs = $('.nav-needs')
+  needs.disabled = !waiting
+  needs.title = waiting ? 'Go to the oldest question or permission request' : 'All caught up'
+  needs.querySelector('.need-badge').textContent = waiting ? String(waiting) : ''
   const badge = tasks.badge(state)
   const el = $('.nv[data-place=tasks] .nv-n')
   const html = badge.review ? `<span class="need-badge">${badge.review}</span>` : badge.open ? String(badge.open) : ''

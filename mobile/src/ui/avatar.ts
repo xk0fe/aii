@@ -9,46 +9,49 @@ export const COLORS: Record<string, string> = {
   pink: '#ff45a8', red: '#ff5252', purple: '#8b5cf6', lilac: '#c38bff', peach: '#ffa27f', teal: '#16b9c6',
 }
 
-export type Extra = { kind: 'circle'; cx: number; cy: number; r: number } | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number; rotate: number }
+export type Body = { eyes: [[number, number], [number, number]]; mouth: [number, number]; top: [number, number]; wide?: boolean }
 
-export type Body = { d: string; extra?: Extra[]; eyes: [[number, number], [number, number]]; mouth: [number, number]; top: [number, number]; wide?: boolean }
-
-// Each body: its outline, extra shapes (ears, eye bumps), and where its face and head-top sit, in a 100x100 box.
+// Face and accessory anchors on the wool bodies in shared/portraits (100 × 100).
 export const BODIES: Record<string, Body> = {
   blob: {
-    d: 'M21 96C10 96 4 88 8 79C1 71 5 57 17 54C16 41 29 32 42 37C48 26 64 25 71 35C85 33 95 45 90 57C98 63 98 77 90 83C93 91 88 96 80 96Z',
     eyes: [[40, 67], [60, 67]], mouth: [50, 77], top: [55, 31],
   },
   frog: {
-    d: 'M9 96C7 73 24 57 50 57C76 57 93 73 91 96Z',
-    extra: [{ kind: 'circle', cx: 31, cy: 54, r: 14.5 }, { kind: 'circle', cx: 69, cy: 54, r: 14.5 }],
     eyes: [[31, 52], [69, 52]], mouth: [50, 80], top: [50, 41], wide: true,
   },
   drop: {
-    d: 'M50 25C61 25 91 65 91 81C91 92 80 96 50 96C20 96 9 92 9 81C9 65 39 25 50 25Z',
     eyes: [[41, 70], [59, 70]], mouth: [50, 80], top: [50, 27],
   },
   heart: {
-    d: 'M50 95C33 85 8 71 8 50C8 34 19 25 31 25C40 25 46 30 50 37C54 30 60 25 69 25C81 25 92 34 92 50C92 71 67 85 50 95Z',
     eyes: [[38, 55], [62, 55]], mouth: [50, 65], top: [69, 27],
   },
   bean: {
-    d: 'M31 96C19 96 17 88 17 72V51C17 32 31 19 50 19C69 19 83 32 83 51V72C83 88 81 96 69 96Z',
     eyes: [[40, 53], [60, 53]], mouth: [50, 63], top: [50, 20],
   },
   mochi: {
-    d: 'M5 96C5 71 25 51 50 51C75 51 95 71 95 96Z',
     eyes: [[37, 76], [63, 76]], mouth: [50, 84], top: [50, 51], wide: true,
   },
   cat: {
-    d: 'M12 96C10 77 15 63 22 57L19 31L39 45C46 43 54 43 61 45L81 31L78 57C85 63 90 77 88 96Z',
     eyes: [[39, 67], [61, 67]], mouth: [50, 76], top: [50, 43],
   },
   bunny: {
-    d: 'M14 96C12 75 28 59 50 59C72 59 88 75 86 96Z',
-    extra: [{ kind: 'ellipse', cx: 38, cy: 38, rx: 8.5, ry: 22, rotate: -12 }, { kind: 'ellipse', cx: 62, cy: 38, rx: 8.5, ry: 22, rotate: 12 }],
     eyes: [[40, 77], [60, 77]], mouth: [50, 85], top: [50, 59],
   },
+}
+
+// Match the entire look so that importing, cloning and renaming keep the portrait.
+// Changing even one detail switches to the editable layers on the same body.
+const PORTRAITS = {
+  'bean pink sparkle smile none true': 'q',
+  'heart pink sparkle smile flower true': 'iris',
+  'cat sky happy cat party true': 'milo',
+  'bunny peach happy smile bow true': 'june',
+  'blob mint dot none glasses false': 'ada',
+  'frog lime googly grin none false': 'theo',
+} as const
+export function portraitOf(s: Spec): (typeof PORTRAITS)[keyof typeof PORTRAITS] | undefined {
+  const key = [s.body, s.color, s.eyes, s.mouth, s.hat, s.cheeks].join(' ')
+  return PORTRAITS[key as keyof typeof PORTRAITS]
 }
 
 export const HAT_NAMES = ['none', 'beret', 'party', 'crown', 'bow', 'sprout', 'flower', 'headphones', 'glasses', 'shades']
