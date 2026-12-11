@@ -394,9 +394,9 @@
 /* What changed, line by line (review.js rvDiffHTML): a block per file, folded with its header. Lines that came are
    green and lines that went are red, as a diff is read everywhere. It's the one place the review uses them, each line
    has its sign too, and the tints are quiet enough to sit on the page's greys. */
-.rv { --df-add: #1A7F37; --df-add-bg: rgba(31, 136, 61, .11); --df-cut: #C4281C; --df-cut-bg: rgba(217, 45, 32, .09); }
+:is(.rv, .prs) { --df-add: #1A7F37; --df-add-bg: rgba(31, 136, 61, .11); --df-cut: #C4281C; --df-cut-bg: rgba(217, 45, 32, .09); }
 @media (prefers-color-scheme: dark) {
-  .rv { --df-add: #4AC26B; --df-add-bg: rgba(63, 185, 80, .16); --df-cut: #FF7B72; --df-cut-bg: rgba(248, 81, 73, .16); }
+  :is(.rv, .prs) { --df-add: #4AC26B; --df-add-bg: rgba(63, 185, 80, .16); --df-cut: #FF7B72; --df-cut-bg: rgba(248, 81, 73, .16); }
 }
 .rv-diff { gap: 10px; }
 .rv-diff .section-label { margin-bottom: 0; }

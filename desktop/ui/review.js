@@ -129,6 +129,7 @@ function rvHunksHTML(f) {
 const RV_SIZE = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 // What a file's block says in place of lines, when it has none to show.
 const RV_NOTHING = {
+  unavailable: 'No patch available here. Open the request to inspect this file.',
   same: 'It ended up as it was.',
   binary: 'Not text, so there are no lines to show.',
   big: (f) => `Too big to show here (${RV_SIZE(f.size ?? 0)}).`,

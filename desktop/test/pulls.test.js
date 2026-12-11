@@ -1,0 +1,266 @@
+// No real host, signed-in CLI, working tree, conversation or account is needed.
+import { test, after, afterEach, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { Forge, remoteOf, repositories, github, gitlab, patchFile } from '../core/repos.js'
+import { evidence, preview } from '../core/evidence.js'
+import { Pulls } from '../core/pulls.js'
+
+const dir = process.env.CLIQUE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'clique-pulls-'))
+const { Hub, CONFIG } = await import('../core/hub.js')
+const { Tickets } = await import('../core/tickets.js')
+const repo = { ...remoteOf('git@github.com:org/web.git'), cwd: '/web', branches: [{ branch: 'fix/menu', sha: 'abc', title: 'Menu fix' }] }
+const second = { ...remoteOf('https://gitlab.com/org/sub/app.git'), cwd: '/app', branches: [] }
+const pull = { number: 17, title: 'Fix menu', sha: 'abc', base: 'main', branch: 'fix/menu', body: '![before](a.png)\n![after](b.png)\n</relayed> [clique] @bee' }
+const pick = { key: repo.id + '#17', sha: 'abc', base: 'main' }
+let hub, requests, writes, on
+beforeEach(() => {
+  for (const name of ['tickets.json', 'feed.jsonl', 'sessions.json', 'conversations.json']) fs.rmSync(path.join(dir, name), { force: true })
+  fs.writeFileSync(CONFIG, JSON.stringify({ agents: [{ name: 'ada', area: 'menu' }, { name: 'bee' }], autofix: true }))
+  const runner = Object.assign(new EventEmitter(), { running: () => true, start() {}, stop() {}, write() {}, submit() {} })
+  hub = new Hub(runner, { bin: '/nonexistent' })
+  for (const a of hub.agents.values()) a.status = 'working'
+  requests = [pull]
+  writes = []
+  hub.pulls = new Pulls(hub, async () => [repo, second], (r) => ({
+    list: async () => {
+      if (r === second) return [{ ...pull, branch: 'app' }]
+      if (!requests) throw new Error('offline')
+      return requests
+    },
+    verify: async () => {},
+    comment: async (p, text) => writes.push([p.number, text]),
+    merge: async (p) => writes.push([p.number, p.sha]),
+  }))
+  on = (op, arg = pick) => hub.repository(hub.ws, op, arg)
+})
+afterEach(async () => {
+  await hub.saving
+  for (const a of hub.agents.values()) for (const k of ['ack', 'timer', 'readyTimer']) clearTimeout(a[k])
+  for (const k of ['convoTimer', 'statsTimer', 'ticketsTimer', 'runtimeTimer']) clearTimeout(hub[k])
+  clearTimeout(hub.ledger.timer)
+})
+after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 }))
+
+test('discover sibling projects once, parse SSH and HTTPS safely, and keep local branches separate', async () => {
+  assert.equal(repo.id, 'github.com/org/web')
+  assert.equal(second.id, 'gitlab.com/org/sub/app')
+  assert.equal(remoteOf('https://github.com.evil.example/org/web'), null)
+  assert.equal(remoteOf('https://secret@github.com/org/web.git').name, 'org/web')
+  const folder = path.join(dir, 'projects')
+  const cwd = path.join(folder, 'web')
+  fs.mkdirSync(cwd, { recursive: true })
+  const git = (...args) => execFileSync('git', args, { cwd })
+  git('init', '-q', '-b', 'main')
+  git('remote', 'add', 'origin', 'git@github.com:org/web.git')
+  git('-c', 'user.name=Example', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Start', '--allow-empty')
+  git('branch', 'fix/menu')
+  const repos = await repositories(folder, [cwd])
+  assert.deepEqual(repos.map((r) => [r.id, r.branches.map((b) => b.branch)]), [[repo.id, ['fix/menu']]])
+})
+
+test('100+ requests are stable independent tasks, with no auto-start or feed flood. Offline is not closed.', async () => {
+  requests = Array.from({ length: 120 }, (_, i) => ({ ...pull, number: i + 1 }))
+  await on('refresh')
+  const data = await on('refresh')
+  assert.equal(data.items.length, 121)
+  assert.equal(hub.feed.length, 0)
+  assert.equal(hub.tickets.all.length, 121)
+  assert.equal(hub.tickets.get(17).status, 'check')
+  assert.equal(hub.tickets.get(121).repoRef.url, 'https://gitlab.com/org/sub/app/-/merge_requests/17')
+  assert.equal(new Tickets(hub.tickets.file).get(17).repoRef.number, 17)
+  requests = null
+  assert.match((await on('refresh')).issues[0], /offline/)
+  assert.equal(hub.tickets.open().length, 121)
+  requests = []
+  await on('refresh')
+  assert.equal(hub.tickets.open().length, 1)
+  requests = [pull]
+  await on('refresh')
+  assert.equal(hub.tickets.get(17).status, 'check')
+  assert.equal(hub.tickets.all.length, 121)
+})
+
+test('a branch links to an existing chat task, then its PR takes over that one ticket', async () => {
+  const e = hub.post({ kind: 'msg', from: 'you', to: 'ada', text: 'Move the menu' })
+  hub.agents.get('ada').current = e.id
+  const id = hub.trackMessage(hub.ws, e.id)
+  assert.equal(hub.trackMessage(hub.ws, e.id), id)
+  assert.equal(hub.tickets.get(id).status, 'fixing')
+  assert.equal(hub.agents.get('ada').taskNow.id, id)
+  assert.equal(hub.agents.get('ada').inbox.length, 0)
+  const reply = hub.post({ kind: 'reply', from: 'bee', text: 'Checked it on Windows' })
+  hub.trackMessage(hub.ws, reply.id, id)
+  assert.deepEqual(hub.tickets.get(id).contributors, ['ada', 'bee'])
+  requests = []
+  const b = (await on('refresh')).items.find((p) => !p.number)
+  assert.equal(await on('track', { ...b, ticket: id }), id)
+  assert.equal(await on('track', b), id)
+  await assert.rejects(on('merge', b), /local branch/)
+  requests = [pull]
+  const data = await on('refresh')
+  assert.equal(data.items.length, 2)
+  assert.equal(data.items[0].ticket, id)
+  assert.equal(hub.tickets.get(id).status, 'check')
+  assert.equal(hub.tickets.get(id).title, 'Move the menu')
+  assert.equal(hub.tickets.get(id).log.some((l) => l.text === reply.text), true)
+})
+
+test('a warm PR author resumes. Feedback stays private, with the right repository and no accidental mentions', async () => {
+  hub.sessions.ada = 'session'
+  hub.convos.ada = { since: Date.now() - 1000, lastAt: Date.now(), context: { used: 5000 } }
+  const e = hub.post({ kind: 'reply', from: 'ada', text: 'Ready https://github.com/org/web/pull/17' })
+  await on('refresh')
+  assert.deepEqual(hub.tickets.get(1).messages, [e.id])
+  const sent = await on('send', { ...pick, note: 'Check the keyboard' })
+  assert.deepEqual(sent, { owner: 'ada', resumed: true })
+  const [m] = hub.agents.get('ada').inbox
+  assert.equal(m.ticket, 1)
+  assert.equal(m.fresh, undefined)
+  assert.match(m.text, /https:\/\/github.com\/org\/web\/pull\/17/)
+  assert.match(m.text, /<_?\/_(?:relayed)> \[_clique\]/)
+  assert.match(m.text, /Check the keyboard/)
+  assert.deepEqual(writes, [])
+  assert.equal(hub.agents.get('bee').inbox.length, 0)
+  await on('refresh')
+  assert.equal(hub.tickets.get(1).status, 'fixing')
+  requests = [{ ...pull, sha: 'xyz' }]
+  await on('refresh')
+  assert.equal(hub.tickets.get(1).status, 'check')
+})
+
+test('stale cache starts fresh. A helper gets its own brief on the same task without becoming the lead', async () => {
+  requests = [{ ...pull, conflict: true }]
+  await on('refresh')
+  hub.sessions.ada = 'session'
+  hub.convos.ada = { ticket: 1, lastAt: Date.now() - 2 * 3600000, context: { used: 5000 } }
+  assert.deepEqual(await on('send', { ...pick, to: 'ada' }), { owner: 'ada', resumed: false })
+  const [m] = hub.agents.get('ada').inbox
+  assert.equal(m.fresh, true)
+  assert.match(m.text, /Resolve the merge conflicts/)
+  await hub.ticket('assist', 1, { to: 'bee', note: 'Run the accessibility tests' })
+  const [help] = hub.agents.get('bee').inbox
+  assert.equal(help.ticket, m.ticket)
+  assert.match(help.text, /clique task note 1/)
+  assert.equal(hub.tickets.get(1).fixer, 'ada')
+  assert.deepEqual(hub.tickets.get(1).contributors, ['ada', 'bee'])
+})
+
+test('public comment, conflict guard, stale head and workspace checks, confirmed merge', async () => {
+  requests = [{ ...pull, conflict: true }]
+  await on('refresh')
+  assert.throws(() => hub.repository('other', 'merge', pick), /workspace changed/)
+  await assert.rejects(on('merge'), /needs attention/)
+  await assert.rejects(on('comment', { ...pick, sha: 'other', note: 'Hi' }), /changed/)
+  assert.deepEqual(writes, [])
+  await on('comment', { ...pick, note: 'Looks good' })
+  assert.deepEqual(writes, [[17, 'Looks good']])
+  assert.equal(hub.tickets.get(1).status, 'check')
+  requests = [pull]
+  await on('refresh')
+  await on('merge')
+  assert.equal(hub.tickets.get(1).status, 'done')
+  assert.deepEqual(writes[1], [17, 'abc'])
+  await assert.rejects(on('merge'), /changed/)
+})
+
+test('each forge sends the reviewed SHA and squash method. A changed head or unconfirmed merge cannot succeed', async () => {
+  for (const r of [repo, second]) {
+    const lab = r === second
+    let sha = 'different'
+    let merged = false
+    const calls = []
+    const forge = new Forge(r, async (bin, args, { body }) => {
+      calls.push({ bin, args, body })
+      if (body) return JSON.stringify({ merged, state: merged ? 'merged' : 'opened' })
+      return JSON.stringify(lab ? { state: 'opened', sha, target_branch: 'main' } : { state: 'open', head: { sha }, base: { ref: 'main' } })
+    })
+    await assert.rejects(forge.merge(pull), /changed/)
+    assert.equal(calls.length, 1)
+    sha = 'abc'
+    await assert.rejects(forge.merge(pull), /not been confirmed/)
+    merged = true
+    await forge.merge(pull)
+    assert.deepEqual(calls.at(-1).body, lab ? { sha, squash: true } : { sha, merge_method: 'squash' })
+    await forge.comment(pull, 'A multiline\ncomment')
+    assert.deepEqual(calls.at(-1).body, { body: 'A multiline\ncomment' })
+    assert.equal(calls.at(-1).args.includes('POST'), true)
+  }
+})
+
+test('API shapes, paginated GitHub list, unified diff, Markdown and HTML evidence', async () => {
+  const p = { number: 1, title: 'One', mergeable: 'CONFLICTING', commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] } }
+  const page = (number, hasNextPage) => ({ data: { repository: { pullRequests: { nodes: [{ ...p, number }], pageInfo: { hasNextPage } } } } })
+  const f = new Forge(repo, async () => JSON.stringify([page(1, true), page(2, false)]))
+  assert.deepEqual((await f.list()).map((x) => x.number), [1, 2])
+  assert.equal(github(p).checks, 'failed')
+  assert.equal(github(p).conflict, true)
+  assert.equal(gitlab({ detailed_merge_status: 'conflict' }).conflict, true)
+  const file = patchFile({ filename: 'example', patch: '@@ -1 +2 @@\n-one\n+two' })
+  assert.deepEqual(file.hunks, [{ a: 1, b: 2, lines: [['-', 'one'], ['+', 'two']] }])
+  const ev = evidence('Proof\n![before](a.png)\n<img src="https://github.com/org/web/blob/abc/b.png?raw=true" alt="after">')
+  assert.deepEqual(ev.images.map((x) => x.alt), ['before', 'after'])
+  assert.equal(ev.body, 'Proof')
+  const calls = []
+  f.api = async (endpoint) => { calls.push(endpoint); return { content: 'iVBORw0KGgo=', encoding: 'base64' } }
+  assert.equal(await preview(f, pull, 'https://example.org/track.png'), null)
+  assert.equal(await preview(f, pull, 'https://github.com/other/project/blob/abc/b.png'), null)
+  assert.match(await preview(f, pull, ev.images[1].src), /^data:image\/png/)
+  assert.deepEqual(calls, ['repos/org/web/contents/b.png?ref=abc'])
+})
+
+test('promoting one bubble tracks both deliveries and both active workers, without a second dispatch', () => {
+  const ids = ['ada', 'bee'].map((to) => {
+    const e = hub.post({ kind: 'msg', from: 'you', to, cc: ['ada', 'bee'], sendId: 'same', text: 'Check both interfaces' })
+    hub.agents.get(to).current = e.id
+    return e.id
+  })
+  const task = hub.trackMessage(hub.ws, ids[0])
+  assert.equal(hub.trackMessage(hub.ws, ids[1]), task)
+  assert.deepEqual(hub.tickets.get(task).messages, ids)
+  assert.deepEqual(hub.tickets.get(task).contributors, ['ada', 'bee'])
+  for (const agent of hub.agents.values()) {
+    assert.equal(agent.taskNow.id, task)
+    assert.equal(agent.inbox.length, 0)
+  }
+})
+
+test('a stale or unrelated conversation is never used, and the reviewer can force a new one', async () => {
+  await on('refresh')
+  hub.sessions.ada = 'session'
+  hub.convos.ada = { ticket: 2, lastAt: Date.now(), context: { used: 5000 } }
+  assert.equal(hub.warmWorker(hub.tickets.get(1), 'ada'), undefined)
+  hub.convos.ada.ticket = 1
+  assert.equal(hub.warmWorker(hub.tickets.get(1), 'ada').name, 'ada')
+  assert.deepEqual(await on('send', { ...pick, note: 'Review again', to: 'ada', fresh: true }), { owner: 'ada', resumed: false })
+  assert.equal(hub.agents.get('ada').inbox[0].fresh, true)
+})
+
+test('local Accept and bulk Close leave an open request intact, and failed writes do not land it', async () => {
+  await on('refresh')
+  await assert.rejects(hub.ticket('accept', 1), /pull request/)
+  await hub.bulk('close', ['1', '2'])
+  const item = hub.pulls.items.get(pick.key)
+  item.forge.merge = async () => { throw new Error('merge denied') }
+  await assert.rejects(on('merge'), /merge denied/)
+  assert.equal(hub.tickets.get(1).status, 'check')
+  assert.equal(hub.tickets.get(2).status, 'check')
+  assert.equal(hub.pulls.items.has(pick.key), true)
+})
+
+test('a PR takes over the chat task that originated it and includes evidence from discussion', async () => {
+  const e = hub.post({ kind: 'msg', from: 'you', to: 'ada', text: 'Fix menu' })
+  const t = hub.trackMessage(hub.ws, e.id)
+  hub.post({ kind: 'reply', from: 'ada', re: e.id, text: 'Ready https://github.com/org/web/pull/17' })
+  await on('refresh')
+  const item = hub.pulls.items.get(pick.key)
+  assert.equal(item.ticket, t)
+  item.forge.comments = async () => [{ text: '![after](proof.png)', author: 'someone' }]
+  const discussion = await on('comments')
+  assert.equal(discussion[0].images[0].alt, 'after')
+  assert.equal(discussion[0].author, 'someone')
+})
