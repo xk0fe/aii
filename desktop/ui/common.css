@@ -6,7 +6,7 @@
 @font-face { font-family: "Patrick Hand"; src: url("fonts/PatrickHand.woff2") format("woff2"); font-display: swap; }
 :root {
   color-scheme: light dark;
-  /* type: the platform's own face for everything you read, the brand face for names, headlines and the wordmark */
+  /* type: system typography for labels, names and headings */
   --t-caption: 11px; --t-small: 12px; --t-body: 13px; --t-emph: 15px; --t-section: 20px; --t-page: 28px; --t-stage: 44px; --t-title: 64px; /* (the last two: only where a creature has the whole view) */
   --font-brand: var(--ui);
   /* Shared radii for controls, content and floating surfaces. */
@@ -43,8 +43,8 @@
   /* status: dots and the few words that are the message */
   --working: #1BAD64;
   --working-ink: #117342;
-  --needs: #C62265;          /* Berry: needs you. White on it 5.17:1 */
-  --needs-ink: #AD1956;      /* berry text: 7.0:1 on white */
+  --needs: #C62265;
+  --needs-ink: #AD1956;
   --needs-tint: rgba(204, 34, 119, .09);
   --waiting: var(--needs);
   --waiting-ink: var(--needs-ink);
@@ -69,11 +69,11 @@
   --ring: color-mix(in srgb, var(--accent) 55%, transparent);
   /* a field you're typing in: its edge in ink and a soft halo (every input, search and text box) */
   --focus-ring: inset 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
-  /* the brand: Berry on primary buttons (white on it 5.17:1), the brand face, and felt for brand surfaces only */
+  /* berry buttons and text, with separate text colors for dark surfaces */
   --brand: #C62265;
   --brand-hover: #B61956;
   --on-brand: #FFFFFF;
-  --brand-ink: #C62265;      /* brand text: 4.74:1 on bg, 5.17:1 on surface */
+  --brand-ink: #C62265;
   --room-wall: #F6EEEA;
   --room-floor: #EEDFD8;
   --room-thread: rgba(204, 34, 119, .32);
@@ -149,11 +149,11 @@ html[data-os=win] {
     --on-accent: #19191E;
     --working: #46D68A;
     --working-ink: #68DA9A;
-    --needs: #D9327F;          /* white on it 4.6:1 */
-    --needs-ink: #FF86B6;      /* 7.6:1 on bg */
+    --needs: #D9327F;
+    --needs-ink: #FF86B6;
     --needs-tint: rgba(255, 122, 192, .13);
     --danger: #F97066;
-    --brand-ink: #FF86B6;      /* brand text on dark: 7.58:1 on bg; buttons stay #C62265 */
+    --brand-ink: #FF86B6;
     --room-wall: #2A2326;
     --room-floor: #332A2E;
     --room-thread: rgba(255, 122, 192, .30);

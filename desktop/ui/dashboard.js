@@ -1,6 +1,6 @@
 // Full-screen view, laid out like a group chat: the sidebar (the workspace, its places, and a conversation with each
 // agent) and what's open: a channel (#general or one you made), one agent's conversation with its terminal docked beside it,
-// Agents, Tasks, Terminals or Usage.
+// Team, Tasks, Terminals or Usage.
 /* global stopNow, mountSchedules, mountAccounts, mountUsage, mountMemory, shownName, mountTour, pageHead, headTitle, mountSearch, glide, reduceMotion, EASE, DUR, isUnread, mountWorkspaces, shortPath, pathParts, keys, keysIn, commandKey, workspaceKey, ON_WINDOWS, THIS_COMPUTER, upFirst, notify, oops, errorReason, errorLine, burst, wsColor, wsTile, wsLabel, statusClass, displayName, contextRing, ctxLevel, mountTasks, clique, live, store, morph, modeMarks, modeChips, powerSwitch, statusText, brainShort, brainLabel, brainWords, cliqueGroups, grouped, segmented, celebrate, agentColor, markSVG, mountFeed, mountComposer, mountCollection, avatarHTML, esc, plural, popMenu, ICONS, svg, Terminal, FitAddon, needsYou, needText, clonesOf, cloneTag, runningSubs, blockedOn, activityWords, isConvo, familyOf, nameHTML, hasWorkspaces, paceWarning, usageTip, usageLine, usageByComputer, resetsText, modelName, PRODUCT_NAME, mountSetup, faceStack, computerIcon, channelOf, pauseMenu, notifyTime, notifyClock, notifyHeld */
 
 const $ = (s) => document.querySelector(s)
@@ -93,7 +93,7 @@ function startTour() {
   if (state?.workspace && !tour.isOn()) tour.start()
 }
 
-// Where you are: 'chat' (the channel open, see setChannel), 'dm' (the conversation the composer is aimed at), 'clique' (Agents, the cards),
+// Where you are: 'chat' (the channel open, see setChannel), 'dm' (the conversation the composer is aimed at), 'clique' (Team, the cards),
 // 'tasks', 'terminals', 'usage' or 'memory'. The terminals are laid out as a grid or one big one.
 const PLACES = ['chat', 'clique', 'tasks', 'terminals', 'usage', 'memory']
 let place = store.get('clique.place') === 'dm' || PLACES.includes(store.get('clique.place')) ? store.get('clique.place') : 'chat'
@@ -115,7 +115,7 @@ const folds = new Set((() => {
   }
 })())
 let find = ''
-// The conversation the composer was aimed at last time is the one that opens (in the chat), and Agents, Tasks or
+// The conversation the composer was aimed at last time is the one that opens (in the chat), and Team, Tasks or
 // Terminals open on everyone's.
 if (isConvo(composer.target()) && place === 'chat') place = 'dm'
 else if (isConvo(composer.target()) && place !== 'dm') composer.setTarget('auto')
@@ -1451,7 +1451,7 @@ function drawBlank() {
   const parked = state.parked && state.agents.some((a) => a.on)
   const resting = state.agents.some((a) => a.on && a.status === 'resting')
   $('.blank h1').textContent = parked ? `${state.workspace.name} is asleep` : resting ? 'Nobody is at work right now' : state.agents.some((a) => !a.system) ? 'All agents are off' : 'No agents yet'
-  $('.blank .lead').textContent = parked ? 'Send a message to wake it: each agent picks up its conversation.' : resting ? 'A terminal shows here once its agent has work. A message starts it, and it picks up its conversation.' : state.agents.length ? 'Turn one on in Agents: it picks up its last session.' : 'Make your first one in Agents.'
+  $('.blank .lead').textContent = parked ? 'Send a message to wake it: each agent picks up its conversation.' : resting ? 'A terminal shows here once its agent has work. A message starts it, and it picks up its conversation.' : state.agents.length ? 'Turn an agent on in Team to resume its last session.' : 'Create your first agent in Team.'
   $('.blank .acts').classList.toggle('hidden', state.agents.some((a) => !a.system)) // Add your first agent, only when there's none
 }
 
@@ -1472,7 +1472,7 @@ $('[data-layout]').addEventListener('click', (e) => {
   const b = e.target.closest('[data-layout]')
   if (b?.dataset.layout) setLayout(b.dataset.layout)
 })
-// ⌘1 the channel, ⌘2 Agents, ⌘3 Tasks, ⌘4 Terminals, ⌘5 Usage; ⌘F searches the messages in a channel and a conversation (elsewhere it
+// ⌘1 the channel, ⌘2 Team, ⌘3 Tasks, ⌘4 Terminals, ⌘5 Usage; ⌘F searches the messages in a channel and a conversation (elsewhere it
 // finds an agent), ⌘K finds an agent, ⌘N makes one (Ctrl on Windows, where Ctrl+F and Ctrl+N typed in a terminal are
 // the agent's: windowsTerminalKey)
 const KEYS = { 1: 'chat', 2: 'clique', 3: 'tasks', 4: 'terminals', 5: 'usage', 6: 'memory' }

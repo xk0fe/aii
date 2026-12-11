@@ -1,5 +1,4 @@
-/* The website. Tokens follow the app (design SPEC-v2-brand.md): Berry for primary buttons and brand text, felt only in
-   the room, Fredoka for display type, the system font for everything you read. Light and dark follow the system. */
+/* System typography and berry actions follow the desktop theme. */
 @font-face {
   font-family: "Fredoka";
   src: url("fonts/fredoka.woff2") format("woff2");

@@ -9,7 +9,13 @@ export default function Tabs() {
   const d = useDerived(state)
   const unread = [...d.unread.values()].reduce((n, x) => n + x, 0)
   return (
-    <NativeTabs tintColor={t.accent} badgeBackgroundColor={themes.light.waitingInk}>
+    <NativeTabs
+      tintColor={t.accent}
+      badgeBackgroundColor={themes.light.waitingInk}
+      badgeTextColor={t.onBrand}
+      labelVisibilityMode="labeled"
+      indicatorColor={t.wash}
+    >
       <NativeTabs.Trigger name="chat">
         <NativeTabs.Trigger.Label>Chat</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: 'bubble.left.and.bubble.right', selected: 'bubble.left.and.bubble.right.fill' }} md="forum" />

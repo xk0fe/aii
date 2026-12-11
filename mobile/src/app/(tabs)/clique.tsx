@@ -83,7 +83,7 @@ export default function CliqueScreen() {
     }
     return [...out].filter(([, list]) => list.length).map(([slug, list]) => {
       const c = computers.find((x) => x.slug === slug)
-      return { slug, name: c?.name ?? list[0].homeName ?? (slug || client?.macName || 'This computer'), online: c && (slug !== here || link.status === 'online') ? c.online : undefined, list }
+      return { slug, name: c?.name ?? list[0].homeName ?? (slug || client?.macName || 'This computer'), online: link.status === 'online' ? c?.online : undefined, list }
     })
   }, [state?.computers, shown, client?.macName, link.status])
 
