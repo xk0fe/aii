@@ -44,7 +44,7 @@
     --brand-hover: #DB2D84;
     --brand-ink: #FF86B6;
     --working: #3DD68C;
-    --needs: #F5A524;
+    --needs: var(--brand-ink);
     --room-wall: #282730;
     --room-floor: #302C41;
     --room-thread: rgba(255, 122, 192, .30);

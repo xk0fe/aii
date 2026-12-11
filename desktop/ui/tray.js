@@ -17,13 +17,13 @@
   // ---- Windows: the icon in the notification area ------------------------------------------------------------
   // Windows has no menu bar title for "2/5", so the icon carries the count, drawn here because a page has a canvas: the
   // three buddies in their colors (they read on a light taskbar and a dark one), and in the corner how many need you
-  // (amber) or are at work (green). main.js asks for it at each size Windows may want (16px at 100%, 32px at 200%).
+  // (pink) or are at work (green). main.js asks for it at each size Windows may want (16px at 100%, 32px at 200%).
   const BUDDY_COLORS = [COLORS.sky, COLORS.pink, COLORS.lime]
   const buddies = [...new DOMParser().parseFromString(markSVG(), 'image/svg+xml').querySelectorAll('path')].map((p) => ({
     path: new Path2D(p.getAttribute('d')),
     turn: /rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)/.exec(p.getAttribute('transform') ?? '')?.slice(1).map(Number),
   }))
-  const BADGE = { need: ['#ff9f0a', '#241500'], work: ['#34c759', '#062b10'] }
+  const BADGE = { need: ['#c62265', '#ffffff'], work: ['#34c759', '#062b10'] }
   function badge(ctx, px, count, tone, { x, y, r }) {
     const [fill, ink] = BADGE[tone]
     const text = count <= 9 ? String(count) : px >= 24 ? '9+' : '' // too small for two figures: just the dot
@@ -217,7 +217,7 @@
     }
     const { needs, away, work, rest } = sections()
     const asks = [...needs.map((n) => ({ a: n.agent, html: () => needRow(n) })), ...away.map((x) => ({ a: x.a, html: () => awayRow(x) }))]
-    morph($('.lists > .needs'), asks.length ? [label(`Needs you · ${asks.length}`, 'amber'), ...capped(asks, 4, 'needs', (x) => x.html())] : [])
+    morph($('.lists > .needs'), asks.length ? [label(`Needs You · ${asks.length}`, 'asking'), ...capped(asks, 4, 'needs', (x) => x.html())] : [])
     morph($('.lists > .work'), work.length ? [label(`At work · ${work.length}`), ...capped(work, Math.max(3, 7 - capOf(asks, 4, 'needs')), 'work', workRow)] : [])
     const open = unfolded.has('rest')
     morph($('.lists > .rest'), rest.length ? [`<button class="t-fold t-in" data-fold="rest" aria-expanded="${open}" title="${open ? 'Hide them' : 'Show them'}"><span class="gap"></span><span class="grow">${esc(restText(rest))}</span><span class="chev">${ICONS.chevron}</span></button>`,
