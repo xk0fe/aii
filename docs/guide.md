@@ -325,6 +325,23 @@ clique task triage <n> --owner <name> --priority <urgent|high|medium|low> [--kin
 clique task dup <n> <original>      the same as another task
 ```
 
+### Review pull requests in Tasks
+
+Open **Tasks → Pull requests** or press `P` in Tasks. CLIque checks the workspace folder and the agents’ project folders. If the workspace is a folder containing several Git projects, it also looks one level down. A project with a GitHub.com `origin` uses your signed-in GitHub CLI (`gh auth login`). GitLab.com merge requests use the GitLab CLI (`glab auth login`). Other Git projects can track local branches.
+
+Opening Tasks syncs open requests to the board. It checks again about every 90 seconds while Tasks is visible, and **Refresh** checks immediately. The same request keeps its task number, notes and participants. An open request never starts an agent by itself, even with Auto-start on. A successful sync moves requests that are no longer open to **Done**. If a repository is offline, its tasks stay put.
+
+- **Work through the queue.** Filter by repository, conflicts, failed checks, drafts or work already with agents. Search by title, branch, author or number. Use `J` and `K` to move, `D` to see the file changes, and `S` to write feedback. Drafts stay with each request as you switch rows. **Discussion** shows comments and review notes. Screenshots from the same repository and supported GitHub attachments appear inline. Click through to the host for files that can’t be previewed.
+- **Send to agent** (`⌘Enter`, Ctrl+Enter on Windows) sends private feedback with the request link, project folder, branches and commit. **Resolve conflicts** sends a ready-made instruction if you leave the box empty. Auto prefers the agent associated with the task and reuses a matching conversation when its cache is warm. Otherwise it starts a fresh conversation. Choose another local agent or tick **Start fresh** to override that choice. The task moves to **In progress** until a new commit arrives or the agent reports back.
+- **Post comment** publishes your text on the request after you confirm. It stays separate from the private handoff.
+- **Squash & merge** asks you to confirm the repository, target branch and commit. The host must accept the reviewed head. If it has changed, refresh and review the new commit. The next request opens after a successful merge or handoff.
+
+### Track work already under way
+
+Hover over a chat message and choose **Track as a task**. Create a task from it or link it to an open one. A **Task #** button stays under the message. If an agent is already answering it, CLIque tracks the current turn without sending the request a second time. Open the task and use **Ask to help** to give another agent a specific part. The lead keeps the task and helpers add their findings to it.
+
+Under **Pull requests → Branches**, choose a local branch and **Track branch**. Make a task or link one you already have. When a request opens from that branch in the same repository, it takes over the same task. Branches have no public comment or merge actions.
+
 ## Sub-agents: when an agent splits up the work
 
 A Claude Code agent can hand parts of a task to sub-agents (its Agent tool), several at once, and they can keep working after its own turn ends. CLIque shows them as they happen:

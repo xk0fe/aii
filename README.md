@@ -145,7 +145,9 @@ Each project gets its own folder, agents, chat, channels and tasks. They all run
 
 ### Tasks, with receipts
 
-Every task gets a fresh conversation. Add one, give it to someone (or let triage pick), and press Start.
+Open **Tasks → Pull requests** to review GitHub and GitLab work across your workspace. Check before-and-after images and file changes, send feedback to an agent, post a comment, or squash and merge. Track a local branch or turn a chat message into a task and bring in more agents as needed. [How the queue works](docs/guide.md#review-pull-requests-in-tasks)
+
+For new work, add a task, give it to someone (or let triage pick), and press Start.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/tasks-dark.webp">

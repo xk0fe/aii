@@ -182,6 +182,8 @@ export function ticketText(t) {
   return [
     `#${t.id} ${t.title}`,
     `${t.kind} · status: ${t.status} · priority: ${PRIORITY_NAME[t.severity]} · owner: ${t.owner ? `@${t.owner}` : 'unassigned'} · added by ${t.by}${t.seen > 1 ? ` · seen ${t.seen}x` : ''}`,
+    t.repoRef && `Repository: ${t.repoRef.repo} · branch ${t.repoRef.branch} ${t.repoRef.url ?? ''}`,
+    t.contributors?.length && `Working together: ${t.contributors.join(', ')}`,
     t.body && `\n${t.body}`,
     reworded(t) && `\nAs reported, word for word:\n${t.report}`,
     t.images.length && `\n${shots(t) ? 'Screenshots (open to view)' : 'Attached files (open to read)'}:\n${t.images.join('\n')}`,
@@ -204,6 +206,7 @@ export function fixPrompt(t, ref, note, again) {
   return [
     `[${t.kind} #${t.id}] ${theirs ? defused(t.title) : t.title}`,
     `Priority: ${PRIORITY_NAME[t.severity]}. ${bug ? 'Reported' : 'Added'} by ${t.by === 'you' ? 'the user' : `@${t.by}`}${t.seen > 1 ? `, seen ${t.seen} times` : ''}.`,
+    t.repoRef && relayed('repository', [t.repoRef.repo, t.repoRef.branch, t.repoRef.url].filter(Boolean).join(' · ')),
     t.body && t.body !== t.title && `\n${theirs ? relayed(t.by === 'you' ? 'triage' : t.by, t.body) : t.body}`,
     reworded(t) && (t.by === 'you' ? `\nThe user's words, as written:\n${t.report}` : `\nAs @${t.by} first wrote it:\n${relayed(t.by, t.report)}`),
     notes.length && `\nNotes so far:\n${notes.join('\n')}`,

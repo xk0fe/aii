@@ -1857,10 +1857,13 @@ function feedItem(e, prev, ctx) {
   // workspace's memory, in a few words: rememberBox)
   // (not on a linked computer's line, id@that-computer: that workspace's memory is kept there)
   const keep = e.text && !String(e.id).includes('@') ? `<button class="msg-tool" data-remember="${e.id}" title="Remember: keep it in this workspace's memory, for every conversation here" aria-label="Remember">${ICONS.memory}</button>` : ''
-  const tools = `<div class="msg-tools">${reactTools(e.id)}<button class="msg-tool" data-reply="${e.id}" title="Reply to this message">${ICONS.reply}<span>Reply</span></button>${keep}</div>`
+  const track = !e.tracked && e.text && !String(e.id).includes('@') && ['msg', 'reply', 'note'].includes(e.kind)
+    ? `<button class="msg-tool" data-track="${esc(e.id)}" title="Track as a task" aria-label="Track as a task" aria-haspopup="menu">${ICONS.task}</button>` : ''
+  const tools = `<div class="msg-tools">${reactTools(e.id)}<button class="msg-tool" data-reply="${e.id}" title="Reply to this message">${ICONS.reply}<span>Reply</span></button>${track}${keep}</div>`
   // reactions sit under the message, on one line with "… replied" when there is one
   const reacts = reactsHTML(e, agent)
-  const under = reacts ? `<div class="under">${reacts}${replied}</div>` : replied
+  const tracked = e.tracked ? `<button type="button" class="replied tracked" data-ticket="${esc(e.tracked)}" title="Open the task">${ICONS.task}Task #${esc(e.tracked)}</button>` : ''
+  const under = reacts || tracked ? `<div class="under">${tracked}${reacts}${replied}</div>` : replied
   const fresh = isUnread(e, ctx.reads)
   const seen = e.kind === 'reply' ? ` data-from="${esc(e.from)}" data-ts="${e.ts}"${e.channel ? ` data-channel="${esc(e.channel)}"` : ''}` : ''
   // Agents talk with their little face next to the bubble, like a group chat.
@@ -2578,6 +2581,20 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
     const to = ev.target.closest('[data-jump]')
     if (to) return jump(to.dataset.jump)
     if (reactClick(ev)) return
+    const track = ev.target.closest('[data-track]')
+    if (track) {
+      const ws = last.workspace
+      const open = (last.tasks?.tickets ?? []).filter((t) => !t.home && t.status !== 'done').sort((a, b) => b.updated - a.updated)
+      return popMenu(track, [
+        { act: 'new', icon: ICONS.plus, label: 'Create task from message' },
+        ...(open.length ? ['-', { head: 'Link to an open task' }, ...open.map((t) => ({ act: t.key, label: `#${t.id} ${t.title}`, icon: ICONS.task }))] : []),
+      ], async (key) => {
+        try {
+          const id = await clique.call('trackMessage', ws, track.dataset.track, key === 'new' ? null : key)
+          if (last.workspace === ws) notify(`Linked to task #${id}`)
+        } catch (err) { oops('Couldn’t track this message', err) }
+      })
+    }
     const keep = ev.target.closest('[data-remember]')
     if (keep) return rememberBox(keep, shown.get(keep.dataset.remember) ?? entry(keep.dataset.remember))
     const forget = ev.target.closest('[data-forget]')
@@ -2929,7 +2946,7 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
       requestAnimationFrame(() => talkingTo === next && !jumpTo && reveal(id))
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ opacity: 0, transform: `translateX(${convo ? 14 : -14}px)` }, { opacity: 1, transform: 'none' }], { duration: DUR.move, easing: EASE.out })
     },
-    render({ feed, agents, reads, workspace: w, channels: chans }) {
+    render({ feed, agents, reads, workspace: w, channels: chans, tasks }) {
       const workspace = typeof w === 'string' ? w : w?.id // a redraw of the last state passes its id
       // another workspace's chat: what was on screen of the last one was read there, or not at all
       if (last && last.workspace !== workspace) (onScreen.clear(), clearTimeout(readTimer))
@@ -2940,7 +2957,15 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
         dividerTimer = null
         if (!divider || !feed.some((e) => e.id === divider)) divider = unread[0].id
       } else if (divider && !dividerTimer) dividerTimer = setTimeout(() => ((divider = null), (key = ''), api.render(last)), 4000)
-      last = { feed, agents, reads, workspace, channels: chans }
+      last = { feed, agents, reads, workspace, channels: chans, tasks }
+      const tracked = new Map()
+      for (const t of tasks?.tickets ?? []) for (const id of t.messages ?? []) tracked.set(id, t.key)
+      const taskKeys = new Set((tasks?.tickets ?? []).map((t) => t.key))
+      const deliveries = new Map(feed.filter((e) => e.kind === 'msg' && taskKeys.has(String(e.ticket))).map((e) => [e.id, String(e.ticket)]))
+      if (tracked.size || deliveries.size) feed = feed.map((e) => {
+        const task = tracked.get(e.id) ?? (e.kind === 'reply' && deliveries.get(e.re))
+        return task ? { ...e, tracked: task } : e
+      })
       // in a channel, threads are a card each. A conversation with one agent shows all of its lines, and a search finds any.
       const threads = !convo && !words.length
       const readTo = threads ? threadReads.all(workspace) : null
@@ -2948,7 +2973,7 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
       shown = new Map(view.items.map((e) => [e.id, e]))
       // (a line others joined, sameEvents, counts them; a usage line turns to "reset" once its window has; a canvas
       // someone drew on is changed in place, core/hub.js canvas)
-      let next = view.items.map((e) => e.id + (e.sig ?? '') + (e.queued ? 'q' : '') + (e.now ? 'n' : '') + (e.queuedIds?.length ?? '') + (e.held ? 'h' : '') + (e.paused ? 'p' : '') + (e.dropped ? 'd' : '') + (e.answer ? 'a' : '') + (isUnread(e, reads) ? 'u' : '') + (e.ids?.length ?? '') + (e.limit?.resetsAt <= Date.now() ? 'r' : '') + (e.canvas ? `c${e.canvas.rev}` : '') + (e.forgot ? 'f' : '') + reactsSig(e) + filesSig(e)).join() + JSON.stringify(agents.map((a) => [a.name, a.avatar])) + divider + words.join(' ') + JSON.stringify(channels.map((c) => [c.id, c.name, c.brief])) + new Date().toDateString()
+      let next = view.items.map((e) => e.id + (e.tracked ?? '') + (e.sig ?? '') + (e.queued ? 'q' : '') + (e.now ? 'n' : '') + (e.queuedIds?.length ?? '') + (e.held ? 'h' : '') + (e.paused ? 'p' : '') + (e.dropped ? 'd' : '') + (e.answer ? 'a' : '') + (isUnread(e, reads) ? 'u' : '') + (e.ids?.length ?? '') + (e.limit?.resetsAt <= Date.now() ? 'r' : '') + (e.canvas ? `c${e.canvas.rev}` : '') + (e.forgot ? 'f' : '') + reactsSig(e) + filesSig(e)).join() + JSON.stringify(agents.map((a) => [a.name, a.avatar])) + divider + words.join(' ') + JSON.stringify(channels.map((c) => [c.id, c.name, c.brief])) + new Date().toDateString()
       const asks = new Map(view.items.filter((e) => e.kind === 'ask' && !e.answer).map((e) => [e.from, e.id]))
       // in a conversation, only its agent (and its clones) at work
       // searching, who's at work right now isn't part of the results

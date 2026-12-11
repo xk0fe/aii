@@ -16,6 +16,7 @@ import { Tickets, ticketLine, ticketText, fixPrompt, triagePrompt, quickTriagePr
 import { Schedules, inRepo } from './schedules.js'
 import { Memory, memoryPrompt, memoryNews, textsOf, keptBy } from './memory.js'
 import { addSpan, addStep, addFile, addCheck, addShare, addHelper, renameWho, inFolder, isCheck } from './tasktime.js'
+import { Pulls } from './pulls.js'
 import { Changes } from './changes.js'
 import { SOURCES, NAME as SKILL_NAME, listSkills, resolveSkills, pluginFor, skillsIndex, sourceDirs, addSkill, removeSkill } from './skills.js'
 import { fromStatusLine, fromCodexLog, codexLog, againstLimit, tokens as tokenCount, limitsFrom, codexLimitsFrom, limitName, spentFrom, codexSpent } from './context.js'
@@ -760,6 +761,7 @@ export class Hub extends EventEmitter {
     if (this.convos[from]) [this.convos[to], this.convos[from]] = [this.convos[from], undefined]
     this.saveConvos()
     for (const t of this.tickets.all) for (const k of ['owner', 'fixer']) if (t[k] === from) t[k] = to
+    for (const t of this.tickets.all) if (t.contributors) t.contributors = t.contributors.map((n) => n === from ? to : n)
     for (const t of this.tickets.all) renameWho(t, from, to) // its part of each task's time too (core/tasktime.js)
     this.tickets.save()
     this.schedules.rename(from, to)
@@ -4085,7 +4087,7 @@ export class Hub extends EventEmitter {
   // `answers` the answer to one asked here.
   // `scheduled` ({ id, at, late? }): one of your scheduled messages going out (core/schedules.js); the chat marks it.
   // now (from you): don't wait for a busy agent's turn to end. It's typed into the turn it's in (see sendNow).
-  send({ from = 'you', to, text, images = [], mentions = true, fresh = false, ticket, title, type, triage = false, re: replyTo, quote, ask, answers, auto = false, channel, channelName, brief, newWork = false, thread, scheduled, now = false }) {
+  send({ from = 'you', to, text, images = [], mentions = true, fresh = false, ticket, title, type, triage = false, re: replyTo, quote, ask, answers, auto = false, channel, channelName, brief, newWork = false, thread, scheduled, now = false, pin = false }) {
     text = String(text ?? '').trim()
     images = [].concat(images).map((p) => movedPath(p)).filter((p) => typeof p === 'string' && p.startsWith(ATTACHMENTS + path.sep))
     if (!text && images.length) text = images.length > 1 ? `Have a look at these ${attachedAs(images)}s.` : `Have a look at this ${attachedAs(images)}.`
@@ -4169,6 +4171,7 @@ export class Hub extends EventEmitter {
       return this.post({ kind: 'msg', from, to: a.name, text, ...group, ...routed, ...extra, ...(images.length && { images }), ...(re && { re }), ...(thread && { thread }), ...((ch || channel !== undefined) && { channel: ch }), ...carried, ...(replying && { replying }), queued: !held, held })
     })
     if (held) return `waiting for the user to approve this hand-off to ${targets.map((a) => `@${a.name}`).join(' ')}\n`
+    if (pin && ticket !== undefined) for (const m of msgs) this.pinned.add(m)
     const here = targets.map((a, i) => this.enqueue(a, msgs[i])).join('')
     // you spoke to them: that's your OK for another round (a task sent from the board isn't a word about their work)
     if (from === 'you' && ticket === undefined) this.spoke(targets.map((a) => a.name))
@@ -5103,6 +5106,107 @@ export class Hub extends EventEmitter {
 
   // ---- tasks ------------------------------------------------------------------------------------
 
+  // Only the local dashboard can initiate repository operations. Bind every action to its original
+  // workspace and serialize refreshes with writes so a slow list can't resurrect a merged PR.
+  repository(ws, op, arg) {
+    if (ws !== this.ws) throw new Error('The workspace changed. Open Tasks again.')
+    this.pulls ??= new Pulls(this)
+    if (['comments', 'changes', 'image'].includes(op)) return this.pulls.action(op, arg)
+    if (this.pullsPending) {
+      if (op === 'refresh' && this.pullsRefreshing) return this.pullsPending
+      throw new Error('A repository action is in progress. Try again in a moment.')
+    }
+    this.pullsRefreshing = op === 'refresh'
+    const task = this.pullsRefreshing
+      ? this.pulls.refresh(this.space.folder && expand(this.space.folder), this.space.agents.filter((a) => !a.system && a.cwd).map((a) => expand(a.cwd)))
+      : this.pulls.action(op, arg)
+    this.pullsPending = task.finally(() => { this.pullsPending = null })
+    return this.pullsPending
+  }
+
+  // Pin a message to a ticket without starting another agent on work already in flight. The ticket owns
+  // the link, so removing it or trimming the history never leaves a dead shortcut on a message.
+  trackMessage(ws, id, key) {
+    if (ws !== this.ws) throw new Error('The workspace changed. Open the message again.')
+    const e = this.feed.find((m) => m.id === id)
+    if (!e || !['msg', 'reply', 'note'].includes(e.kind) || !e.text || e.ticket !== undefined) throw new Error('This message is unavailable.')
+    const known = this.tickets.all.find((t) => t.messages?.includes(id))
+    if (known) return known.id
+    const source = e.from === 'you' ? e.to : e.from
+    const a = this.agents.get(source)
+    const owner = a && !a.system ? this.baseOf(source) : null
+    const images = [...(e.images ?? []), ...(e.files ?? []).map((f) => f.path)].filter((p) => typeof p === 'string' && p.startsWith(ATTACHMENTS + path.sep))
+    const t = key ? this.tickets.get(key) : this.tickets.add({ text: e.text, images, by: e.from, owner })
+    if (t.status === 'done') throw new Error('Choose an open task.')
+    // One bubble addressed to several teammates has a separate delivery id for each.
+    const ids = new Set(e.sendId && e.from === 'you'
+      ? this.feed.filter((m) => m.from === 'you' && m.sendId === e.sendId).map((m) => m.id)
+      : [id])
+    t.messages = [...new Set([...(t.messages ?? []), ...ids])]
+    t.triaged = true
+    if (key) {
+      t.images = [...new Set([...t.images, ...images])]
+      this.tickets.note(t.id, e.from, e.text)
+    }
+    const active = [...this.agents.values()].filter((x) => !x.system && !x.taskNow && ['working', 'waiting'].includes(x.status)
+      && (ids.has(x.current) || x.serving?.some((m) => ids.has(m.id))))
+    t.contributors = [...new Set([...(t.contributors ?? []), owner, ...active.map((x) => this.baseOf(x.name))].filter(Boolean))]
+    for (const x of active) {
+      x.taskNow = { kind: 'work', id: t.id }
+      this.convoOf(x).ticket = t.id
+    }
+    if (active.length) this.saveConvos()
+    if (active.length && t.status === 'new') {
+      t.fixer = this.baseOf(active[0].name)
+      this.tickets.move(t.id, 'fixing', 'you', 'tracking work already in progress')
+    } else this.tickets.save()
+    this.postTask(t, 'you', key ? 'note' : 'filed', key ? 'Linked a chat message' : undefined)
+    return t.id
+  }
+
+  // Resume only a live, warm conversation that demonstrably belongs to this work. A PR link in an
+  // agent's reply in its current conversation is evidence, a matching GitHub username alone isn't.
+  warmWorker(t, owner) {
+    const a = this.agents.get(owner)
+    if (!a) return null
+    return [a, ...this.clonesOf(a)].find((x) => {
+      const c = this.convos[x.name]
+      if (!c || x.freshPending || x.inbox.length || x.moving || x.off) return false
+      const same = c.ticket === t.id || (c.ticket == null && t.messages?.some((id) =>
+        this.feed.some((e) => e.id === id && e.ts >= c.since && (e.from === x.name || e.from === 'you' && e.to === x.name))))
+      return same && this.warmth(x).warm
+    })
+  }
+
+  async reviewWork(t, to, note, brief, fresh, helper = false) {
+    if (t.status === 'done') throw new Error('This task is closed.')
+    const available = this.teammates().filter((a) => !a.name.includes('@'))
+    const original = [t.fixer, t.owner, ...(t.contributors ?? [])].find((n) => available.some((a) => a.name === n && !this.agents.get(n)?.moving))
+    const owner = this.taskOwner(to || original || bestFor(t.title, available)?.name, 'you')
+    const a = this.agents.get(owner)
+    if (!a || a.off || a.moving) throw new Error('Choose an available agent in this workspace.')
+    if (helper && (t.fixer ?? t.owner) === owner) throw new Error('Choose another agent to help.')
+    if (!note?.trim()) throw new Error('Describe what you need from the agent.')
+    if ([a, ...this.clonesOf(a)].some((x) => x.inbox.some((m) => m.ticket === t.id && !m.triage))) throw new Error(`Already queued for @${owner}.`)
+    const same = !fresh && this.warmWorker(t, owner)
+    const team = [...new Set([t.fixer, t.owner, ...(t.contributors ?? []), owner].filter(Boolean))]
+    const text = [
+      `[task #${t.id}] ${helper ? 'Help with this task.' : 'Review feedback.'}`,
+      brief, `The user asks: ${note.trim()}`,
+      team.length > 1 && `Working together: ${team.map((n) => '@' + n).join(', ')}. Coordinate before editing shared files.`,
+      helper ? `Keep to your part. Report back with clique task note ${t.id} "findings". Leave completion to the lead.`
+        : `When verified, run clique task done ${t.id} "what changed" --checked "what you ran and saw". If blocked, run clique task note ${t.id} "what you need".`,
+    ].filter(Boolean).join('\n\n')
+    await this.send({ from: 'you', to: same?.name ?? owner, text, ticket: t.id, title: t.title, type: t.kind,
+      fresh: !same, pin: Boolean(same), mentions: false, images: t.images })
+    t.contributors = team
+    if (!helper) t.owner = t.fixer = owner
+    this.tickets.note(t.id, 'you', `@${owner} · ${note.trim()}`)
+    if (!helper) this.tickets.move(t.id, 'fixing', 'you', `sent it to @${owner}${same ? '' : ' in a new conversation'}`)
+    this.postTask(t, 'you', helper ? 'note' : 'fixing', helper ? `@${owner} is helping` : owner)
+    return { owner, resumed: Boolean(same) }
+  }
+
   // You add a task (a bug, a feature, a chore) in the chat or on the Tasks board. The triage agent, if you
   // picked one, makes it clear and assigns it; otherwise it goes to whoever's area it matches. With Auto-start
   // on, the owner gets it right away, in a fresh conversation. `owner` (an @name you typed) skips all that.
@@ -5189,7 +5293,7 @@ export class Hub extends EventEmitter {
   // An agent just came back on: with Auto-start, the tasks that waited for it start now, each in a new conversation.
   startWaiting(a) {
     if (!this.space.autofix) return
-    for (const t of this.tickets.open()) if (t.status === 'new' && t.owner === a.name) this.autoDispatch(t)
+    for (const t of this.tickets.open()) if (t.status === 'new' && !t.messages?.length && t.owner === a.name) this.autoDispatch(t)
   }
 
   // An owner for a task. An agent giving a task away (triage, `clique task add --owner`) can only give it to a teammate
@@ -5466,6 +5570,9 @@ export class Hub extends EventEmitter {
     op = { works: 'accept', broken: 'sendBack' }[op] ?? op
     if (op === 'file') return this.fileTask(arg)
     const t = this.tickets.get(id)
+    if (t.repoRef?.number && !t.repoRef.closed && (['accept', 'sendBack', 'dispatch', 'dup'].includes(op) || op === 'move' && arg !== 'check')) {
+      throw new Error('Open the pull request to send feedback or merge. Its status follows the repository.')
+    }
     switch (op) {
       case 'edit':
         if (arg.owner) arg = { ...arg, owner: this.agentName(arg.owner) }
@@ -5474,6 +5581,8 @@ export class Hub extends EventEmitter {
       case 'note':
         this.tickets.note(t.id, 'you', arg)
         return void this.postTask(t, 'you', 'note', arg)
+      case 'assist':
+        return this.reviewWork(t, arg.to, arg.note, relayed('task', ticketText(t)), false, true)
       case 'dispatch':
         return this.dispatch(t.id, arg)
       case 'accept':
@@ -5512,6 +5621,7 @@ export class Hub extends EventEmitter {
     if (op === 'move' && arg === 'fixing') op = 'start'
     if (op === 'move' && arg !== 'new' && arg !== 'check') throw new Error('move them to new, check or done')
     const picked = [].concat(ids ?? []).map((id) => this.tickets.all.find((t) => t.id === Number(String(id).replace(/^#/, '')))).filter(Boolean)
+      .filter((t) => !['start', 'close', 'move'].includes(op) || !t.repoRef?.number || t.repoRef.closed)
     const open = picked.filter((t) => t.status !== 'done')
     const plural = (n, what = 'task') => `${n} ${what}${n === 1 ? '' : 's'}`
     const changed = []
@@ -5944,6 +6054,7 @@ export class Hub extends EventEmitter {
       if ((e.act === 'fixing' || e.act === 'triaged') && e.text === from) (e.text = to), (feed = true)
     }
     for (const t of this.tickets.all) {
+      if (t.contributors?.includes(from)) (t.contributors = t.contributors.map((n) => n === from ? to : n)), (board = true)
       for (const k of ['owner', 'fixer', 'by']) if (t[k] === from) (t[k] = to), (board = true)
       for (const l of t.log ?? []) if (l.by === from) (l.by = to), (board = true)
     }

@@ -2,7 +2,7 @@
 // Add one with New task or a column's + (or from the chat). Starting one hands it to its owner in a fresh
 // conversation, so tasks don't pile into one long context; you review what comes back. Board or list, filtered by
 // kind, owner or search; open a task for everything about it. Data comes from the hub (core/tickets.js) via clique.call('task').
-/* global taskTiming, timingSummary, rvListHTML, rvReceiptHTML, rvDiffHTML, rvBarHTML, rvLink, RV_LANDED */ // (tasktime.js, review.js)
+/* global mountPulls, PULL_ICON, taskTiming, timingSummary, rvListHTML, rvReceiptHTML, rvDiffHTML, rvBarHTML, rvLink, RV_LANDED */ // (tasktime.js, review.js)
 /* global pageHead, mountSearch, notify, oops, reduceMotion, PRODUCT_NAME, ownerIn, mountMentions, mountInk, clique, store, esc, avatarHTML, agentColor, mountAttach, isPicture, attachedName, morph, ago, md, snippet, nameHTML, ICONS, fileURL, bounce, contextRing, segmented, money, tokenCount, SPEND_NOTE, keys, errorLine, openLink */
 
 const STATUS = [
@@ -64,6 +64,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     id: 'tasks', glyph: ICONS.task, title: 'Tasks',
     tools: `<div class="tk-search"></div><span class="tk-active"></span>
       <button class="btn" data-filter-btn title="Filter by kind or owner" aria-haspopup="true" aria-expanded="false">${TK_FUNNEL}<span>Filter</span></button>
+      <button class="btn tk-pulls" data-pulls title="Pull requests and local branches (P)" aria-label="Pull requests and branches">${PULL_ICON}<span>Pull requests</span><b></b></button>
       <div class="seg icons tk-views"><button data-mode="board" title="Board" aria-label="Board">${BOARD}</button><button data-mode="list" title="List" aria-label="List">${LIST}</button><button data-mode="review" title="Review: what came back, who was on it and where the time went (R)" aria-label="Review">${RECEIPT}<i class="tk-rv-dot"></i></button></div>
       <button class="btn primary" data-new-task title="New task (N)">${ICONS.plus}<span>New task</span></button>
       <button class="icon" data-board-menu title="Workflow, and acting on many tasks at once" aria-label="More" aria-haspopup="menu">${ICONS.more}</button>`,
@@ -97,6 +98,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
       <div class="bulk-bar tk-bulk" role="toolbar" aria-label="Picked tasks"></div>
     </section>
     <section class="rv" aria-label="Review"></section>
+    <section class="prs" aria-label="Pull requests and branches"></section>
     <aside class="tp"></aside>`
   const $ = (s) => root.querySelector(s) ?? head.querySelector(s) ?? floats.querySelector(s)
   const tp = $('.tp')
@@ -144,6 +146,23 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
       throw e
     }
   }
+
+  const livePull = (t) => !t?.home && t?.repoRef?.number && !t.repoRef.closed
+  const pulls = mountPulls($('.prs'), {
+    state: () => state, active: () => mode === 'pulls', button: $('[data-pulls]'),
+    details: (id) => open(String(id), { panel: true }), leave: leaveReview,
+  })
+  function openPulls(t) {
+    closeComposer()
+    closeFilters()
+    closePop()
+    if (selected) close()
+    picked.clear()
+    mode = 'pulls'
+    pulls.select(t)
+    draw()
+  }
+  $('[data-pulls]').addEventListener('click', () => mode === 'pulls' ? leaveReview() : openPulls())
 
   // ---- pop-up menus: status, priority, kind, owner, the ⋯s and the bulk bar's ----------------------------
   // The app's own menu (common.css .menu, like common.js popMenu's): rows with an icon, a label and a hint, the current
@@ -492,8 +511,8 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
 
   const matches = (t) =>
     (!filter.kind || t.kind === filter.kind) &&
-    (!filter.owner || (filter.owner === ':none' ? !t.owner : (t.fixer ?? t.owner) === filter.owner || t.owner === filter.owner)) &&
-    (!filter.q || `#${t.id} ${t.title} ${t.body} ${t.owner ?? ''}`.toLowerCase().includes(filter.q))
+    (!filter.owner || (filter.owner === ':none' ? !t.owner : (t.fixer ?? t.owner) === filter.owner || t.owner === filter.owner || t.contributors?.includes(filter.owner))) &&
+    (!filter.q || `#${t.id} ${t.title} ${t.body} ${t.owner ?? ''} ${t.repoRef?.branch ?? ''} ${t.repoRef?.url ?? ''} #${t.repoRef?.number ?? ''} ${t.contributors?.join(' ') ?? ''}`.toLowerCase().includes(filter.q))
 
   function drawFilters() {
     const open = tickets.filter((t) => t.status !== 'done')
@@ -501,12 +520,12 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     // a menu row (common.css .menu): what, how many open, and a check on the one that's on (its room kept on every row)
     const item = (k, v, label, n, iconHTML) => `<button class="${filter[k] === v ? 'on' : ''}" data-filter="${k}:${esc(v)}" role="menuitemcheckbox" aria-checked="${filter[k] === v}">${iconHTML}<span>${label}</span><small>${n || ''}</small><i class="check">${ICONS.check}</i></button>`
     // owners in name order, so a push never shuffles the list under your pointer (and the one filtered stays)
-    const owners = [...new Set([...open.map((t) => t.fixer ?? t.owner), filter.owner !== ':none' && filter.owner].filter(Boolean))].sort()
+    const owners = [...new Set([...open.flatMap((t) => [t.fixer ?? t.owner, ...(t.contributors ?? [])]), filter.owner !== ':none' && filter.owner].filter(Boolean))].sort()
     const unassigned = count((t) => !t.owner)
     const any = filter.kind || filter.owner
     morph(fpop,
       `<div class="menu-head">Kind</div>${KINDS.map((k) => item('kind', k.id, k.plural, count((t) => t.kind === k.id), KIND_ICON[k.id])).join('')}` +
-      (owners.length || unassigned || filter.owner ? `<hr><div class="menu-head">Owner</div>${owners.map((n) => item('owner', n, nameHTML(agent(n)), count((t) => (t.fixer ?? t.owner) === n), avatarHTML(agent(n), { size: 16, mood: 'still' }))).join('')}${unassigned || filter.owner === ':none' ? item('owner', ':none', 'Unassigned', unassigned, NOBODY) : ''}` : '') +
+      (owners.length || unassigned || filter.owner ? `<hr><div class="menu-head">Owner</div>${owners.map((n) => item('owner', n, nameHTML(agent(n)), count((t) => (t.fixer ?? t.owner) === n || t.contributors?.includes(n)), avatarHTML(agent(n), { size: 16, mood: 'still' }))).join('')}${unassigned || filter.owner === ':none' ? item('owner', ':none', 'Unassigned', unassigned, NOBODY) : ''}` : '') +
       `<hr><button data-filter="clear:pick" ${any ? '' : 'disabled'}>${ICONS.close}<span>Clear filters</span></button>`)
     const words = [filter.kind && KINDS.find((k) => k.id === filter.kind)?.plural, filter.owner && (filter.owner === ':none' ? 'Unassigned' : esc(filter.owner))].filter(Boolean)
     morph($('.tk-active'), words.length ? `<span class="tk-on-chip"><button class="tk-on-what" data-filter-open title="Change the filters">${words.join(' · ')}</button><button class="tk-on-x" data-filter="clear:pick" title="Clear filters">${ICONS.close}</button></span>` : '')
@@ -531,6 +550,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   // The same, in a word or two for a card or a row: a dot and how long while it works (the sentence is its tooltip,
   // and the panel's). Only "needs you" is in colour besides working's green.
   function stateHTML(t) {
+    if (t.repoRef && !t.fixer) return '<span class="tk-state">Tracking branch</span>'
     const s = live(t)
     const word = { working: s.since, starting: 'starting…', waiting: s.text === 'needs you' ? 'needs you' : 'stalled', idle: 'idle' }[s.cls] ?? s.text
     const tip = s.cls === 'working' && s.shimmer ? `${s.text} · ${s.since}` : s.text
@@ -544,7 +564,9 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   const ownerHTML = (t, size = 20) => {
     const n = (t.status === 'fixing' && worker(t)?.name) || t.fixer || t.owner // a clone on it shows as itself: Theo ②
     if (!n) return `<button class="tk-assign" data-menu="owner" title="Who does it?"><i class="tk-nobody">?</i><span>Assign</span></button>`
-    return `<span class="tk-owner">${face(n, { size, live: t.status === 'fixing' })}<span class="tk-owner-name">${nameHTML(agent(n))}</span></span>`
+    const others = (t.contributors ?? []).filter((name) => name !== (t.fixer ?? t.owner))
+    const plus = others.length ? `<small title="${esc(others.map((x) => '@' + x).join(', '))}">+${others.length}</small>` : ''
+    return `<span class="tk-owner">${face(n, { size, live: t.status === 'fixing' })}<span class="tk-owner-name">${nameHTML(agent(n))}</span>${plus}</span>`
   }
   // A task whose owner is switched off waits for it: no Start until it's back on.
   const ownerOff = (t) => Boolean(t.owner) && !agent(t.owner).on
@@ -567,6 +589,13 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
 
   // A card: kind and number, Urgent when it is, the title, and its owner. A task to review has what came back and
   // the board's only coloured buttons instead. Cost, tokens and priority live in the panel.
+  const sourceLabel = (t) => {
+    const r = t.repoRef
+    if (!r) return ''
+    const name = r.number ? `${r.repo.split('/').at(-1)} #${r.number}` : r.branch
+    const status = r.closed ? '' : r.conflict ? ' · Conflicts' : r.draft ? ' · Draft' : r.checks === 'failed' ? ' · Checks failed' : ''
+    return `<span class="tk-source" title="${esc(r.url || r.branch)}">${PULL_ICON}${esc(name + status)}</span>`
+  }
   function cardHTML(t) {
     // its first pictures, and how many more attachments there are (more pictures, and files that aren't pictures)
     const shots = t.images.filter(isPicture).slice(0, 3)
@@ -581,8 +610,8 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
       <span class="pick tc-check" data-pick title="${picked.has(t.key) ? 'Let go' : 'Pick'} (${keys('⌘-click')})">${ICONS.check}</span>
       <div class="tc-top">${KIND_ICON[t.kind]}<span class="tk-id">#${t.id}</span>${t.home ? `<span class="tk-home" title="On ${esc(t.homeName)}">${esc(t.homeName)}</span>` : ''}${t.dupOf ? `<span class="tk-home">same as #${t.dupOf}</span>` : ''}${isUrgent(t) ? urgentHTML : ''}</div>
       <div class="tc-title">${esc(t.title)}</div>
-      ${pics}${summary}
-      ${review ? verdict : `<div class="tc-foot">${footHTML(t)}</div>`}
+      ${sourceLabel(t)}${pics}${summary}
+      ${review && livePull(t) ? '<button class="btn sm" data-act="pull">Review request</button>' : review ? verdict : `<div class="tc-foot">${footHTML(t)}</div>`}
     </article>`
   }
 
@@ -592,6 +621,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
       t.status === 'new' && ownerOff(t) ? offHTML(t)
       : t.status === 'new' && t.owner ? startHTML(t)
       : t.status === 'fixing' ? stateHTML(t)
+      : livePull(t) ? '<button class="btn sm" data-act="pull">Review</button>'
       : t.status === 'check' ? `<button class="btn sm square" data-act="sendBack" title="Send back" aria-label="Send back">${BACK}</button><button class="btn sm brand-btn" data-act="accept">Accept</button>`
       : ''
     // while some are picked, each row leads with its check instead of its kind
@@ -599,7 +629,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     return `<div class="tr st-${t.status}${selected === t.key ? ' sel' : ''}${picked.has(t.key) ? ' picked' : ''}" data-name="${esc(t.key)}" draggable="true">
       ${lead}
       <span class="tk-id">#${t.id}</span>
-      <span class="tr-title"><span class="tr-name" title="${esc(t.title)}">${esc(t.title)}</span>${isUrgent(t) ? urgentHTML : ''}${t.home ? `<span class="tk-home">${esc(t.homeName)}</span>` : ''}${t.images.length ? `<span class="tr-pics" title="${t.images.length} ${t.images.every(isPicture) ? 'screenshot' : 'attachment'}${t.images.length > 1 ? 's' : ''}">${t.images.some(isPicture) ? PICTURE : ICONS.doc}${t.images.length}</span>` : ''}</span>
+      <span class="tr-title">${sourceLabel(t)}<span class="tr-name" title="${esc(t.title)}">${esc(t.title)}</span>${isUrgent(t) ? urgentHTML : ''}${t.home ? `<span class="tk-home">${esc(t.homeName)}</span>` : ''}${t.images.length ? `<span class="tr-pics" title="${t.images.length} ${t.images.every(isPicture) ? 'screenshot' : 'attachment'}${t.images.length > 1 ? 's' : ''}">${t.images.some(isPicture) ? PICTURE : ICONS.doc}${t.images.length}</span>` : ''}</span>
       <span class="tr-right">${right}</span>
       ${ownerHTML(t)}
       <span class="tk-age" title="${esc(new Date(t.updated).toLocaleString())}">${esc(ago(t.updated))}</span>
@@ -672,7 +702,14 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     const before = new Map([...root.querySelectorAll('.tc, .tr')].map((el) => [el.dataset.name, el.getBoundingClientRect()]))
     root.classList.toggle('mode-list', mode === 'list')
     root.classList.toggle('mode-review', mode === 'review')
-    segmented($('.tk-views'), (b) => b.dataset.mode === mode)
+    root.classList.toggle('mode-pulls', mode === 'pulls')
+    head.classList.toggle('in-pulls', mode === 'pulls')
+    $('[data-pulls]').setAttribute('aria-pressed', String(mode === 'pulls'))
+    segmented($('.tk-views'), (b) => b.dataset.mode === mode, { none: true })
+    if (mode === 'pulls') {
+      root.classList.remove('picking')
+      return pulls.draw()
+    }
     for (const key of picked) if (!ticket(key)) picked.delete(key) // deleted, or gone from the board
     root.classList.toggle('picking', picked.size > 0)
     drawFilters()
@@ -713,7 +750,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     const open = tickets.filter((t) => t.status !== 'done').length
     const review = tickets.filter((t) => t.status === 'check').length
     const urgent = tickets.filter((t) => t.status !== 'done' && t.severity === 'blocker').length
-    head.querySelector('[data-mode=review]').classList.toggle('has', review > 0) // a dot on Review while some wait
+    head.querySelector('[data-mode=review]').classList.toggle('has', tickets.some((t) => t.status === 'check' && !livePull(t))) // a dot on Review while some wait
     morph(head.querySelector('.ph-sub'), [open ? `${open} open` : 'Nothing open', urgent && `<span class="strong">${urgent} urgent</span>`, review && `<span class="needs">${review} to review</span>`].filter(Boolean).join(' · '))
   }
 
@@ -914,7 +951,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
 
   const rv = $('.rv')
   // (the one that has waited longest for you first: the board's Review lane has the latest on top)
-  const reviewQueue = () => tickets.filter((t) => t.status === 'check' && matches(t)).sort((x, y) => x.updated - y.updated)
+  const reviewQueue = () => tickets.filter((t) => t.status === 'check' && !livePull(t) && matches(t)).sort((x, y) => x.updated - y.updated)
   const landedList = () => tickets.filter((t) => t.status === 'done' && !t.dupOf && matches(t)).sort(order.done).slice(0, RV_LANDED)
   // Where a task's time went. A landed task's doesn't change, so it's worked out once.
   const timings = new Map()
@@ -941,7 +978,8 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     closePop()
     picked.clear()
     if (selected) (selected = panelFor = null), tp.classList.remove('open'), root.classList.remove('panel-open')
-    if (mode !== 'review') (back = mode), (rvView = 'receipt')
+    if (mode !== 'review') rvView = 'receipt'
+    if (mode === 'board' || mode === 'list') back = mode
     mode = 'review'
     if (key) reviewing = String(key)
     first = true
@@ -1124,6 +1162,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   // A task that came back (to review, or landed) opens in the review, with its receipts; any other in the panel.
   // panel: the panel all the same (the review's Details: its description, notes and history).
   function open(key, { sendBack = false, panel = false } = {}) {
+    if (!panel && livePull(ticket(String(key)))) return openPulls(ticket(String(key)))
     // (one the review doesn't list, an older landed task, a duplicate, one the filters leave out, opens in the panel too)
     if (!panel && [...reviewQueue(), ...landedList()].some((t) => t.key === String(key))) return openReview(key, { sendBack })
     selected = key
@@ -1173,7 +1212,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   function reviewHTML(t) {
     if (!t.fix) return ''
     const a = agent(t.fixer)
-    const review = t.status === 'check'
+    const review = t.status === 'check' && !livePull(t)
     return `<div class="tp-review well ${review ? 'open' : ''}">
       <div class="tp-review-head">${a ? avatarHTML(a, { size: 24, mood: 'still' }) : ''}<b>${who(t.fixer)}</b><span>${t.kind === 'bug' ? 'fixed it' : 'did it'}</span>${review ? '<span class="count-badge needs tp-badge">to review</span>' : ''}</div>
       <div class="tp-review-text bubble">${md(t.fix)}</div>
@@ -1196,6 +1235,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     const more = `<button class="icon" data-tp="more" title="More">${icon('<circle cx="3.5" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="12.5" cy="8" r="1.4" fill="currentColor"/>')}</button>`
     const main =
       t.status === 'new' ? `<button class="btn primary" data-tp="start" ${t.owner && !ownerOff(t) ? '' : 'disabled'} title="A new conversation with just this task in it">${ICONS.fresh}${ownerOff(t) ? `Turn @${esc(t.owner)} on to start` : t.owner ? `Start with @${esc(t.owner)}` : 'Pick an owner to start'}</button>`
+      : t.status === 'fixing' && t.repoRef && !t.repoRef.number && !t.fixer ? `<button class="btn primary" data-tp="start" ${t.owner && !ownerOff(t) ? '' : 'disabled'}>${t.owner ? 'Start with @' + esc(t.owner) : 'Pick an owner to start'}</button>`
       : t.status === 'fixing' ? `<button class="btn" data-tp="mark-done" title="Move it to Review yourself">Mark done</button>`
       : t.status === 'done' ? '<button class="btn" data-tp="reopen">Reopen</button>'
       : ''
@@ -1219,6 +1259,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
           <textarea class="tp-title" rows="1" data-field="title" spellcheck="false"></textarea>
           <div class="tp-props"></div>
           <div class="tp-live-slot"></div>
+          <section class="tp-sec tp-team"></section>
           <div class="tp-review-slot"></div>
           <section class="tp-sec"><h5 class="section-label">Description <button class="link" data-tp="edit-body">Edit</button></h5>
             <div class="tp-desc" data-tp="edit-body"></div>
@@ -1250,6 +1291,13 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     morph(tp.querySelector('.tp-head'), `${KIND_ICON[t.kind]}<span class="tk-id">#${t.id}</span><span class="tp-status st-${t.status}">${STATUS_ICON[t.status]}${STATUS_LABEL[t.status]}</span>${t.dupOf ? `<span class="tp-status">same as #${t.dupOf}</span>` : ''}`)
     morph(tp.querySelector('.tp-props'), propsHTML(t))
     morph(tp.querySelector('.tp-live-slot'), liveHTML(t))
+    const team = [...new Set([t.fixer, t.owner, ...(t.contributors ?? []), ...state.agents.filter((a) => String(a.onTask) === t.key).map((a) => a.cloneOf ?? a.name)].filter(Boolean))]
+    const helpers = state.agents.filter((a) => a.on && !a.home && !a.cloneOf && !a.system && a.name !== (t.fixer ?? t.owner))
+    const canHelp = !t.home && t.status !== 'done' && (t.owner || t.fixer) && helpers.length
+    morph(tp.querySelector('.tp-team'), `
+      ${t.repoRef ? `<button class="btn tp-source" data-tp="pull">${sourceLabel(t)}</button>` : ''}
+      ${team.length || canHelp ? `<h5 class="section-label">Working together</h5><div class="tp-people">${team.map((n) => `<button class="btn sm" data-person="${esc(n)}">${face(n)}${nameHTML(agent(n))}</button>`).join('')}</div>` : ''}
+      ${canHelp ? `<div class="tp-note"><select aria-label="Choose a helper" data-helper>${helpers.map((a) => `<option value="${esc(a.name)}">${esc(a.name)}</option>`).join('')}</select><textarea rows="1" data-part placeholder="Ask for a specific part…"></textarea><button class="btn" data-tp="help">Ask to help</button></div>` : ''}`)
     const reviewSlot = tp.querySelector('.tp-review-slot')
     const typing = reviewSlot.querySelector('[data-sendback-note]')?.value ?? ''
     morph(reviewSlot, reviewHTML(t))
@@ -1304,11 +1352,30 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (!t) return
     const m = e.target.closest('[data-menu]')
     if (m) return pick(t, m.dataset.menu, m)
+    const person = e.target.closest('[data-person]')
+    if (person) return onAgent(person.dataset.person)
     if (e.target.closest('.tp-live-av')) return onAgent(worker(t)?.name ?? t.fixer)
     if (openLink(e)) return // a link in the description, a note or the review: your browser, not the editor
     const op = e.target.closest('[data-tp]')?.dataset.tp
     if (!op) return
     if (op === 'close') return close()
+    if (op === 'pull') {
+      if (t.home || t.repoRef.closed) return t.repoRef.url && clique.call('openUrl', t.repoRef.url)
+      return openPulls(t)
+    }
+    if (op === 'help') {
+      const box = tp.querySelector('[data-part]')
+      if (!box.value.trim()) return box.focus()
+      const to = tp.querySelector('[data-helper]').value
+      const button = e.target.closest('[data-tp]')
+      button.disabled = true
+      try {
+        await call('assist', t.key, { to, note: box.value.trim() })
+        box.value = ''
+        notify(`Asked @${to} to help on #${t.id}`)
+      } catch {} finally { button.disabled = false }
+      return
+    }
     if (op === 'edit-body') {
       editingBody = true
       drawPanel()
@@ -1367,7 +1434,10 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (e.key === 'Escape' && pop) return closePop()
     if (e.key === 'Escape' && filtersOpen()) return void (closeFilters(), fbtn.focus({ preventScroll: true }))
     if (e.key === 'Escape' && selected && !e.target.matches?.('.tp-details')) return close()
+    if (selected) return
+    if (mode === 'pulls') return pulls.key(e)
     if (mode === 'review') return reviewKey(e)
+    if (e.key === 'p' && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return openPulls()
     if (e.key === 'Escape' && composeAt) return closeComposer()
     if (e.key === 'Escape' && picked.size) return unpick()
     // ⌘A outside a text field: pick every task shown
@@ -1394,8 +1464,17 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   let stale = false
   return {
     render(next) {
+      if (state && state.workspace?.id !== next.workspace?.id) {
+        selected = panelFor = reviewing = null
+        tp.classList.remove('open')
+        root.classList.remove('panel-open')
+        picked.clear()
+        timings.clear()
+        rvDiff = rvFor = null
+      }
       state = next
       tickets = next.tasks?.tickets ?? []
+      pulls.update(shown)
       drawHead()
       if (shown) {
         draw()
@@ -1406,6 +1485,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     },
     setVisible(on) {
       shown = on
+      if (state) pulls.update(on)
       floats.classList.toggle('hidden', !on) // its popovers go with it (they're on the page's top layer)
       if (!on) (closeFilters(), closePop()) // and its menus close, so nothing open is left behind for Esc to find
       if (!on || !stale || !state) return
@@ -1417,7 +1497,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     },
     open: (key) => (state ? open(String(key)) : setTimeout(() => open(String(key)), 300)),
     focus: () => openComposer('new'),
-    search: () => search.open(),
+    search: () => mode === 'pulls' ? pulls.search() : search.open(),
     close: () => selected && close(),
     // the titlebar tab's count: tasks waiting on your review first
     badge: (next) => {

@@ -787,6 +787,8 @@ const actions = {
   freshStart: (name) => clique.at(name, 'freshStart'),
   // The Tasks board: task('file', null, { text, images, kind }), task('dispatch', '12'), task('accept', '12@laptop')…
   task: (op, key, arg) => clique.ticket(op, key, arg),
+  repository: (ws, op, arg) => clique.here.repository(ws, op, arg),
+  trackMessage: (ws, id, key) => clique.here.trackMessage(ws, id, key),
   taskSettings: (patch) => clique.here.setTaskSettings(patch),
   saveImage: (name, type, bytes) => clique.here.saveImage(name, type, bytes), // here; sent along when it goes elsewhere
   saveFile: (name, bytes) => clique.here.saveFile(name, bytes), // ...and any other file you attach, the same way

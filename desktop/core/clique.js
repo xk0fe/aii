@@ -1189,6 +1189,7 @@ export class Clique extends EventEmitter {
       for (const t of (st.tasks ?? st.bugs)?.tickets ?? []) {
         tickets.push({
           ...t, key: `${t.id}@${l.slug}`, home: l.slug, homeName: l.name, owner: q(t.owner), fixer: q(t.fixer), by: q(t.by),
+          ...(t.contributors && { contributors: t.contributors.map(q) }), ...(t.messages && { messages: t.messages.map(q) }),
           images: t.images.map((p) => this.fetchImage(l, p)), log: t.log.map((x) => ({ ...x, by: q(x.by) })),
         })
       }
