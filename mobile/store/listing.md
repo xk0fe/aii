@@ -66,12 +66,10 @@ coding,agents,ai,developer,programming,terminal,approve,remote,assistant,code,de
 
 ## Screenshots
 
-[`screenshots/iphone-6.9/`](screenshots/iphone-6.9/): iPhone 6.9" (1320 x 2868), light, from the demo clique, in this order:
+The [iPhone 6.9″](screenshots/iphone-6.9/) and [Android](screenshots/android/) sets use the demo clique in light mode. Both follow the same order.
 
-1. The clique: "2 of your clique need you"
-2. Needs you: Iris's question and Milo's command, in their own words
+1. Team grouped by computer
+2. Needs You with Iris's question and Milo's command, in their own words
 3. Milo asks to run `npm run build`: Deny, Allow, Always allow
 4. The chat
-5. An agent (Ada) opened
-
-The same five on an Android phone still need the emulator (see README.md, "Not done").
+5. Milo’s profile and controls

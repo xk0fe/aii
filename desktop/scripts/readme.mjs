@@ -21,7 +21,7 @@ const STILLS = {
   cover: ['cover', 2200], platforms: ['platforms', 1300], 'readme-hero': ['hero', 1900], 'readme-q': ['q', 1800], 'readme-canvas': ['canvas', 1000],
   'readme-embeds': ['embeds', 1000], 'readme-review': ['review', 1800], 'readme-usage': ['usage', 1800], 'readme-machines': ['machines', 1800],
   'readme-computers': ['computers', 1800], 'readme-workspaces': ['workspaces', 1800], 'readme-floating': ['floating', 1000], 'readme-hatch': ['hatch', 1400],
-  'readme-phone': ['phone', 1500],
+  'readme-phone': ['phone', 1500], 'readme-look': ['look', 1800],
   // four to a row: each is shown about 190 px wide
   'value-team': ['value-team', 480], 'value-computers': ['value-computers', 480], 'value-phone': ['value-phone', 480], 'value-workspaces': ['value-workspaces', 480],
 }
