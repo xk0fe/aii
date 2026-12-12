@@ -1,0 +1,581 @@
+// One timeline shared by the dashboard and the floating chat. All action IDs include
+// their workspace. The current project controls only the destination of a new message.
+const vibeOn = (s) => s?.vibe?.enabled && s.vibe.mode === 'vibe'
+const vibePlaces = [
+  ['clique', 'Team', 'user'],
+  ['workspaces', 'Workspaces', 'folder'],
+  ['memory', 'Memory', 'brain'],
+  ['usage', 'Usage', 'chart'],
+  ['computers', 'Computers', 'computers'],
+]
+function vibeSwitch(mode) {
+  return `<div class="mode-seg" role="radiogroup" aria-label="Mode">${['vibe', 'ide']
+    .map((m) => {
+      const on = m === mode
+      const tip = m === 'ide' ? 'Full control: channels, terminals, the task board' : 'One chat, Q runs the rest'
+      return `<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-vmode="${m}" title="${on ? '' : esc(keysIn(tip + ' (⌘\\)'))}">${m === 'ide' ? 'IDE' : 'Vibe'}</button>`
+    })
+    .join('')}</div>`
+}
+const vibeFace = (a, size = 26) => avatarHTML(a, { size })
+const vibeAgent = (p, name) => p.agents.find((a) => a.name === name) ?? { name: name || 'Q', seed: name || 'q' }
+const vibeName = (name) => shownName(String(name || 'Q').split('@')[0]).replace(/^./, (x) => x.toUpperCase())
+const vibeFaces = (agents) =>
+  `<span class="vb-faces">${agents
+    .slice(0, 3)
+    .map((a) => vibeFace(a, 22))
+    .join('')}</span>`
+const vibeAction = (ws, op, id, arg) => clique.call('vibe', ws, op, id, arg)
+const vibeFail = (err) => oops('Couldn’t do that', err)
+
+function vibeTimeline(projects) {
+  const rows = []
+  for (const p of projects) {
+    const seen = new Set()
+    for (const e of p.feed) {
+      const key = `${p.id}:e:${e.id}`
+      const ask = e.kind === 'ask' || e.held
+      if (ask && !e.answer) seen.add(e.from)
+      rows.push({ key, p, e, ts: e.ts, needs: ask && !e.answer, type: ask ? 'ask' : e.kind })
+    }
+    for (const a of p.agents) {
+      if (a.status !== 'waiting' || !a.on || seen.has(a.name)) continue
+      rows.push({ key: `${p.id}:terminal:${a.name}`, p, ts: a.since, type: 'terminal', needs: true, e: { from: a.name } })
+    }
+    for (const t of p.tickets) {
+      const key = `${p.id}:t:${t.key}`
+      const plan = t.status === 'fixing'
+      const ts = t.moves?.findLast((m) => m.to === (plan ? 'fixing' : 'check'))?.at ?? (plan ? t.created : t.updated)
+      rows.push({ key, p, t, ts, type: plan ? 'plan' : 'result', pending: t.status === 'check' })
+    }
+  }
+  return rows.sort((x, y) => x.ts - y.ts)
+}
+
+function vibeWorkers({ p, t }) {
+  const team = new Map()
+  for (const step of t.steps ?? []) team.set(step.name, step)
+  for (const name of [t.fixer || t.owner, ...(t.contributors ?? [])]) if (name && !team.has(name)) team.set(name, { name })
+  for (const a of p.agents) if (String(a.onTask ?? a.ticket) === t.key && !team.has(a.name)) team.set(a.name, { name: a.name })
+  return [...team.values()].map((step) => ({ ...step, agent: vibeAgent(p, step.name) }))
+}
+
+function vibePlan(row, collapsed) {
+  const { t, p } = row
+  const team = vibeWorkers(row)
+  const active = team.filter(({ agent: a }) => a.status === 'working' && String(a.onTask ?? a.ticket) === t.key)
+  const needs = team.filter(({ agent: a }) => a.status === 'waiting' && String(a.onTask ?? a.ticket) === t.key)
+  const elapsed = spanWords(Math.max(0, Date.now() - row.ts))
+  const title = esc(rvTitle(t))
+  const status = [
+    needs.length && `${needs.length} waiting on you`,
+    active.map((a) => vibeName(a.name)).join(', ') && `${active.map((a) => vibeName(a.name)).join(', ')} working`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  if (collapsed)
+    return `<button class="vb-card vb-summary" data-v="expand" aria-expanded="false">${vibeFaces(team.map((s) => s.agent))}<strong>${title}</strong><span>${esc(status)}</span><small>${elapsed}</small>${ICONS.chevron}</button>`
+  const steps = team
+    .map((step, i) => {
+      const a = step.agent
+      const working = active.includes(step)
+      const waiting = needs.includes(step)
+      const done = step.done || (a.status === 'idle' && step.at && !step.queued && a.since >= step.at)
+      const what = working
+        ? 'Working'
+        : waiting
+          ? 'Needs you'
+          : done
+            ? 'Done ✓'
+            : i && !team[i - 1].done
+              ? `After ${vibeName(team[i - 1].name)}`
+              : 'Queued'
+      const label = (step.text || '').replace(/^task #\d+\s*[:.,-]?\s*/i, '') || t.summary || t.title
+      return `<li>${vibeFace(a)}<span>${esc(label)}<small>${esc(vibeName(a.name))}${working && a.activity ? ' · ' + esc(activityWords(a.activity)) : ''}</small></span><small class="${working ? 'vb-working' : ''}">${esc(what)}</small></li>`
+    })
+    .join('')
+  return `<section class="vb-card vb-plan" aria-label="${title}"><button data-v="collapse" aria-expanded="true"><b>${title}</b><small>${elapsed}</small></button><ul>${steps}</ul>
+    <footer><button data-v="watch">${ICONS.terminal} Watch the work</button>${active.length || needs.length ? '<button data-v="stop">Stop</button>' : ''}</footer></section>`
+}
+
+function vibeQuestion(row, draft) {
+  const { p, e, key } = row
+  const a = vibeAgent(p, e.from)
+  const name = esc(vibeName(e.from))
+  const q = e.ask ?? {}
+  const offer = q.offer
+  if (offer && !e.answer) {
+    const detail = [offer.folder, offer.stack, offer.branch && 'on branch ' + offer.branch].filter(Boolean).join(' · ')
+    return `<section class="vb-card vb-offer" aria-label="Workspace offer"><i>${ICONS.folder}</i><div><b>${esc(offer.name)}</b><small>${esc(detail)}</small><small>${esc(q.detail ?? '')}</small></div><button class="btn" data-v="once">Just this once</button><button class="btn primary" data-v="make">Make the workspace</button></section>`
+  }
+  const title = q.type === 'question' ? 'has a question' : 'needs your OK'
+  const head = `<div class="vb-by">${vibeFace(a)} <b>${name} ${title}</b> · ${spanWords(Date.now() - row.ts)}</div>`
+  if (row.type === 'terminal') return `<section class="vb-card">${head}<button class="btn" data-v="watch">Watch the work</button></section>`
+  if (e.held)
+    return `<section class="vb-card">${head}<p>Send to ${esc(vibeName(e.to))}?</p>${md(e.text)}<footer><button class="btn" data-v="drop">Deny</button><button class="btn primary" data-v="approve">Allow</button></footer></section>`
+  if (e.answer && offer) return `<div class="vb-line">${esc(e.answer.failed || (e.answer.allow ? 'Workspace approved' : 'Just this once'))}</div>`
+  return `<section class="vb-card vb-question" tabindex="0" aria-label="${name} ${title}">${e.answer ? '' : head}
+    ${!e.answer && q.type === 'permission' && q.say ? `<strong>${esc(q.say)}</strong>` : ''}
+    ${askCard({ ...e, id: esc(key) }, draft, { queue: true })}</section>`
+}
+
+// Match the Tasks board's livePull rule in both windows. A linked computer
+// owns its repository inbox, so a local Review request can't open that PR.
+const vibeLivePull = (t) => !t.home && t.repoRef?.number && !t.repoRef.closed
+
+function vibeResult(row, presence, pulls, editing) {
+  const { t, key, p } = row
+  const tracked = vibeLivePull(t)
+  const team = vibeWorkers(row).map((x) => x.agent)
+  const x = taskTiming(t, { agents: p.agents, presence }) ?? { checks: t.time?.checks ?? [] }
+  const line = rvReport(t.reviewText?.fix || t.fix).line
+  const checks = [...x.checks, ...pulls.flatMap((r) => r.checks ?? [])]
+  const failed = checks.filter((c) => c.status === 'failed' || c.ok === false).length
+  const passed = checks.filter((c) => c.status === 'passed' || c.ok === true).reduce((n, c) => n + (c.passed || 1), 0)
+  const summary = failed ? `${failed} failed` : passed ? `✓ ${passed} passed` : ''
+  const seen = new Set(t.images ?? [])
+  const files = [...(t.shown ?? []), ...(t.reviewFiles ?? []).filter((f) => !f.request), ...pulls.flatMap((r) => r.images ?? [])].filter(
+    (f) => f.path && !seen.has(f.path) && seen.add(f.path),
+  )
+  const decision = tracked
+    ? '<button class="btn primary" data-v="pull">Review request</button>'
+    : '<button class="btn primary" data-v="accept">Accept</button><button class="btn" data-v="back">Send back</button>'
+  return `<section class="vb-card vb-result rv-result" aria-label="${esc(rvTitle(t))}" tabindex="0">
+    <div class="vb-result-head">${vibeFaces(team)}<b>${esc(rvTitle(t))}</b><small>${row.pending ? 'Ready to review' : 'Landed'}</small></div>
+    ${line ? `<p><b>Done:</b> ${esc(line)}</p>` : ''}
+    ${files.length ? filesHTML({ id: key, files, tiles: 138 }) : ''}
+    <div class="vb-facts">${pulls.map(rvChip).join('')}${summary ? `<span>${summary}</span>` : t.checked ? `<span>${esc(t.reviewText?.checked || t.checked)}</span>` : ''}${x.worked ? `<span>Worked ${tookText(x.worked)}</span>` : ''}</div>
+    ${t.unchecked ? `<small>Not checked: ${esc(t.reviewText?.unchecked || t.unchecked)}</small>` : ''}
+    <footer>${row.pending ? decision : ''}<button data-v="full">Full review</button></footer>
+    ${editing ? '<form><input class="field" aria-label="What needs changing?" placeholder="What needs changing?" required><button class="btn primary">Send back</button></form>' : ''}</section>`
+}
+
+function mountVibe(root, host) {
+  const floating = host.floating
+  root.innerHTML = `<div class="vb-bar">
+    <button data-v="projects" class="vb-project" aria-haspopup="menu"></button>
+    <button data-v="people" class="vb-people" aria-haspopup="menu"></button>
+    ${floating ? `<button data-v="dashboard" class="icon" aria-label="Open dashboard">${ICONS.expand}</button><button data-v="close" class="icon" aria-label="Close">${ICONS.close}</button>` : vibeSwitch('vibe') + `<button data-v="more" class="icon" aria-label="More" aria-haspopup="menu">${ICONS.more}</button>`}
+  </div>
+  <div class="vb-search" hidden><input class="field" type="search" aria-label="Search all projects" placeholder="Search messages"><button data-v="endSearch" class="icon" aria-label="Close search">${ICONS.close}</button></div>
+  <div class="vb-scroll"><div class="vb-items"></div></div>
+  <div class="vb-intro"></div><div class="vb-pins"></div><div class="vb-box compose"></div><div class="vb-recent"></div>`
+  const find = (s) => root.querySelector(s)
+  const list = find('.vb-items'),
+    scroll = find('.vb-scroll'),
+    search = find('.vb-search input')
+  const drafts = new Map(),
+    sending = new Set(),
+    expanded = new Map(),
+    receipts = new Map()
+  let state,
+    projects = [],
+    rows = [],
+    current,
+    editing,
+    active = false,
+    atEnd = true,
+    fresh = false
+  let since = Number(store.get('clique.vibe.since')) || 0
+  const rowFor = (key) => rows.find((r) => r.key === key)
+  const actions = bindAnswers(
+    list,
+    (key) => rowFor(key)?.entry,
+    drafts,
+    sending,
+    (key, reply) => {
+      const r = rowFor(key)
+      return vibeAction(r.p.id, 'answer', r.e.id, reply)
+    },
+  )
+  const composer = mountComposer(find('.vb-box'), {
+    dropZone: root,
+    stops: () => false,
+    onDictate: host.dictate,
+    vibe: {
+      placeholder(text) {
+        const to = /^@([\w-]+(?:@[\w-]+)?)/.exec(text.trimStart())
+        if (to) return 'Message ' + vibeName(to[1])
+        if (root.classList.contains('start')) return 'Describe it, paste a link, or drop a file'
+        const question = rows.find((r) => r.needs && r.e.ask?.type === 'question')
+        return question ? `Answer ${vibeName(question.e.from)}, or tell Q something else` : 'Tell Q what you want next'
+      },
+      async send(text, images) {
+        atEnd = true
+        await vibeAction(current?.id, 'send', text, { images, fresh })
+        fresh = false
+        host.sent?.()
+      },
+    },
+  })
+  function item(row, last) {
+    const { type, key, p, e } = row
+    if (type === 'ask' || type === 'terminal') {
+      row.entry = { ...e, id: key }
+      return vibeQuestion(row, drafts.get(key))
+    }
+    if (type === 'plan') return vibePlan(row, !(expanded.get(key) ?? last))
+    if (type === 'result') return vibeResult(row, state.tasks?.presence, receipts.get(key)?.pulls ?? row.t.reviewPulls ?? [], editing === key)
+    if (type === 'event') {
+      const text = e.memory ? `Remembered for ${p.name}: ${e.text.replace(/^kept “|” in memory$/g, '')}` : e.text
+      const undo = e.madeWorkspace === p.id ? 'undoWorkspace' : e.memory && !e.forgot && !e.id.includes('@') ? 'forget' : ''
+      return `<div class="vb-line">${e.memory ? ICONS.brain : ICONS.check} ${esc(text)}${undo ? `<button data-v="${undo}">Undo</button>` : ''}</div>`
+    }
+    const files = filesHTML({ id: key, files: [...fxOwn(e.images ?? []), ...(e.files ?? [])] })
+    if (type === 'msg') return `<div class="vb-user"><div>${esc(e.text)}</div>${files}</div>`
+    const a = vibeAgent(p, e.from)
+    return `<div class="vb-reply">${vibeFace(a, 30)}<div>${a.system ? '' : `<b>${esc(vibeName(a.name))}</b>`}<div class="vb-text">${md(e.text)}</div>${files}</div></div>`
+  }
+  const visible = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        const row = rowFor(target.dataset.row)
+        if (isIntersecting && row?.type === 'result') readResult(row)
+      }
+    },
+    { root: scroll },
+  )
+  // Read only visible results, and never mutate the repository inbox from this view.
+  function readResult(row) {
+    const { key, t, p } = row
+    if (!t.reviewPulls?.length || receipts.get(key)?.updated === t.updated) return
+    const record = { updated: t.updated, pulls: t.reviewPulls.map((r) => ({ ...r, loading: true })) }
+    receipts.set(key, record)
+    for (const pull of record.pulls) {
+      const url = pull.url
+      vibeAction(p.id, 'reviewPull', t.key, { url })
+        .then(async (data) => {
+          if (receipts.get(key) !== record) return
+          // The lazy gallery supplies a separate reader for a thumbnail and for
+          // the full image. Older review readers return a single raster preview.
+          if (typeof fxEvidence === 'function') {
+            const images = (data.pictures ?? []).map((image, index) => {
+              const read = (thumbnail) => vibeAction(p.id, 'reviewPicture', t.key, { url, index, id: image.id, thumbnail })
+              return { ...fxEvidence(image, pull, read), cacheKey: JSON.stringify([key, t.updated, url, image.id, index]) }
+            })
+            Object.assign(pull, data, { images, loading: false })
+            return draw()
+          }
+          Object.assign(pull, data, { images: [], loading: false })
+          draw()
+          for (const [index, image] of (data.pictures ?? []).slice(0, 4).entries()) {
+            if (receipts.get(key) !== record) return
+            const src = await vibeAction(p.id, 'reviewPicture', t.key, { url, index }).catch(() => null)
+            if (!/^data:image\/(?:jpeg|png|gif|webp);base64,[a-z0-9+/=]+$/i.test(src)) continue
+            pull.images.push({ path: `${url}#picture-${index}`, kind: 'image', name: image.alt || image, preview: src })
+            draw()
+          }
+        })
+        .catch(() => {
+          pull.loading = false
+          draw()
+        })
+    }
+  }
+  const node = (key) => find(`[data-row="${CSS.escape(key)}"]`)
+  function pins() {
+    if (!active) return
+    const bounds = scroll.getBoundingClientRect()
+    const waiting = rows.filter((r) => {
+      if (!r.needs) return false
+      const box = node(r.key)?.getBoundingClientRect()
+      return box && (box.bottom <= bounds.top || box.top >= bounds.bottom)
+    })
+    morph(
+      find('.vb-pins'),
+      waiting.length
+        ? 'Waiting above' +
+            waiting
+              .map(({ p, e, key }) => {
+                const q = e.ask
+                const short = (q?.questions?.[0]?.question || q?.say || q?.title || 'Open terminal').split(/\s+/).slice(0, 4).join(' ')
+                return `<button data-pin="${esc(key)}">${vibeFace(vibeAgent(p, e.from), 20)}${esc(vibeName(e.from))}: ${esc(short)}</button>`
+              })
+              .join('')
+        : '',
+    )
+  }
+  function scrollToEnd() {
+    atEnd = true
+    scroll.scrollTop = scroll.scrollHeight
+    pins()
+    // A newly pinned row takes height out of the scroller.
+    scroll.scrollTop = scroll.scrollHeight
+  }
+  scroll.addEventListener('scroll', () => {
+    atEnd = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 8
+    pins()
+  })
+  new ResizeObserver(() => {
+    if (active) atEnd ? scrollToEnd() : pins()
+  }).observe(list)
+  function draw() {
+    if (!active) return
+    const query = search.value.toLowerCase().trim()
+    const stream = rows.filter((r) =>
+      query
+        ? JSON.stringify([r.e?.text, r.e?.ask, r.t?.title, r.t?.fix, r.p.name]).toLowerCase().includes(query)
+        : r.needs || r.pending || r.ts >= since,
+    )
+    const start = !stream.length && find('.vb-search').hidden
+    root.classList.toggle('start', start)
+    const people = projects.flatMap((p) =>
+      p.agents.filter((a) => a.on && ['working', 'waiting', 'starting'].includes(a.status)).map((a) => ({ p, a })),
+    )
+    const count = rows.filter((r) => r.needs).length
+    morph(find('.vb-project'), `<span>${esc(current?.name || 'Projects')}</span>${ICONS.chevron}`)
+    const work = find('.vb-people')
+    work.hidden = !(people.length || count)
+    work.classList.toggle('waiting', !!count)
+    morph(
+      work,
+      `${vibeFaces(people.map((v) => v.a))}<i></i><span>${count ? count + (count === 1 ? ' needs you' : ' need you') : people.length + ' at work'}</span>`,
+    )
+    const recent = [...projects].sort((a, b) => b.last - a.last).slice(0, 3)
+    const q = current?.agents.find((a) => a.system) ?? {
+      name: 'q',
+      system: true,
+      avatar: { body: 'bean', color: 'pink', eyes: 'sparkle', mouth: 'smile', hat: 'none', cheeks: true },
+    }
+    morph(
+      find('.vb-intro'),
+      `${vibeFace(q, 88)}<h1>What are we making?</h1><p>Tell Q. It sets up the project and the team, and comes back when there’s something to see.</p>`,
+    )
+    morph(
+      find('.vb-recent'),
+      (recent.length ? '<span>Or carry on</span>' : '') +
+        recent.map((p) => `<button data-project="${esc(p.id)}">${esc(p.name)} <small>${esc(lastActivity(p))}</small></button>`).join(''),
+    )
+    const html = since && !query ? ['<button data-v="earlier">Earlier messages</button>'] : []
+    let previous
+    for (const row of stream) {
+      if (previous && previous !== row.p.id) html.push(`<div class="vb-divider" data-divider="${esc(row.p.id)}">${esc(row.p.name)}</div>`)
+      previous = row.p.id
+      html.push(`<div data-row="${esc(row.key)}" class="vb-row vb-${row.type}-row">${item(row, row === stream.at(-1))}</div>`)
+    }
+    if (query && !stream.length) html.push('<p class="vb-line">No messages found</p>')
+    morph(list, html)
+    if (typeof fxLoadTiles === 'function') fxLoadTiles(list)
+    visible.disconnect()
+    for (const el of list.querySelectorAll('.vb-result-row')) visible.observe(el)
+    composer.render(state)
+    if (atEnd && !query) scrollToEnd()
+    else pins()
+  }
+  function lastActivity(p) {
+    const busy = p.agents.filter((a) => a.status === 'working').length
+    return busy ? `● ${busy} at work` : p.last ? ago(p.last) : ''
+  }
+  function earlier() {
+    since = 0
+    store.set('clique.vibe.since', '0')
+    draw()
+  }
+  async function choose(id) {
+    if (id !== current?.id) await clique.call('workspace', 'switch', id)
+    if (since) earlier()
+    atEnd = false
+    const divider = [...list.querySelectorAll('[data-divider]')].findLast((el) => el.dataset.divider === id)
+    const target = divider || node(rows.find((r) => r.p.id === id)?.key || '')
+    target?.scrollIntoView({ block: 'start' })
+    composer.focus()
+  }
+  function projectMenu(at) {
+    popMenu(
+      at,
+      [
+        ...projects.map((p) => ({ act: 'ws:' + p.id, label: p.name, hint: lastActivity(p), on: p.id === current?.id })),
+        '-',
+        { act: 'create', label: 'New workspace…', icon: ICONS.plus },
+        { act: 'workspaces', label: 'All projects' },
+      ],
+      (act) => (act.startsWith('ws:') ? choose(act.slice(3)).catch(vibeFail) : host.open(act)),
+    )
+  }
+  function peopleMenu(at) {
+    const people = projects.flatMap((p) =>
+      p.agents.filter((a) => a.on && ['working', 'waiting', 'starting'].includes(a.status)).map((a) => ({ p, a })),
+    )
+    popMenu(
+      at,
+      people.map(({ p, a }, i) => ({
+        act: String(i),
+        icon: vibeFace(a, 22),
+        label: vibeName(a.name),
+        hint: `${p.name} · ${a.status === 'waiting' ? 'Needs you' : a.activity ? activityWords(a.activity) : a.status}`,
+      })),
+      (key) => {
+        const { p, a } = people[Number(key)]
+        host.open('watch', p.id, [a.name])
+      },
+    )
+  }
+  function findMessages() {
+    find('.vb-search').hidden = false
+    draw()
+    search.focus()
+    search.select()
+  }
+  function endSearch() {
+    search.value = ''
+    find('.vb-search').hidden = true
+    atEnd = true
+    draw()
+    composer.focus()
+  }
+  function more(at) {
+    const places = [...vibePlaces, ['tasks', 'Tasks board', 'task']]
+    popMenu(
+      at,
+      [
+        { act: 'new', label: 'New chat', icon: ICONS.plus },
+        { act: 'search', label: 'Search', hint: keysIn('⌘F'), icon: ICONS.search },
+        { act: 'settings', label: 'Settings', icon: ICONS.gear },
+        '-',
+        ...places.map(([act, label, icon]) => ({ act, label, icon: ICONS[icon] })),
+      ],
+      (act) => {
+        if (act === 'search') return findMessages()
+        if (act === 'new') {
+          fresh = true
+          since = Date.now()
+          store.set('clique.vibe.since', String(since))
+          return endSearch()
+        }
+        host.open(act)
+      },
+    )
+  }
+  search.addEventListener('input', draw)
+  const busy = new Set()
+  async function run(row, op, arg) {
+    const { key, p, e, t } = row
+    if (busy.has(key)) return
+    busy.add(key)
+    try {
+      const id = t?.key ?? e?.id
+      if (op === 'expand' || op === 'collapse') {
+        expanded.set(key, op === 'expand')
+        return draw()
+      }
+      if (op === 'watch') return host.open('watch', p.id, t ? vibeWorkers(row).map((s) => s.name) : [e.from])
+      if (op === 'stop') {
+        const names = p.agents.filter((a) => ['waiting', 'working'].includes(a.status) && String(a.onTask ?? a.ticket) === t.key).map((a) => a.name)
+        if (names.length) await vibeAction(p.id, op, names)
+        return
+      }
+      if (op === 'once' || op === 'make')
+        return await vibeAction(
+          p.id,
+          'answer',
+          id,
+          op === 'make' ? { allow: true } : { allow: false, note: 'Just this once. Do the work here without making a workspace.' },
+        )
+      if (op === 'forget') return await vibeAction(p.id, op, e.memory)
+      if (op === 'full' || op === 'pull' || op === 'undoWorkspace') return host.open(op, p.id, id)
+      if (op === 'back') {
+        editing = key
+        draw()
+        return node(key)?.querySelector('form input')?.focus()
+      }
+      await vibeAction(p.id, op, id, arg)
+      editing = null
+    } catch (err) {
+      vibeFail(err)
+    } finally {
+      busy.delete(key)
+    }
+  }
+  function reveal(key) {
+    const card = node(key)
+    card?.scrollIntoView({ block: 'center' })
+    card?.querySelector('button:not(:disabled), input')?.focus({ preventScroll: true })
+  }
+  function focusDecision(name) {
+    if (!find('.vb-search').hidden) endSearch()
+    const target = name ? rows.find(r => r.needs && r.p === current && r.e.from === name)
+      : rows.find(r => r.needs) || rows.find(r => r.pending)
+    if (target) reveal(target.key)
+    else composer.focus()
+  }
+  root.addEventListener('click', (ev) => {
+    if (openLink(ev)) return
+    const b = ev.target.closest('button')
+    if (!b) return
+    const { v, project, pin } = b.dataset
+    if (v === 'projects') return projectMenu(b)
+    if (v === 'people') return peopleMenu(b)
+    if (v === 'more') return more(b)
+    if (v === 'endSearch') return endSearch()
+    if (v === 'earlier') return earlier()
+    if (v === 'dashboard' || v === 'close') return host.open(v)
+    if (project) return choose(project).catch(vibeFail)
+    if (pin) return reveal(pin)
+    const row = rowFor(b.closest('[data-row]')?.dataset.row)
+    if (!row) return
+    if (v) return run(row, v)
+    if (b.hasAttribute('data-pick')) return actions.choose(b)
+    const card = b.closest('[data-ask]')
+    if (b.dataset.answer) return actions.answerFrom(card, b.dataset.answer, b.dataset.i)
+    if (b.dataset.always)
+      return popMenu(
+        b,
+        row.e.ask.always.map((s) => ({ label: s.label, act: String(s.i) })),
+        (i) => actions.answerFrom(card, 'always', i),
+      )
+  })
+  root.addEventListener('submit', (ev) => {
+    ev.preventDefault()
+    const r = rowFor(ev.target.closest('[data-row]').dataset.row)
+    const note = ev.target.querySelector('input').value.trim()
+    if (note) run(r, 'sendBack', note)
+  })
+  root.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && editing) {
+      ev.preventDefault()
+      const key = editing
+      editing = null
+      draw()
+      node(key)?.querySelector('[data-v=back]')?.focus()
+      return
+    }
+    if (ev.key === 'Escape' && !find('.vb-search').hidden) {
+      ev.preventDefault()
+      return endSearch()
+    }
+    if (ev.target.matches('textarea,input') || ev.metaKey || ev.ctrlKey || ev.altKey) return
+    const r = rowFor(ev.target.closest('[data-row]')?.dataset.row)
+    if (!r?.pending || !['a', 's'].includes(ev.key.toLowerCase())) return
+    ev.preventDefault()
+    run(r, vibeLivePull(r.t) ? 'pull' : ev.key.toLowerCase() === 'a' ? 'accept' : 'back')
+  })
+  addEventListener('storage', (e) => {
+    if (e.key === 'clique.vibe.since') {
+      since = Number(e.newValue) || 0
+      draw()
+    }
+  })
+  return {
+    render(next) {
+      state = next
+      active = vibeOn(next)
+      if (!active) {
+        composer.stopVoice()
+        visible.disconnect()
+        receipts.clear()
+        return
+      }
+      projects = next.vibe.projects ?? []
+      current = projects.find((p) => p.id === next.workspace?.id)
+      rows = vibeTimeline(projects)
+      for (const p of projects) p.last = rows.findLast((r) => r.p === p)?.ts
+      for (const key of receipts.keys()) if (!rowFor(key)) receipts.delete(key)
+      draw()
+    },
+    focus: composer.focus,
+    focusDecision,
+    stopVoice: composer.stopVoice,
+    findMessages,
+    scrollToEnd,
+  }
+}

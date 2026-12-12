@@ -14,6 +14,7 @@ import { followWindow } from '../core/follow.js'
 import { serveSandbox } from '../core/sandbox.js'
 import { serveFiles, FILES_SCHEME } from '../core/linkfiles.js'
 import { sampleFiles } from './sample-files.mjs'
+import { vibeFixture } from './vibe-fixture.mjs'
 import { sampleChanges } from './sample-changes.mjs'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -533,6 +534,38 @@ const SHOTS = {
       document.querySelector('.rv-scroll').scrollTop = 1e5`)
     await snap('away')
     win.destroy()
+  },
+
+  async vibe(theme) {
+    const win = await dashboard(theme,'chat',{width:1280,height:800})
+    const shot = async name => { await sleep(600); await save(win,`${name}-${theme}`) }
+    await shot('ide-off')
+    samples ??= await sampleFiles(path.join(tmp,'files'))
+    const setup = `(${vibeFixture.toString()})(${JSON.stringify([samples.desktop,samples.cart])})`
+    await js(win,setup)
+    await shot('ide-on')
+    for (const name of ['start','offer','plan','needs','pinned','tracked','result']) {
+      await js(win, `window.vibeScene('${name}')`)
+      await shot('vibe-'+name)
+      if (['plan','needs','result'].includes(name)) {
+        const center = await js(win,`const box = document.querySelector('.vb-project').getBoundingClientRect()
+          return [box.x + box.width/2 - innerWidth/2, document.querySelector('.vb-people > span:last-child').textContent]`)
+        console.log('project center offset',name,center)
+        if (name === 'needs' && center[1] !== '2 need you' || name === 'result' && center[1] !== '1 at work') throw new Error('Wrong work count')
+        if (Math.abs(center[0]) > 1) throw new Error('Project is off center')
+      }
+    }
+    await js(win,'openSettings()')
+    await shot('vibe-settings')
+    win.destroy()
+    const panel = await open('overlay.html',{ theme,width:520,height:660,backdrop:'desktop' })
+    await sleep(500)
+    await js(panel,setup)
+    await js(panel,`window.vibeScene('float'); window.__cliqueEmit('toggle',{open:true,focus:false})`)
+    await sleep(650)
+    await fitToContent(panel)
+    await save(panel,`vibe-floating-${theme}`)
+    panel.destroy()
   },
 
   // CLIque updating itself (core/updates.js): the note in the corner when a new version is ready, the question it asks

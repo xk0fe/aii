@@ -199,6 +199,7 @@ function showPlace(next) {
   drawRoster()
   drawChannels()
   drawHead()
+  if (state.vibe?.enabled) vibe.placeSwitch()
   drawDock()
   drawShow()
   drawBlank()
@@ -767,6 +768,13 @@ function drawSettings() {
     ? stRow({ icon: 'up', name: 'Restart to update', about: `${PRODUCT_NAME} ${u.next.version} is ready`, control: '<button type="button" class="btn primary" data-st="app:restart">Restart</button>' })
     : u.phase === 'restarting' ? '' : stRow({ act: 'app:check', icon: 'up', name: 'Check for updates', value: u.phase === 'downloading' && u.next ? `getting ${u.next.version}` : app.version })
   morph(settingsDialog.querySelector('.st-body'), [
+    state.vibe?.enabled && group('Mode', [
+      stRow({ icon:'mark', name:'Mode', about:keysIn('Switch any time with Vibe / IDE at the top right, or ⌘\\.'), control:vibeSwitch(state.vibe.mode) }),
+    ]),
+    vibeOn(state) && group('Your clique', [
+      ...vibePlaces.map(([act,name,icon]) => stRow({ act:'vb-'+act, name, icon })),
+      stRow({act:'vb-help', name:"Where's everything?", icon:'ask'}),
+    ]),
     group('Agents', [
       stRow({ icon: 'plane', name: 'Autopilot', about: 'Hand-offs between agents go through without asking you', control: toggle('autopilot', state.autopilot) }),
       stRow({ icon: 'mug', name: 'Stay awake', about: `This ${machine} doesn't sleep while agents work`, control: toggle('awake', state.awake?.enabled ?? true) }),
@@ -792,11 +800,12 @@ function drawSettings() {
       stRow({ act: 'setup', icon: 'terminal', name: 'Claude Code and Codex' }),
       clique.dev && stRow({ act: 'config', icon: 'braces', name: 'Open config.json', value: 'developer' }),
     ]),
-    x && group('Experiments', [
-      x.mouse !== null && stRow({ icon: 'pointer', name: 'Follow the mouse', about: 'The floating chat waits by the pointer and opens where it is, with no dock to put somewhere', control: toggle('mouse', x.mouse) }),
-      stRow({ icon: 'shrink', name: 'Minimised dock', about: x.miniApplies ? 'The dock shrinks to the mark, with a beat that moves while agents work. A click opens the chat' : 'Not while the chat follows the mouse: there’s no dock', control: toggle('mini', x.mini && x.miniApplies, { disabled: !x.miniApplies }) }),
+    group('Experiments', [
+      stRow({icon:'mark',name:'Vibe mode',about:'One chat. Q runs the team, the workspaces and the tasks.',control:toggle('vibe',state.vibe?.enabled)}),
+      x && x.mouse !== null && stRow({ icon: 'pointer', name: 'Follow the mouse', about: 'The floating chat waits by the pointer and opens where it is, with no dock to put somewhere', control: toggle('mouse', x.mouse) }),
+      x && stRow({ icon: 'shrink', name: 'Minimised dock', about: x.miniApplies ? 'The dock shrinks to the mark, with a beat that moves while agents work. A click opens the chat' : 'Not while the chat follows the mouse: there’s no dock', control: toggle('mini', x.mini && x.miniApplies, { disabled: !x.miniApplies }) }),
     ]),
-  ].join(''))
+  ].filter(Boolean).join(''))
   for (const el of settingsDialog.querySelectorAll('[data-st-seg]')) segmented(el, (b) => b.getAttribute('aria-pressed') === 'true')
   settingsDialog.querySelector('[data-st="tour"]').hidden = !state.workspace
 }
@@ -826,6 +835,10 @@ settingsDialog.addEventListener('click', (e) => {
   }
   const act = e.target.closest('[data-st]')?.dataset.st
   if (!act) return
+  if (act.startsWith('vb-')) {
+    if (act !== 'vb-help') settingsDialog.close()
+    return vibe.open(act.slice(3))
+  }
   if (act === 'tour') return (settingsDialog.close(), startTour())
   if (act === 'app-icon') return appIconPicker.open(state.app?.icon)
   if (act === 'checkin') openCheckIn()
@@ -843,6 +856,7 @@ settingsDialog.addEventListener('click', (e) => {
 settingsDialog.addEventListener('change', (e) => {
   const id = e.target.dataset?.stToggle
   if (!id) return
+  if (id === 'vibe') return vibe.set({enabled:e.target.checked})
   if (id === 'autopilot') clique.call('autopilot', e.target.checked).catch((err) => oops("Couldn't change Autopilot", err))
   if (id === 'awake') clique.call('keepAwake', e.target.checked).catch((err) => oops("Couldn't change that", err))
   if (id === 'login') appPick('app:login', state)
@@ -2006,6 +2020,14 @@ function addAgent() {
 }
 
 function handleFocus(arg) {
+  if (vibeOn(state) && arg === ':needs') return vibe.focusDecision()
+  if (vibeOn(state) && arg && !arg.includes(':')) return vibe.focusDecision(arg)
+  if (vibeOn(state) && arg?.startsWith('vibe:')) {
+    const { action, ws, id } = JSON.parse(arg.slice(5))
+    return vibe.open(action, ws, id)
+  }
+  if (vibeOn(state) && arg?.startsWith('task:')) return vibe.open('full', state.workspace?.id, arg.slice(5))
+  if (vibeOn(state) && arg?.startsWith('term:')) return vibe.open('watch', state.workspace?.id, [arg.slice(5)])
   if (arg === ':add') addAgent()
   else if (arg === ':needs') answerOldest()
   else if (arg === ':app-icon') appIconPicker.open(state.app?.icon)
@@ -2043,6 +2065,7 @@ clique.onFocus(handleFocus)
 
 // ---- render ----------------------------------------------------------------
 
+const vibe = mountVibeDashboard()
 const ready = live((next) => {
   workspaceChanged(next)
   state = next
@@ -2090,6 +2113,7 @@ const ready = live((next) => {
   usage.render(state)
   memory.render(state)
   setup.render(state)
+  vibe.render(state)
   drawNav()
   if (membersPop.matches(':popover-open')) drawMembers()
   celebrate($('.roster'), state.agents) // after the rows, so a visible one gets the confetti

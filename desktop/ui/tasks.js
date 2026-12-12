@@ -1594,6 +1594,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
       if (selected) drawPanel()
       syncAdd()
     },
+    openRequest: (key) => openPulls(ticket(String(key))),
     open: (key) => (state ? open(String(key)) : setTimeout(() => open(String(key)), 300)),
     openWaiting,
     focus: () => openComposer('new'),

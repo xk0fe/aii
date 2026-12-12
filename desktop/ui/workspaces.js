@@ -448,6 +448,7 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
       if (dialog.open && draft?.id && !state.workspaces.some((w) => w.id === draft.id)) dialog.close() // removed meanwhile
     },
     menu,
+    remove,
     create: () => openSheet(null),
     settings: (id) => openSheet(id ?? state.workspace?.id ?? null),
   }

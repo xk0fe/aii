@@ -2047,6 +2047,94 @@ function ruleLine(e, who, time) {
 // An agent's question as a card you answer right in the chat (see hub.ask): a permission prompt, its own
 // multiple-choice questions, or a plan to approve. Answered, it folds into a line saying what happened.
 // draft: what you've picked or typed so far, kept across re-renders.
+// Shared by the IDE queue and Vibe. Vibe supplies a workspace-qualified delivery function.
+function bindAnswers(el, entry, drafts, sending, deliver, queue) {
+  // ---- answering a question card (see askCard) ----
+  const draftOf = (id) => (drafts.has(id) ? drafts.get(id) : drafts.set(id, {}).get(id))
+  const answersOf = (e, d) =>
+    Object.fromEntries(e.ask.questions.map((x, qi) => [x.question, d.other?.[qi]?.trim() || (x.multiSelect ? (d.picks?.[qi] ?? []) : d.picks?.[qi]?.[0])]).filter(([, v]) => v?.length))
+  const syncSend = (card) => {
+    const e = entry(card.dataset.ask)
+    const send = card.querySelector('[data-answer="send"]')
+    if (send) send.disabled = Object.keys(answersOf(e, draftOf(e.id))).length < e.ask.questions.length
+  }
+  const answer = async (card, reply) => {
+    const id = card.dataset.ask
+    if (sending.has(id)) return
+    sending.add(id)
+    card.classList.add('sending')
+    card.querySelector('.ask-error').textContent = ''
+    try {
+      await deliver(id, reply)
+      drafts.delete(id)
+    } catch (err) {
+      const now = el.querySelector(`[data-ask="${CSS.escape(id)}"]`) ?? card // it may have been re-rendered meanwhile
+      now.classList.remove('sending')
+      const box = now.querySelector('.ask-error')
+      if (box) box.textContent = errorLine(err)
+    } finally {
+      sending.delete(id)
+    }
+  }
+  const answerFrom = (card, how, i) => {
+    const e = card && entry(card.dataset.ask)
+    if (!e || e.answer) return
+    const d = draftOf(e.id)
+    if (how === 'allow') return answer(card, { allow: true })
+    if (how === 'always') return answer(card, { allow: true, always: Number(i) })
+    if (how === 'deny') return answer(card, { allow: false, note: d.note ?? '' })
+    if (how === 'terminal') return answer(card, { terminal: true })
+    if (how === 'send') return answer(card, { answers: answersOf(e, d) })
+  }
+  // One question with one answer: a tap sends it. Otherwise taps pick (several, for "pick any") until Send.
+  const choose = (button) => {
+    const card = button.closest('[data-ask]')
+    const e = entry(card.dataset.ask)
+    const qi = Number(button.dataset.pick)
+    const x = e.ask.questions[qi]
+    const label = button.dataset.label
+    if (e.ask.questions.length === 1 && !x.multiSelect) return answer(card, { answers: { [x.question]: label } })
+    const d = draftOf(e.id)
+    d.picks ??= {}
+    const now = new Set(d.picks[qi] ?? [])
+    if (x.multiSelect) now.has(label) ? now.delete(label) : now.add(label)
+    else (now.clear(), now.add(label))
+    d.picks[qi] = [...now]
+    for (const b of card.querySelectorAll(`[data-pick="${qi}"]`)) b.classList.toggle('on', now.has(b.dataset.label))
+    syncSend(card)
+  }
+  el.addEventListener('input', (ev) => {
+    const card = ev.target.closest('[data-ask]')
+    if (!card) return
+    const d = draftOf(card.dataset.ask)
+    if ('note' in ev.target.dataset) d.note = ev.target.value
+    if ('other' in ev.target.dataset) (d.other ??= {})[ev.target.dataset.other] = ev.target.value
+    syncSend(card)
+  })
+  // in Needs you, a number picks that option (from its card's buttons; its text field takes the number as text)
+  el.addEventListener('keydown', (ev) => {
+    if (!/^[1-9]$/.test(ev.key) || ev.metaKey || ev.ctrlKey || ev.altKey || !(queue ?? el).contains(ev.target) || ev.target.matches('input, textarea')) return
+    const options = queue ? queue.querySelectorAll('.nq-item.open .ask-option') : ev.target.closest('.vb-question')?.querySelectorAll('.ask-option')
+    const option = options?.[Number(ev.key) - 1]
+    if (!option) return
+    ev.preventDefault()
+    option.click()
+  })
+  el.addEventListener('keydown', (ev) => {
+    const card = ev.target.closest('[data-ask]')
+    if (!card || ev.key !== 'Enter' || ev.isComposing) return
+    const e = entry(card.dataset.ask)
+    if ('note' in ev.target.dataset && ev.target.value.trim()) answerFrom(card, 'deny') // "no, and here's what to do instead"
+    else if ('other' in ev.target.dataset && ev.target.value.trim()) {
+      if (e.ask.questions.length === 1) answer(card, { answers: { [e.ask.questions[0].question]: ev.target.value.trim() } })
+      else syncSend(card)
+    } else return
+    ev.preventDefault()
+  })
+
+  return { choose, answerFrom }
+}
+
 function askCard(e, draft = {}, { queue = false } = {}) {
   const q = e.ask ?? {}
   const name = esc(String(e.from).split('@')[0].replace(/\.(\d+)$/, ' $1')) // a clone, Theo.2: "Theo 2"
@@ -2671,87 +2759,7 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
     const bubble = ev.target.closest('.bubble.long')
     if (bubble && !getSelection().toString()) toggle(bubble)
   })
-  // ---- answering a question card (see askCard) ----
-  const draftOf = (id) => (drafts.has(id) ? drafts.get(id) : drafts.set(id, {}).get(id))
-  const answersOf = (e, d) =>
-    Object.fromEntries(e.ask.questions.map((x, qi) => [x.question, d.other?.[qi]?.trim() || (x.multiSelect ? (d.picks?.[qi] ?? []) : d.picks?.[qi]?.[0])]).filter(([, v]) => v?.length))
-  const syncSend = (card) => {
-    const e = entry(card.dataset.ask)
-    const send = card.querySelector('[data-answer="send"]')
-    if (send) send.disabled = Object.keys(answersOf(e, draftOf(e.id))).length < e.ask.questions.length
-  }
-  const answer = async (card, reply) => {
-    const id = card.dataset.ask
-    if (sending.has(id)) return
-    sending.add(id)
-    card.classList.add('sending')
-    card.querySelector('.ask-error').textContent = ''
-    try {
-      await clique.call('answer', id, reply)
-      drafts.delete(id)
-    } catch (err) {
-      const now = el.querySelector(`[data-ask="${CSS.escape(id)}"]`) ?? card // it may have been re-rendered meanwhile
-      now.classList.remove('sending')
-      const box = now.querySelector('.ask-error')
-      if (box) box.textContent = errorLine(err)
-    } finally {
-      sending.delete(id)
-    }
-  }
-  const answerFrom = (card, how, i) => {
-    const e = card && entry(card.dataset.ask)
-    if (!e || e.answer) return
-    const d = draftOf(e.id)
-    if (how === 'allow') return answer(card, { allow: true })
-    if (how === 'always') return answer(card, { allow: true, always: Number(i) })
-    if (how === 'deny') return answer(card, { allow: false, note: d.note ?? '' })
-    if (how === 'terminal') return answer(card, { terminal: true })
-    if (how === 'send') return answer(card, { answers: answersOf(e, d) })
-  }
-  // One question with one answer: a tap sends it. Otherwise taps pick (several, for "pick any") until Send.
-  const choose = (button) => {
-    const card = button.closest('[data-ask]')
-    const e = entry(card.dataset.ask)
-    const qi = Number(button.dataset.pick)
-    const x = e.ask.questions[qi]
-    const label = button.dataset.label
-    if (e.ask.questions.length === 1 && !x.multiSelect) return answer(card, { answers: { [x.question]: label } })
-    const d = draftOf(e.id)
-    d.picks ??= {}
-    const now = new Set(d.picks[qi] ?? [])
-    if (x.multiSelect) now.has(label) ? now.delete(label) : now.add(label)
-    else (now.clear(), now.add(label))
-    d.picks[qi] = [...now]
-    for (const b of card.querySelectorAll(`[data-pick="${qi}"]`)) b.classList.toggle('on', now.has(b.dataset.label))
-    syncSend(card)
-  }
-  el.addEventListener('input', (ev) => {
-    const card = ev.target.closest('[data-ask]')
-    if (!card) return
-    const d = draftOf(card.dataset.ask)
-    if ('note' in ev.target.dataset) d.note = ev.target.value
-    if ('other' in ev.target.dataset) (d.other ??= {})[ev.target.dataset.other] = ev.target.value
-    syncSend(card)
-  })
-  // in Needs you, a number picks that option (from its card's buttons; its text field takes the number as text)
-  el.addEventListener('keydown', (ev) => {
-    if (!/^[1-9]$/.test(ev.key) || ev.metaKey || ev.ctrlKey || ev.altKey || !queue.contains(ev.target) || ev.target.matches('input, textarea')) return
-    const option = queue.querySelectorAll('.nq-item.open .ask-option')[Number(ev.key) - 1]
-    if (!option) return
-    ev.preventDefault()
-    option.click()
-  })
-  el.addEventListener('keydown', (ev) => {
-    const card = ev.target.closest('[data-ask]')
-    if (!card || ev.key !== 'Enter' || ev.isComposing) return
-    const e = entry(card.dataset.ask)
-    if ('note' in ev.target.dataset && ev.target.value.trim()) answerFrom(card, 'deny') // "no, and here's what to do instead"
-    else if ('other' in ev.target.dataset && ev.target.value.trim()) {
-      if (e.ask.questions.length === 1) answer(card, { answers: { [e.ask.questions[0].question]: ev.target.value.trim() } })
-      else syncSend(card)
-    } else return
-    ev.preventDefault()
-  })
+  const { choose, answerFrom } = bindAnswers(el, entry, drafts, sending, (id, reply) => clique.call('answer', id, reply), queue)
 
   const toggle = (bubble) => {
     if (!bubble) return
@@ -3427,7 +3435,7 @@ function draftSwap(mine, there, { move = false, everyone = false } = {}) {
 // a repeat. draft: { text, images, to, channel, clear() }. Without it there's no clock.
 // onSent: a message or a task went through. popups: where the @names list opens, 'above' (as ever) or 'below' the box.
 // stops: whether the empty box's send button may be Stop right now (not where the chat it would stop isn't in view).
-function mountComposer(el, { dropZone = el, onSend, onTarget, onDictate, onLater, onSent, popups = 'above', stops = () => true } = {}) {
+function mountComposer(el, { vibe, dropZone = el, onSend, onTarget, onDictate, onLater, onSent, popups = 'above', stops = () => true } = {}) {
   el.classList.add('composer')
   // The bar is +, the mic and Send. Who it goes to is said once: the conversation's header, or the box's own words
   // ("Message #general"). What's less common (images, a task, a new conversation, later, someone else) is in +, and a
@@ -3452,10 +3460,10 @@ function mountComposer(el, { dropZone = el, onSend, onTarget, onDictate, onLater
   const hint = el.querySelector('.hint')
   const tip = el.querySelector('.rail-tip')
   // Task mode lasts while you're adding tasks, not across launches: Auto again next time.
-  let target = store.get('clique.target') || 'auto'
+  let target = vibe ? 'auto' : store.get('clique.target') || 'auto'
   if (target === 'task' || target === 'bug') target = 'auto'
   // New conversation: the task starts with a clean slate instead of joining everything the agent did before.
-  let fresh = store.get('clique.fresh') === '1'
+  let fresh = !vibe && store.get('clique.fresh') === '1'
   let agents = []
   let feed = []
   let channel = null // the channel it says things in: { id, name, members, ws } (the dashboard's); null: #general, as before
@@ -3561,6 +3569,7 @@ function mountComposer(el, { dropZone = el, onSend, onTarget, onDictate, onLater
   // `task: …`, `bug: …` or `feature: …` (or /task…) adds to the Tasks board whatever chip is picked.
   const TACV_PREFIX = /^\s*(?:(task|bug|feature):|\/(task|bug|feature)\b)\s*/i
   const kindIn = (text) => {
+    if (vibe) return null
     const m = String(text).match(TACV_PREFIX)
     return m ? (m[1] ?? m[2]).toLowerCase() : target === 'task' ? 'task' : null
   }
@@ -3606,7 +3615,7 @@ function mountComposer(el, { dropZone = el, onSend, onTarget, onDictate, onLater
     el.classList.toggle('task-mode', task)
     drawReply()
     const who = nameOf(target)
-    ta.placeholder = task ? (isConvo(target) ? `Add a task for ${short(familyOf(target))}… @name gives it to someone else` : 'Add a task… @name assigns it')
+    ta.placeholder = vibe ? vibe.placeholder(ta.value) : task ? (isConvo(target) ? `Add a task for ${short(familyOf(target))}… @name gives it to someone else` : 'Add a task… @name assigns it')
       : off ? `${who} is off. Turn it on to message it`
       : reply ? `Reply to ${isConvo(target) ? who : listed(reply.to)}…`
       : target === 'auto' && systemAgentOf(agents) ? (fresh ? `New conversation with ${displayName(systemAgentOf(agents))}…` : channel ? `Message #${channel.name}` : 'Message the clique')
@@ -3628,6 +3637,7 @@ function mountComposer(el, { dropZone = el, onSend, onTarget, onDictate, onLater
     railEnd()
   }
   const autosize = () => {
+    if (vibe) ta.placeholder = vibe.placeholder(ta.value)
     ta.style.height = 'auto'
     ta.style.height = `${ta.scrollHeight}px`
     ta.style.overflowY = ta.scrollHeight > 160 ? 'auto' : 'hidden'
@@ -3691,7 +3701,10 @@ function mountComposer(el, { dropZone = el, onSend, onTarget, onDictate, onLater
     try {
       const kind = kindIn(text)
       const talking = isConvo(target)
-      if (kind) {
+      if (vibe) {
+        await vibe.send(text, images)
+        if (ta.value.trim() !== text) return
+      } else if (kind) {
         // in a conversation, a task is for that agent unless it @names someone else
         const { owner, text: what } = ownerIn(text.replace(TACV_PREFIX, ''), agents.filter((a) => !a.cloneOf))
         const forWhom = owner ?? (talking ? familyOf(target) : null)
@@ -3772,7 +3785,12 @@ function mountComposer(el, { dropZone = el, onSend, onTarget, onDictate, onLater
   }
   // +: the ways to send that aren't every message's
   const plus = el.querySelector('.attach')
-  plus.addEventListener('click', () => popMenu(plus, [
+  if (vibe) {
+    plus.title = 'Attach files'
+    plus.setAttribute('aria-label', plus.title)
+    plus.removeAttribute('aria-haspopup')
+    plus.addEventListener('click', () => el.querySelector('.attach-pick').click())
+  } else plus.addEventListener('click', () => popMenu(plus, [
     { label: 'Attach files', icon: ICONS.import, act: 'images', hint: 'or paste or drop them' },
     { label: 'Add a task', icon: ICONS.task, act: 'task', on: target === 'task', hint: 'to the Tasks board' },
     ...(target === 'task' ? [] : [{ label: 'New conversation', icon: ICONS.fresh, act: 'fresh', on: fresh, hint: 'a clean slate' }]),
@@ -3789,7 +3807,7 @@ function mountComposer(el, { dropZone = el, onSend, onTarget, onDictate, onLater
   // mentions in their agent's color as you type
   const ink = mountInk(ta, { agents: () => agents, strict: () => !el.classList.contains('task-mode') })
   // @name opens the clique list; in task mode a mention assigns the task
-  const mentions = mountMentions(ta, { agents: () => agents, box: el.querySelector('.input'), place: popups, heading: () => (el.classList.contains('task-mode') ? 'Assign to' : 'Mention: they get it too') })
+  const mentions = mountMentions(ta, { agents: () => agents, box: el.querySelector('.input'), place: popups, heading: () => vibe ? 'Start with @name to message someone' : (el.classList.contains('task-mode') ? 'Assign to' : 'Mention: they get it too') })
   // The box is as tall as its text at the width it has now. A conversation that opens with a terminal beside it is
   // narrower than the channel, so a message that came along from there (or waited here) wraps onto more lines.
   // (On the next frame: resizing the field from here would call its other watchers again within this one.)

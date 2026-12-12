@@ -9,6 +9,8 @@
 // config.json itself. It's the way an agent asks before it changes your app, and the way you say yes or no.
 // Clique.tool runs them: core/clique.js. No Electron in here.
 import { SYSTEM_AGENT_CHOICES } from './system-agent.js'
+import { inVibe, sendVibe } from './vibe.js'
+import fs from 'node:fs'
 import path from 'node:path'
 import { GENERAL, channelName, checkLook, named, sharedNames, workspacesIn } from './workspaces.js'
 import { isOffered } from './providers.js'
@@ -147,6 +149,30 @@ function folderOf(raw) {
   return given
 }
 
+function currentRequest(hub, from) {
+  const id = hub?.agents.get(from)?.current
+  return hub?.feed.find(e => e.id === id && e.vibe && e.kind === 'msg' && e.from === 'you' && e.to === from)
+}
+
+function joined(hub, names) {
+  if (names.length && inVibe(hub.config)) hub.post({ kind:'event', from:'clique', vibe:true,
+    text: `${names.join(', ')} joined ${hub.space.name}.` })
+}
+
+// Only inspect conventional project metadata. No command runs in the proposed folder.
+function projectHint(folder) {
+  if (!folder) return {}
+  const root = folderInfo(folder).path
+  const stack = [['next.config.js','Next.js'], ['next.config.mjs','Next.js'], ['next.config.ts','Next.js'], ['package.json','Node.js'], ['Cargo.toml','Rust'], ['go.mod','Go'], ['pyproject.toml','Python'], ['Package.swift','Swift']].find(([file]) => fs.existsSync(path.join(root, file)))?.[1]
+  let branch
+  try {
+    const file = path.join(root, '.git', 'HEAD')
+    const stat = fs.lstatSync(file)
+    if (stat.isFile() && stat.size < 512) branch = /^ref: refs\/heads\/(.+)$/.exec(fs.readFileSync(file, 'utf8').trim())?.[1]
+  } catch {} // no local branch
+  return { stack, branch }
+}
+
 // Whether one of your shared agents runs YOLO.
 const yoloOf = (clique, name) => Boolean(named(clique.config.data.agents).find((a) => a.name === name)?.yolo)
 
@@ -262,6 +288,7 @@ export const TOOLS = {
         did: `added a new agent, @${name}${inWs(hub, mine)}`,
         run: () => {
           const made = hub.addAgent({ name, area, prompt, provider: brain.id, model: flags.model, effort, cwd, shared, off: flags.off, yolo: flags.yolo })
+          joined(hub, [made])
           return `added @${made}${hub !== mine ? ` in ${hub.space.name}` : ''}${flags.off ? `, off (clique app agent on ${made} turns it on)` : ', ready for work'}`
         },
       }
@@ -435,24 +462,67 @@ export const TOOLS = {
     },
   },
 
+  'workspace use': {
+    group: 'workspaces', what: 'workspace', risky: true, about: 'in Vibe, let Q move the current user request to another project', use: '<name>',
+    plan: ({ clique, hub, from }, { name }) => {
+      const agent = hub.agents.get(from)
+      const request = currentRequest(hub, from)
+      if (!agent?.system || !request || !inVibe(clique.config.data) || hub !== clique.screen) throw new Error('Only Q can move the current Vibe request.')
+      const w = workspaceNamed(clique, name)
+      if (w.id === hub.ws) throw new Error('This is already the current project.')
+      const target = clique.hubs.get(w.id)
+      if (!target?.systemAgent()) throw new Error('Choose a project with a local Q.')
+      const destination = target.space.name
+      return {
+        hub: target, title: `Move this request to ${w.name}?`, code: request.text,
+        detail: `Q in ${w.name} will receive this message${request.images?.length ? ' and its attachments' : ''}.`,
+        say: `Can I move this request to ${w.name}?`, did: `moved to ${w.name}`,
+        run: async () => {
+          if (!inVibe(clique.config.data) || hub !== clique.screen || target.space.name !== destination || currentRequest(hub, from) !== request || clique.hubs.get(w.id) !== target) throw new Error('The project changed. Ask again in the current project.')
+          await sendVibe(clique, target, request.text, request.images ?? [], { forwarded: true })
+          clique.workspaceAction('switch', w.id)
+          return `sent to Q in ${w.name}. Do not send it again`
+        },
+      }
+    },
+  },
   'workspace add': {
     group: 'workspaces', what: 'name', about: 'a new workspace, with your agents who work in it. It opens in the background: the screen stays where it is',
     use: '<name> [--folder <dir>] [--members a,b] [--icon <emoji>] [--color <color>]', flags: { folder: 'value', members: 'value', icon: 'value', color: 'value' },
-    plan: ({ clique }, { name, flags }) => {
+    plan: ({ clique, hub, from }, { name, flags }) => {
       if (clique.workspaces().some((w) => w.name.toLowerCase() === name.toLowerCase())) throw new Error(`there's a workspace called ${name} already`)
       const folder = folderOf(flags.folder)
       const members = rosterNames(clique, flags.members)
       checkLook({ color: flags.color })
       const yolo = members.filter((n) => yoloOf(clique, n))
+      const offer = inVibe(clique.config.data) && hub?.agents.get(from)?.system
+        ? { name, folder, members, ...projectHint(folder) } : null
+      const request = offer && hub === clique.screen && currentRequest(hub, from)
+      const roster = members.length ? `${members.map(n => '@' + n).join(', ')} work${members.length === 1 ? 's' : ''} there.` : 'No agents in it yet.'
       return {
+        ...(offer && { offer }),
         title: 'Add a workspace',
         code: [`${flags.icon ? `${flags.icon} ` : ''}${name}`, folder].filter(Boolean).join('\n'),
-        detail: members.length ? `${members.map((n) => `@${n}`).join(', ')} work${members.length === 1 ? 's' : ''} there.` : 'No agents in it yet.',
+        detail: request ? `${roster} Q there will receive this request${request.images?.length ? ' and its attachments' : ''}.` : roster,
         say: `Can I make a workspace called ${name}?`,
-        risky: yolo.length > 0, // a YOLO agent starting work somewhere new
+        risky: Boolean(offer) || yolo.length > 0, // a YOLO agent starting work somewhere new
         did: `made the ${name} workspace`,
         run: () => {
-          const { id } = clique.workspaceAction('create', null, { name, folder, members, icon: flags.icon, color: flags.color, show: false })
+          const show = Boolean(offer && inVibe(clique.config.data) && hub === clique.screen)
+          if (request && (!show || currentRequest(hub, from) !== request)) throw new Error('The request changed. Ask again in the current project.')
+          // Keep the source current until delivery succeeds. If delivery fails,
+          // Q can offer to move the same request to the workspace we just made.
+          const { id } = clique.workspaceAction('create', null, { name, folder, members, icon: flags.icon, color: flags.color, show: show && !request })
+          if (offer) clique.hubs.get(id).post({ kind: 'event', from: 'clique', vibe: true, madeWorkspace: id, text: `Made the ${name} workspace.${members.length ? ' ' + members.join(', ') + ' joined it.' : ''}` })
+          if (request) return sendVibe(clique, clique.hubs.get(id), request.text, request.images ?? [], { forwarded: true }).then(
+            () => {
+              if (hub === clique.screen && inVibe(clique.config.data)) clique.workspaceAction('switch', id)
+              return `made ${name} and sent this request to Q there. Do not send it again or start it here`
+            },
+            (err) => {
+              throw new Error(`Made ${name}, but could not pass the request to Q there. ${err.message} Retry by moving the request to ${name} with workspace use. Do not create it again.`)
+            },
+          )
           return `made the workspace ${name} (id ${id})${members.length ? `: ${members.map((n) => `@${n}`).join(', ')} work${members.length === 1 ? 's' : ''} there` : ''}`
         },
       }
@@ -501,6 +571,7 @@ export const TOOLS = {
         did: `changed who works in ${w.name}: ${lines.join(', ')}`,
         run: () => {
           clique.workspaceAction('members', w.id, { add, remove })
+          joined(clique.hubs.get(w.id), add)
           return `${w.name}: ${lines.join(', ')}`
         },
       }
