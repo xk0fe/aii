@@ -147,6 +147,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     }
   }
 
+  const livePull = (t) => !t?.home && t?.repoRef?.number && !t.repoRef.closed
   const pulls = mountPulls($('.prs'), {
     state: () => state, active: () => mode === 'pulls', button: $('[data-pulls]'),
     details: (id) => open(String(id), { panel: true }), leave: leaveReview,

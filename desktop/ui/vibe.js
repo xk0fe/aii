@@ -119,9 +119,13 @@ function vibeQuestion(row, draft) {
     ${askCard({ ...e, id: esc(key) }, draft, { queue: true })}</section>`
 }
 
+// Match the Tasks board's livePull rule in both windows. A linked computer
+// owns its repository inbox, so a local Review request can't open that PR.
+const vibeLivePull = (t) => !t.home && t.repoRef?.number && !t.repoRef.closed
+
 function vibeResult(row, presence, pulls, editing) {
   const { t, key, p } = row
-  const tracked = livePull(t)
+  const tracked = vibeLivePull(t)
   const team = vibeWorkers(row).map((x) => x.agent)
   const x = taskTiming(t, { agents: p.agents, presence }) ?? { checks: t.time?.checks ?? [] }
   const line = rvReport(t.reviewText?.fix || t.fix).line
@@ -543,7 +547,7 @@ function mountVibe(root, host) {
     const r = rowFor(ev.target.closest('[data-row]')?.dataset.row)
     if (!r?.pending || !['a', 's'].includes(ev.key.toLowerCase())) return
     ev.preventDefault()
-    run(r, livePull(r.t) ? 'pull' : ev.key.toLowerCase() === 'a' ? 'accept' : 'back')
+    run(r, vibeLivePull(r.t) ? 'pull' : ev.key.toLowerCase() === 'a' ? 'accept' : 'back')
   })
   addEventListener('storage', (e) => {
     if (e.key === 'clique.vibe.since') {
