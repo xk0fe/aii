@@ -2,6 +2,47 @@
 .tasks-view { position: absolute; inset: 0; overflow: hidden; }
 .tasks { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; container-type: inline-size; }
 
+/* The tabs stay named at every width. The view buttons belong to Tasks alone. */
+.page-head[data-for=tasks] {
+  container-name: task-head; height: auto; min-height: 52px; padding: 0; gap: 0 8px; flex-wrap: wrap;
+}
+[data-for=tasks] .ph-title { flex: 1 0 auto; overflow: visible; padding-left: calc(20px + var(--lights-w, 0px)); }
+[data-for=tasks] .ph-tools { margin-left: auto; padding-right: calc(16px + var(--caption-w, 0px)); gap: 8px; min-height: 44px; }
+.tk-tabs { display: flex; gap: 20px; }
+.tk-tabs button {
+  display: inline-flex; align-items: center; gap: 8px; height: 52px; padding: 0 4px; border: 0;
+  background: none; color: var(--fg2); font: 600 15px var(--ui); cursor: pointer; white-space: nowrap;
+}
+.tk-tabs button:hover, .tk-tabs [aria-selected=true] { color: var(--fg); }
+.tk-tabs [aria-selected=true] { box-shadow: inset 0 -2px var(--accent); }
+.tk-tabs svg { width: 16px; height: 16px; }
+.tk-tabs b, .tk-waiting { display: inline-grid; place-items: center; border-radius: 10px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.tk-tabs b { min-width: 20px; height: 20px; padding: 0 6px; background: var(--fill); color: var(--fg2); font-size: 12px; }
+.tk-actions { display: contents; }
+.tk-tabs b:empty, .tk-waiting:empty, .in-pulls .tk-actions, .in-pulls .no-request-actions,
+[data-for=tasks]:not(.in-pulls) [data-pr=refresh] { display: none; }
+[data-for=tasks] .ph-tools > .icon, .tk-actions .hs-open { width: 30px; height: 30px; }
+.tk-actions .btn { height: 30px; }
+.tk-views.seg { display: flex; gap: 2px; height: 30px; }
+.tk-views::before { display: none; }
+.tk-views button { position: relative; height: 26px; padding: 0 10px; font: 500 12px var(--ui); }
+.tk-views [aria-checked=true] { color: var(--fg); font-weight: 600; background: var(--seg-on); box-shadow: var(--shadow-sm); }
+.tk-views svg { width: 16px; height: 16px; }
+.tk-waiting { min-width: 16px; height: 16px; padding: 0 4px; background: var(--brand); color: white; font-size: 11px; }
+.tk-tabs button:focus-visible, .tk-views button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.tk-tabs button:focus-visible { border-radius: var(--r-tag); outline-offset: -4px; }
+@container task-head (width < 1000px) {
+  .tk-views button { width: 30px; padding: 0; }
+  .tk-views button span, .tk-actions .btn > span { display: none; }
+  .tk-actions .btn { width: 30px; padding: 0; justify-content: center; }
+  .tk-waiting { position: absolute; top: 2px; right: 3px; width: 7px; min-width: 0; height: 7px; padding: 0; font-size: 0; }
+}
+@container task-head (width < 640px) {
+  .tk-tabs b { display: none; }
+  .tk-tabs { gap: 10px; }
+  [data-for=tasks] .ph-tools { gap: 4px; }
+}
+
 /* glyphs: status rings, priority bars, kinds */
 .ti { width: 15px; height: 15px; flex: none; display: block; }
 .ti.st-new { color: var(--fg2); }
@@ -284,9 +325,6 @@
 .tp-foot { border-radius: 0 0 var(--r-window) var(--r-window); }
 .tp-foot > .icon:first-child { margin-left: -5px; }
 
-.tk-views [data-mode=review] { position: relative; }
-.tk-rv-dot { position: absolute; top: 3px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--needs); box-shadow: 0 0 0 1.5px var(--seg-dot, var(--bg)); opacity: 0; transition: opacity var(--t-quick); }
-.tk-views [data-mode=review].has .tk-rv-dot { opacity: 1; }
 .rv { position: absolute; inset: 0; display: none; min-height: 0; container-type: inline-size; background: var(--surface); }
 .mode-review .rv { display: flex; }
 .mode-review .tasks { visibility: hidden; }
@@ -481,8 +519,6 @@
   .rv-lanes { grid-template-columns: max-content minmax(60px, 1fr); }
   .rv-lane-n { grid-column: 1 / -1; margin: -4px 0 6px 30px; white-space: normal; }
 }
-.tk-waiting { color: var(--needs-ink); background: transparent; cursor: pointer; border: 0; padding: 0; font: inherit; font-weight: 600; -webkit-app-region: no-drag; }
-.tk-waiting:hover { text-decoration: underline; }
 
 /* Evidence reserves its space even before the first bytes arrive. */
 .rv-chip-placeholder { display: inline-block; width: 60px; margin-left: 6px; height: 11px; vertical-align: middle; }

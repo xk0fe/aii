@@ -26,6 +26,7 @@ export class Pulls {
     const repos = await this.discover(folder, others)
     const items = new Map()
     const issues = []
+    let incomplete = false
     const successful = new Map()
     for (const repo of repos) {
       const forge = repo.host && this.forge(repo)
@@ -34,6 +35,7 @@ export class Pulls {
         try {
           pulls = await forge.list()
         } catch (err) {
+          incomplete = true
           issues.push(`${repo.name} · ${err.message}`)
         }
       } else issues.push(`${repo.name} · Local branches only. Connect a GitHub.com or GitLab.com origin to review requests.`)
@@ -72,7 +74,7 @@ export class Pulls {
     })
     this.items = items
     hub.changed()
-    return { issues, repos: repos.map((r) => ({ id: r.id, name: r.name })), items: [...items.values()].map((p) => this.view(p)) }
+    return { issues, incomplete, repos: repos.map((r) => ({ id: r.id, name: r.name })), items: [...items.values()].map((p) => this.view(p)) }
   }
 
   view({ repo, forge, ...p }) {

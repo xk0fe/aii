@@ -1,8 +1,6 @@
 /* Tasks' repository queue uses the same surfaces, spacing, diff and controls as the receipt view. */
-.mode-pulls .tasks, .in-pulls :is(.tk-search, .tk-active, [data-filter-btn], [data-board-menu]) { display: none; }
-.tk-pulls b, .pr-tabs i { font-size: 12px; font-weight: 500; font-style: normal; font-variant-numeric: tabular-nums; color: var(--fg2); }
-.tk-pulls b:empty { display: none; }
-.tk-pulls[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.mode-pulls #tasks-page { display: none; }
+.pr-tabs i { font-size: 12px; font-weight: 500; font-style: normal; font-variant-numeric: tabular-nums; color: var(--fg2); }
 .tk-source { display: inline-flex; align-items: center; gap: 5px; color: var(--fg2); font-size: 12px; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; }
 .tr-title .tk-source { max-width: 35%; white-space: nowrap; }
 .tp-people { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }

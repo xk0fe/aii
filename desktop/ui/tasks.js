@@ -3,7 +3,7 @@
 // conversation, so tasks don't pile into one long context; you review what comes back. Board or list, filtered by
 // kind, owner or search; open a task for everything about it. Data comes from the hub (core/tickets.js) via clique.call('task').
 /* global mountPulls, PULL_ICON, taskTiming, timingSummary, rvListHTML, rvReceiptHTML, rvDiffHTML, rvBarHTML, rvLink, RV_LANDED */ // (tasktime.js, review.js)
-/* global pageHead, mountSearch, notify, oops, reduceMotion, PRODUCT_NAME, ownerIn, mountMentions, mountInk, clique, store, esc, avatarHTML, agentColor, mountAttach, isPicture, attachedName, morph, ago, md, snippet, nameHTML, ICONS, fileURL, bounce, contextRing, segmented, money, tokenCount, SPEND_NOTE, keys, errorLine, openLink */
+/* global pageHead, mountSearch, notify, oops, reduceMotion, PRODUCT_NAME, ownerIn, mountMentions, mountInk, clique, store, esc, avatarHTML, agentColor, mountAttach, isPicture, attachedName, morph, ago, md, snippet, nameHTML, ICONS, fileURL, bounce, contextRing, money, tokenCount, SPEND_NOTE, keys, errorLine, openLink */
 
 const STATUS = [
   { id: 'new', label: 'To do' },
@@ -58,16 +58,24 @@ const TK_ADD_TO = { new: 'Add a task', fixing: 'Start a new task' }
 
 // onAgent: the face of whoever is on a task, for your conversation with it; onTerminal: its Terminal button.
 function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
-  // the header: in the dashboard's row of place headers (common.js pageHead), like every place's. Search, the filters
-  // that are on and Filter, board or list, New task, ⋯.
   headIn.insertAdjacentHTML('beforeend', pageHead({
-    id: 'tasks', glyph: ICONS.task, title: 'Tasks',
-    tools: `<div class="tk-search"></div><span class="tk-active"></span>
-      <button class="btn" data-filter-btn title="Filter by kind or owner" aria-haspopup="true" aria-expanded="false">${TK_FUNNEL}<span>Filter</span></button>
-      <button class="btn tk-pulls" data-pulls title="Pull requests and local branches (P)" aria-label="Pull requests and branches">${PULL_ICON}<span>Pull requests</span><b></b></button>
-      <div class="seg icons tk-views"><button data-mode="board" title="Board" aria-label="Board">${BOARD}</button><button data-mode="list" title="List" aria-label="List">${LIST}</button><button data-mode="review" title="Review: what came back, who was on it and where the time went (R)" aria-label="Review">${RECEIPT}<i class="tk-rv-dot"></i></button></div>
-      <button class="btn primary" data-new-task title="New task (N)">${ICONS.plus}<span>New task</span></button>
-      <button class="icon" data-board-menu title="Workflow, and acting on many tasks at once" aria-label="More" aria-haspopup="menu">${ICONS.more}</button>`,
+    id: 'tasks',
+    titleHTML: `<div class="tk-tabs" role="tablist" aria-label="Tasks or pull requests">
+      <button id="tasks-tab" role="tab" aria-controls="tasks-page" title="Tasks (T)">${ICONS.task}Tasks<b></b></button>
+      <button id="pulls-tab" role="tab" aria-controls="pulls-page" data-pulls title="Pull requests (P)">${PULL_ICON}Pull requests<b></b></button>
+    </div>`,
+    tools: `<div class="tk-actions">
+      <div class="tk-search"></div><span class="tk-active"></span>
+      <button class="btn" data-filter-btn title="Filter by kind or owner" aria-label="Filter" aria-haspopup="true" aria-expanded="false">${TK_FUNNEL}<span>Filter</span></button>
+      <div class="seg tk-views" role="radiogroup" aria-label="View">
+        <button role="radio" data-mode="board" title="Board (B)" aria-label="Board">${BOARD}<span>Board</span></button>
+        <button role="radio" data-mode="list" title="List (L)" aria-label="List">${LIST}<span>List</span></button>
+        <button role="radio" data-mode="review" title="Review: what came back and where the time went (R)" aria-label="Review">${RECEIPT}<span>Review</span><b class="tk-waiting"></b></button>
+      </div>
+      <button class="btn primary" data-new-task title="New task (N)" aria-label="New task">${ICONS.plus}<span>New task</span></button>
+      </div>
+      <button class="icon" data-pr="refresh" title="Refresh" aria-label="Refresh requests"></button>
+      <button class="icon" data-board-menu aria-label="More" aria-haspopup="menu">${ICONS.more}</button>`,
   }))
   const head = headIn.lastElementChild
   // what floats over the page (the filters, the list's composer) hangs from the header too: it lives on the page's top
@@ -76,6 +84,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   floats.innerHTML = '<div class="menu tk-fpop hidden" data-filter-pop role="menu" aria-label="Filter"></div><div class="tk-add-pop hidden"></div>'
   document.body.append(floats)
   root.innerHTML = `
+    <div id="tasks-page" role="tabpanel" aria-labelledby="tasks-tab">
     <section class="tasks">
       <div class="tk-body">
         <div class="tk-board"></div>
@@ -98,7 +107,8 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
       <div class="bulk-bar tk-bulk" role="toolbar" aria-label="Picked tasks"></div>
     </section>
     <section class="rv" aria-label="Review"></section>
-    <section class="prs" aria-label="Pull requests and branches"></section>
+    </div>
+    <section class="prs" id="pulls-page" role="tabpanel" aria-labelledby="pulls-tab"></section>
     <aside class="tp"></aside>`
   const $ = (s) => root.querySelector(s) ?? head.querySelector(s) ?? floats.querySelector(s)
   const tp = $('.tp')
@@ -148,23 +158,53 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   }
 
   const livePull = (t) => !t?.home && t?.repoRef?.number && !t.repoRef.closed
-  let pullReturn = null
+  const tabs = $('.tk-tabs')
+  const views = $('.tk-views')
+  const more = $('[data-board-menu]')
+  let taskMode = mode // the Tasks tab remembers Review too, including its selected receipt
   const pulls = mountPulls($('.prs'), {
     state: () => state, active: () => mode === 'pulls', button: $('[data-pulls]'),
-    details: (id) => open(String(id), { panel: true }), leave: leaveReview,
+    more, refresh: $('[data-pr=refresh]'), details: (id) => open(String(id), { panel: true }),
   })
   function openPulls(t) {
+    if (mode === 'pulls' && !t) return
     closeComposer()
     closeFilters()
     closePop()
     if (selected) close()
     picked.clear()
-    pullReturn = mode === 'review' && t ? t.key : null
+    if (mode !== 'pulls') taskMode = mode
     mode = 'pulls'
     pulls.select(t)
     draw()
   }
-  $('[data-pulls]').addEventListener('click', () => mode === 'pulls' ? leaveReview() : openPulls())
+  function showTasks() {
+    if (mode !== 'pulls') return
+    closePop()
+    if (selected) close()
+    mode = taskMode
+    first = true
+    draw()
+  }
+  $('#tasks-tab').addEventListener('click', showTasks)
+  $('[data-pulls]').addEventListener('click', () => openPulls())
+
+  // Tab arrows move focus until Enter/Space commits. Radio arrows select immediately.
+  function moveFocus(group, select) {
+    group.addEventListener('keydown', (e) => {
+      if (e.altKey || e.metaKey || e.ctrlKey) return
+      const buttons = [...group.children]
+      const step = { ArrowRight: 1, ArrowLeft: -1, ...(select && { ArrowDown: 1, ArrowUp: -1 }) }[e.key]
+      if (!step) return
+      e.preventDefault()
+      e.stopPropagation()
+      const next = buttons[(buttons.indexOf(e.target) + step + buttons.length) % buttons.length]
+      next.focus()
+      if (select) next.click()
+    })
+  }
+  moveFocus(tabs, false)
+  moveFocus(views, true)
 
   // ---- pop-up menus: status, priority, kind, owner, the ⋯s and the bulk bar's ----------------------------
   // The app's own menu (common.css .menu, like common.js popMenu's): rows with an icon, a label and a hint, the current
@@ -482,8 +522,11 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     list[(list.indexOf(document.activeElement) + step + list.length) % list.length]?.focus()
   })
 
-  $('.tk-views').addEventListener('click', (e) => {
-    const m = e.target.closest('[data-mode]')?.dataset.mode
+  views.addEventListener('click', (e) => {
+    if (e.target.closest('.tk-waiting')) return openWaiting()
+    switchView(e.target.closest('[data-mode]')?.dataset.mode)
+  })
+  function switchView(m) {
     if (!m || m === mode) return
     if (m === 'review') return openReview()
     if (mode === 'review') reviewing = clearedFor = null
@@ -497,8 +540,12 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     first = true // no slide-in animation across the switch
     draw()
     if (keep) openComposer(lane)
+  }
+  more.addEventListener('click', () => {
+    if (pop) return closePop()
+    if (mode === 'pulls') return pulls.more(more, menu)
+    boardMenu(more)
   })
-  $('[data-board-menu]').addEventListener('click', (e) => (pop ? closePop() : boardMenu(e.currentTarget)))
   // the popovers hang from their buttons: a resized window closes the filters and moves the list's composer along
   // ...and so does a redraw (rows come and go above it) or scrolling the list
   const followPop = () => {
@@ -717,9 +764,19 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     root.classList.toggle('mode-list', mode === 'list')
     root.classList.toggle('mode-review', mode === 'review')
     root.classList.toggle('mode-pulls', mode === 'pulls')
-    head.classList.toggle('in-pulls', mode === 'pulls')
-    $('[data-pulls]').setAttribute('aria-pressed', String(mode === 'pulls'))
-    segmented($('.tk-views'), (b) => b.dataset.mode === mode, { none: true })
+    const inPulls = mode === 'pulls'
+    head.classList.toggle('in-pulls', inPulls)
+    more.title = inPulls ? 'More' : 'Workflow, and acting on many tasks at once'
+    for (const tab of tabs.children) {
+      const active = tab.hasAttribute('data-pulls') === inPulls
+      tab.setAttribute('aria-selected', String(active))
+      tab.tabIndex = active ? 0 : -1
+    }
+    for (const view of views.children) {
+      const active = view.dataset.mode === mode
+      view.setAttribute('aria-checked', String(active))
+      view.tabIndex = active ? 0 : -1
+    }
     if (mode === 'pulls') {
       root.classList.remove('picking')
       return pulls.draw()
@@ -764,13 +821,11 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
 
   function drawHead() {
     const review = reports().length
-    const urgent = tickets.filter((t) => t.status !== 'done' && t.severity === 'blocker').length
-    head.querySelector('[data-mode=review]').classList.toggle('has', Boolean(review))
-    morph(head.querySelector('.ph-sub'), [review && `<button class="tk-waiting" title="Open the oldest task that needs you">${review} to review</button>`, urgent && `<span class="strong">${urgent} urgent</span>`].filter(Boolean).join(' · '))
+    const open = tickets.filter((t) => t.status !== 'done').length
+    morph($('#tasks-tab b'), String(open || ''))
+    morph($('.tk-waiting'), String(review || ''))
+    views.querySelector('[data-mode=review]').setAttribute('aria-label', review ? `Review, ${review} waiting` : 'Review')
   }
-  head.querySelector('.ph-sub').addEventListener('click', (e) => {
-    if (e.target.closest('.tk-waiting')) openWaiting()
-  })
 
   // ---- picking several tasks, and the bar that acts on them all at once ----------------------------
 
@@ -1054,7 +1109,6 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     closePop()
     picked.clear()
     if (selected) (selected = panelFor = null), tp.classList.remove('open'), root.classList.remove('panel-open')
-    pullReturn = null
     if (mode !== 'review') rvView = 'receipt'
     if (mode === 'board' || mode === 'list') back = mode
     mode = 'review'
@@ -1064,7 +1118,6 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (sendBack) setTimeout(() => rv.querySelector('[data-rv-note]')?.focus({ preventScroll: true }), 60)
   }
   function leaveReview() {
-    if (mode === 'pulls' && pullReturn && ticket(pullReturn)) return openReview(pullReturn)
     receipt = null
     mode = back
     reviewing = clearedFor = null
@@ -1546,21 +1599,32 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (e.key === 'Escape' && filtersOpen()) return void (closeFilters(), fbtn.focus({ preventScroll: true }))
     if (e.key === 'Escape' && selected && !e.target.matches?.('.tp-details')) return close()
     if (selected) return
-    if (fxViewer) return
+    if (fxViewer || e.defaultPrevented || e.isComposing) return
+    if (!pop && !filtersOpen() && !e.metaKey && !e.ctrlKey && !e.altKey &&
+        !document.activeElement?.matches('input, textarea, select, [contenteditable=true]')) {
+      const k = e.key.toLowerCase()
+      if (k === 'p' || k === 't') {
+        e.preventDefault()
+        const tab = k === 'p' ? $('[data-pulls]') : $('#tasks-tab')
+        tab.click()
+        tab.focus()
+        return
+      }
+      const view = { b: 'board', l: 'list', r: 'review' }[k]
+      if (view && mode !== 'pulls') {
+        e.preventDefault()
+        switchView(view)
+        return
+      }
+    }
     if (mode === 'pulls') return pulls.key(e)
     if (mode === 'review') return reviewKey(e)
-    if (e.key === 'p' && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return openPulls()
     if (e.key === 'Escape' && composeAt) return closeComposer()
     if (e.key === 'Escape' && picked.size) return unpick()
     // ⌘A outside a text field: pick every task shown
     if (e.key === 'a' && (e.metaKey || e.ctrlKey) && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) {
       e.preventDefault()
       return pickAll(onScreen(), false)
-    }
-    // "r": the review
-    if (e.key === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) {
-      e.preventDefault()
-      return openReview()
     }
     // "/" or "n": add a task (New task), like a search box
     if ((e.key === '/' || e.key === 'n') && !e.metaKey && !e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) {
@@ -1581,7 +1645,8 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
         tp.classList.remove('open')
         root.classList.remove('panel-open')
         picked.clear()
-        receipt = pullReturn = null
+        receipt = null
+        taskMode = back
         rvDiff = rvFor = null
       }
       state = next
