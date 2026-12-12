@@ -22,7 +22,7 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
     // its name (the rail has the tiles, and what the others need of you); one hosted on a linked computer says which on
     // a second line in the same button, so the header is the same height whichever workspace is on screen
     morph(button, on
-      ? `<span class="ws-names"><b>${esc(w.name)}</b>${w.ownerName ? `<small class="ws-host ${w.ownerOnline ? '' : 'off'}">${computerIcon(w.ownerName)}<span>on ${esc(w.ownerName)}${w.ownerOnline ? '' : ' · offline'}</span></small>` : ''}</span><span class="ws-chev">${ICONS.chevron}</span>`
+      ? `<span class="ws-names"><b>${esc(w.name)}</b>${w.ownerName ? `<small class="ws-host ${w.ownerOnline ? '' : 'off'}">${computerIcon(w.ownerName, w.owner)}<span>on ${esc(w.ownerName)}${w.ownerOnline ? '' : ' · offline'}</span></small>` : ''}</span><span class="ws-chev">${ICONS.chevron}</span>`
       : `<span class="ws-mark">${markSVG('0 6 24 16')}</span><b>${esc(PRODUCT_NAME)}</b><span class="ws-chev">${ICONS.chevron}</span>`)
     button.title = on ? `${w.ownerName ? `${w.name}, hosted on ${w.ownerName}${w.ownerOnline ? '' : ' (offline)'}` : w.name}${w.folder ? `, in ${tildePath(w.folder)}` : ''}: who works here, settings, a new workspace` : 'Workspaces: a clique, chat and tasks per project'
     // the workspace's color tints the sidebar, so you always know where you are
@@ -115,7 +115,7 @@ function mountWorkspaces({ button, banner, dock, dialog, onSwitch, onSwitched, o
     // each other computer's, so where each one lives shows at a glance
     const host = (w) => w?.owner ?? ''
     const named = (w) => (w.ownerName ? `${w.name}, hosted on ${w.ownerName}` : w.name)
-    morph(dock, list.map((w, i) => `<button class="rail-ws ${w.current ? 'current' : ''} ${w.parked ? 'parked' : ''} ${w.ownerName ? 'hosted' : ''} ${w.ownerName && !w.ownerOnline ? 'owner-off' : ''} ${!w.current && !w.parked && w.unread ? 'unread' : ''}" data-ws="${esc(w.id)}" role="tab" aria-selected="${w.current}" draggable="true" style="--w:${esc(wsColor(w) ?? 'var(--fg3)')}" title="${esc(`${named(w)}: ${wsStatus(w)}${i < 9 ? ` (${keys(`⌃${i + 1}`)})` : ''}`)}"><i class="rail-pill"></i>${wsTile({ ...w, parked: false }, { size: 44 })}${w.ownerName ? `<i class="rail-owner" aria-label="${esc(`on ${w.ownerName}`)}">${computerIcon(w.ownerName)}</i>` : ''}${badge(w)}</button>${list[i + 1] && host(list[i + 1]) !== host(w) ? '<i class="rail-sep"></i>' : ''}`).join('') +
+    morph(dock, list.map((w, i) => `<button class="rail-ws ${w.current ? 'current' : ''} ${w.parked ? 'parked' : ''} ${w.ownerName ? 'hosted' : ''} ${w.ownerName && !w.ownerOnline ? 'owner-off' : ''} ${!w.current && !w.parked && w.unread ? 'unread' : ''}" data-ws="${esc(w.id)}" role="tab" aria-selected="${w.current}" draggable="true" style="--w:${esc(wsColor(w) ?? 'var(--fg3)')}" title="${esc(`${named(w)}: ${wsStatus(w)}${i < 9 ? ` (${keys(`⌃${i + 1}`)})` : ''}`)}"><i class="rail-pill"></i>${wsTile({ ...w, parked: false }, { size: 44 })}${w.ownerName ? `<i class="rail-owner" aria-label="${esc(`on ${w.ownerName}`)}">${computerIcon(w.ownerName, w.owner)}</i>` : ''}${badge(w)}</button>${list[i + 1] && host(list[i + 1]) !== host(w) ? '<i class="rail-sep"></i>' : ''}`).join('') +
       `<button class="rail-add" data-ws-new title="New workspace: a folder, who works on it, and its own chat and tasks" aria-label="New workspace">${ICONS.plus}</button>`)
   }
 

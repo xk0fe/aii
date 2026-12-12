@@ -303,6 +303,7 @@ function brainWords(a, providers = {}, { short = false } = {}) {
 const store = {
   get: (k) => { try { return localStorage.getItem(k) } catch { return null } },
   set: (k, v) => { try { localStorage.setItem(k, v) } catch {} },
+  remove: (k) => { try { localStorage.removeItem(k) } catch {} },
 }
 // What a window remembers was kept under crew.… before the app's rename: carried over to clique.…, once.
 try {
@@ -821,9 +822,28 @@ function elsewhere(state) {
 function wsLabel(w) {
   return w?.ownerName ? `${w.name} · ${w.ownerName}` : w?.name ?? ''
 }
-// A computer's icon by its name: a MacBook (or anything called a laptop) is a laptop, anything else a desktop. It marks
-// what's hosted on another computer: its workspaces' tiles, its header chip.
-const computerIcon = (name) => (/book|laptop/i.test(name ?? '') ? ICONS.laptop : ICONS.desktop)
+// Device icons are a preference on this desktop. As in cliqueGroups, '' is always this computer, even after a rename.
+const DEVICE_ICONS = ['desktop', 'laptop', 'phone', 'terminal', 'stack', 'bolt']
+const computerKey = (home) => home === '' ? 'here' : `computer.${home}`
+const computerShape = (name) => /book|laptop/i.test(name ?? '') ? 'laptop' : 'desktop'
+// One complete emoji, including flags, skin tones and joined sequences. A pasted ❤ gets its emoji presentation back.
+function deviceEmoji(text) {
+  if (!text) return ''
+  const one = /^\p{RGI_Emoji}$/v
+  if (one.test(text)) return text
+  return one.test(text + '\uFE0F') ? text + '\uFE0F' : ''
+}
+function deviceChoice(key) {
+  const value = store.get(`clique.deviceIcon.${key}`)
+  return DEVICE_ICONS.includes(value) ? value : deviceEmoji(value)
+}
+function saveDeviceChoice(key, value) {
+  if (value) store.set(`clique.deviceIcon.${key}`, value)
+  else store.remove(`clique.deviceIcon.${key}`)
+}
+const deviceGlyph = (value) => DEVICE_ICONS.includes(value) ? ICONS[value] : `<i class="device-emoji" aria-hidden="true">${esc(value)}</i>`
+// A nearby computer has no home here until it's linked.
+const computerIcon = (name, home) => deviceGlyph((home != null && deviceChoice(computerKey(home))) || computerShape(name))
 // Linked computers' workspaces not here: the ones you hid (the rest show up on their own), offered to show again, a
 // computer that's off greyed.
 function joinable(state) {

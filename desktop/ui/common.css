@@ -1642,6 +1642,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .28); animation: fade-in var(--t-mo
   transition: filter .3s, opacity .3s;
 }
 .ws-tile .ws-emoji { font-size: calc(var(--s) * .6); line-height: 1; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .18)); }
+.device-emoji { display: inline-grid; place-items: center; flex: none; font: normal 1em/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
 .ws-tile.parked { filter: grayscale(.9); opacity: .55; }
 .menu button > .ws-tile { flex: none; }
 .crow.parked .crow-av { opacity: .55; filter: saturate(.3); }
