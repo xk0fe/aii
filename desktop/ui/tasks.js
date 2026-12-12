@@ -681,7 +681,9 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
       let list = by[s.id]
       const hidden = s.id === 'done' && !showAllDone ? Math.max(0, list.length - DONE_SHOWN) : 0
       if (hidden) list = list.slice(0, DONE_SHOWN)
-      lane.querySelector('.lane-count').textContent = by[s.id].length || ''
+      const count = lane.querySelector('.lane-count')
+      const total = String(by[s.id].length || '')
+      if (count.textContent !== total) count.textContent = total
       morph(lane.querySelector('.lane-act'), laneAct(s.id, by[s.id]))
       morph(lane.querySelector('.lane-list'), [...list.map(cardHTML), hidden ? `<button class="lane-more" data-act="more">Show ${hidden} more</button>` : ''])
     }
@@ -699,10 +701,19 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     for (const g of $('.tk-list').querySelectorAll('.tl-group:not([data-dz])')) (g.dataset.dz = '1'), dropZone(g, g.dataset.lane)
   }
 
+  // Board and List stay mounted with the same task keys. A hidden row measures
+  // at (0, 0) and would overwrite its card's position on every chat update.
+  const taskItems = () => mode === 'board' ? [...root.querySelectorAll('.tk-board .tc')]
+    : mode === 'list' ? [...root.querySelectorAll('.tk-list .tr')] : []
+
   function draw() {
     const by = grouped()
-    // Cards slide to their new place (FLIP): remember where each was before the board changes.
-    const before = new Map([...root.querySelectorAll('.tc, .tr')].map((el) => [el.dataset.name, el.getBoundingClientRect()]))
+    // Slide between positions in the same view only, skipping folded lanes.
+    const before = new Map()
+    if (!first) for (const el of taskItems()) {
+      const box = el.getBoundingClientRect()
+      if (box.width) before.set(el.dataset.name, box)
+    }
     root.classList.toggle('mode-list', mode === 'list')
     root.classList.toggle('mode-review', mode === 'review')
     root.classList.toggle('mode-pulls', mode === 'pulls')
@@ -729,18 +740,20 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (mode === 'review') drawReview()
     else if (mode === 'board') drawBoard(by)
     else drawList(by)
-    for (const el of root.querySelectorAll('.tc, .tr')) {
+    const items = taskItems()
+    if (!first) for (const el of items) {
+      const now = el.getBoundingClientRect()
+      if (!now.width) continue
       const was = before.get(el.dataset.name)
       if (!was) {
-        if (!first && (fresh === null || el.dataset.name === fresh)) el.animate([{ opacity: 0, transform: 'translateY(-8px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: DUR.move, easing: EASE.out })
+        if (fresh === null || el.dataset.name === fresh) el.animate([{ opacity: 0, transform: 'translateY(-8px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: DUR.move, easing: EASE.out })
         continue
       }
-      const now = el.getBoundingClientRect()
       const dx = was.left - now.left
       const dy = was.top - now.top
       if (Math.abs(dx) > 1 || Math.abs(dy) > 1) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: DUR.move, easing: EASE.move })
     }
-    const added = fresh && root.querySelector(`[data-name="${CSS.escape(fresh)}"]`)
+    const added = fresh && items.find((el) => el.dataset.name === fresh)
     if (added) {
       added.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
       fresh = null
@@ -762,7 +775,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   // ---- picking several tasks, and the bar that acts on them all at once ----------------------------
 
   // The tasks on screen right now, in the order they're shown (lane by lane on the board).
-  const onScreen = () => [...root.querySelectorAll(mode === 'board' ? '.tk-board .tc' : '.tk-list .tr')].map((el) => el.dataset.name)
+  const onScreen = () => taskItems().map((el) => el.dataset.name)
 
   // ⌘-click picks a task or lets it go; Shift-click picks every task from the last one picked to this one.
   function pickTask(key, range = false) {
