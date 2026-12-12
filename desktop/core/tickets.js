@@ -197,7 +197,7 @@ export function ticketText(t) {
 // and the agent is still in the conversation where it worked on it.
 export function fixPrompt(t, ref, note, again) {
   const bug = t.kind === 'bug'
-  const done = `Check it for real before you report it (run it, or its test). Then run: clique task done ${ref} "${bug ? 'what was wrong, what you changed' : 'what you did'}" --checked "how you checked it: what you ran or opened, and what you saw"`
+  const done = `Check it for real before you report it (run it, or its test). Then run: ${doneLine(ref, bug)}`
   if (again) return `[${t.kind} #${t.id}] Sent back: ${bug ? 'still broken' : 'not done yet'}.${note ? ` The user says: ${note}` : ''}\n\nTake another look. ${done}`
   // It goes to its owner as a message of yours, so what an agent wrote in it is marked as that agent's (core/framing.js):
   // a task an agent added, one triage put into its own words, a teammate's note.
@@ -272,9 +272,27 @@ export function readTriage(text) {
   return priorityOf(out.priority) && KINDS.includes(out.kind) && out.title ? out : null
 }
 
+// How an agent reports a task done. The user reads it on the task's review, beside the files it changed and the checks
+// CLIque saw run, so it's in plain words for them (Hub.taskCommand turns away one that isn't: plainWords).
+export const doneLine = (ref, bug) => `clique task done ${ref} "${bug ? "what was wrong and what's different now" : "what's different now"}, for the user, in plain words" --checked "what you tried and what you saw" --unchecked "what you didn't check, if anything". No file paths, function names or commands: the review lists the files and the checks CLIque saw run`
+
+// What a report for the user mustn't be full of: the review lists the files and the commands CLIque saw run, so a path,
+// a function or a command line in it is noise to them. -> what to take out, or ''.
+export function jargonIn(text) {
+  const s = String(text ?? '')
+  if (/(?:^|[\s(`'"])(?:[\w.-]+\/)+[\w.-]+\.[a-z][a-z0-9]{0,4}\b/i.test(s)) return 'file paths'
+  if (/`[^`\n]+`/.test(s)) return 'code'
+  if (/\b[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)*\(\)/i.test(s)) return 'function names'
+  // a command line, not a word about one ("ran npm test" is fine; "env -u X node --test a b" isn't)
+  if (/(?:^|[\s;&|(])(?:env\s+-u\s|npm\s+(?:run|ci|i)\s|npx\s|node\s+--|git\s+(?:diff|status|log|commit|push|checkout)\s+-|pnpm\s|yarn\s|python3?\s+-)/.test(s) || /\s--[a-z][\w-]*\b.*\s--[a-z][\w-]*\b/.test(s)) return 'shell commands'
+  return ''
+}
+export const REPORT_MAX = 700 // a few sentences
+
 export const TASK_HELP = `clique task list                    open tasks
 clique task show <n>                one task in full: details, screenshots, notes
-clique task done <n> "..." --checked "..."   you did it: what you did (or what was wrong); --checked: how you checked it
+clique task done <n> "..." --checked "..." [--unchecked "..."]   you did it: what's different now, for the user, in plain words;
+                                    --checked: what you tried and saw; --unchecked: what you didn't check
 clique task note <n> "..."          add what you found (unclear, can't reproduce, a clue)
 clique task decline <n> "why"       it isn't yours (not your area, can't take it): CLIque gives it to the next owner by area
 clique task add "title" "..."       add a task (--kind bug|feature|task, --priority, --owner)

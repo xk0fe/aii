@@ -12,7 +12,7 @@ import { accountsIn, accountOf, accountEnv, accountArgs, accountDir, prepare as 
 import { sessionOf, sessionRoot } from './sessions.js'
 import { generatePrompt, quickAsk } from './promptgen.js'
 import { pathKey, resolveCommand, which, withTools } from './launch.js'
-import { Tickets, ticketLine, ticketText, fixPrompt, triagePrompt, quickTriagePrompt, readTriage, TASK_HELP, KINDS, priorityOf, PRIORITY_NAME } from './tickets.js'
+import { Tickets, ticketLine, ticketText, fixPrompt, triagePrompt, quickTriagePrompt, readTriage, TASK_HELP, KINDS, priorityOf, PRIORITY_NAME, doneLine, jargonIn, REPORT_MAX } from './tickets.js'
 import { Schedules, inRepo } from './schedules.js'
 import { Memory, memoryPrompt, memoryNews, textsOf, keptBy } from './memory.js'
 import { addSpan, addStep, addFile, addCheck, addShare, addHelper, renameWho, inFolder, isCheck } from './tasktime.js'
@@ -5068,7 +5068,8 @@ export class Hub extends EventEmitter {
     if (!this.agents.get(from)) throw new Error("clique attach is an agent's: in the chat, drop or paste the file into the message box instead")
     const files = await storeFiles(checkFiles(names, cwd), ATTACHMENTS)
     const channel = this.channelFor(from)
-    this.post({ kind: 'reply', from, text: clip(pasteable(caption).trim(), CAPTION_MAX), files, ...(channel && { channel }) })
+    const on = this.agents.get(from).taskNow
+    this.post({ kind: 'reply', from, text: clip(pasteable(caption).trim(), CAPTION_MAX), files, ...(channel && { channel }), ...(on?.kind === 'work' && { forTask: on.id }) }) // (the task it's on shows them on its review: shownFor)
     makeRoom(ATTACHMENTS, { keep: files.map((f) => f.path) })
     const what = (f) => [f.kind === 'html' ? 'a page' : f.kind === 'file' ? 'a file' : f.kind, f.w && `${f.w}×${f.h}`, f.dur && timeWords(f.dur), sizeWords(f.size)].filter(Boolean).join(', ')
     const pages = files.some((f) => f.kind === 'html') ? '\nA page runs in a sandbox: no network, no other files. If it needs any, inline them and attach it again.' : ''
@@ -5195,7 +5196,7 @@ export class Hub extends EventEmitter {
       brief, `The user asks: ${note.trim()}`,
       team.length > 1 && `Working together: ${team.map((n) => '@' + n).join(', ')}. Coordinate before editing shared files.`,
       helper ? `Keep to your part. Report back with clique task note ${t.id} "findings". Leave completion to the lead.`
-        : `When verified, run clique task done ${t.id} "what changed" --checked "what you ran and saw". If blocked, run clique task note ${t.id} "what you need".`,
+        : `When verified, run ${doneLine(t.id, t.kind === 'bug')}. If blocked, run clique task note ${t.id} "what you need".`,
     ].filter(Boolean).join('\n\n')
     await this.send({ from: 'you', to: same?.name ?? owner, text, ticket: t.id, title: t.title, type: t.kind,
       fresh: !same, pin: Boolean(same), mentions: false, images: t.images })
@@ -5427,7 +5428,7 @@ export class Hub extends EventEmitter {
     this.stalls.set(t.id, { at: Date.now() })
     this.post({ kind: 'event', from: w.name, text: `stopped on #${t.id} ${mins} min ago without finishing it, so CLIque reminded it` })
     const handed = this.feed.findLast((e) => e.kind === 'msg' && e.ticket === t.id) // its reply threads to the task
-    const text = `[clique] Task #${t.id} "${defused(t.title)}" is still in progress, and your turn ended ${mins} min ago without finishing it. If it's done, run: clique task done ${t.id} "what you did, how you checked". If something is in the way (an answer, a decision, access), say what with clique task note ${t.id} "…" and stop. Otherwise carry on with it now.`
+    const text = `[clique] Task #${t.id} "${defused(t.title)}" is still in progress, and your turn ended ${mins} min ago without finishing it. If it's done, run: ${doneLine(t.id, t.kind === 'bug')}. If something is in the way (an answer, a decision, access), say what with clique task note ${t.id} "…" and stop. Otherwise carry on with it now.`
     this.queue(w, cliquePrompt(w, text, handed?.id))
     this.pump(w)
   }
@@ -5465,8 +5466,8 @@ export class Hub extends EventEmitter {
     const flags = {}
     const words = []
     for (let i = 0; i < rest.length; i++) {
-      const m = rest[i].match(/^--(owner|severity|priority|kind|title|details|checked)(?:=(.*))?$/)
-      if (m) flags[m[1] === 'severity' ? 'priority' : m[1]] = m[2] ?? rest[++i]
+      const m = rest[i].match(/^--(owner|severity|priority|kind|title|details|checked|unchecked|not-checked)(?:=(.*))?$/)
+      if (m) flags[{ severity: 'priority', 'not-checked': 'unchecked' }[m[1]] ?? m[1]] = m[2] ?? rest[++i]
       else words.push(rest[i])
     }
     if (flags.priority !== undefined && !priorityOf(flags.priority)) throw new Error('--priority is one of: urgent, high, medium, low')
@@ -5513,13 +5514,24 @@ export class Hub extends EventEmitter {
         return `#${t.id}: ${t.kind}, ${t.owner ? `for @${t.owner}` : 'unassigned'}${this.space.autofix && t.owner ? ', sent to them' : ''}\n`
       }
       case 'done': {
-        if (!text) throw new Error(`usage: clique task done ${ref} "what you did" --checked "how you checked it"`)
+        if (!text) throw new Error(`usage: ${doneLine(ref, t?.kind === 'bug')}`)
         if (t.status === 'done') throw new Error(`#${t.id} is already closed${t.dupOf ? ` (same as #${t.dupOf})` : ''}`)
         const bug = t.kind === 'bug'
+        const checked = String(flags.checked ?? '').trim()
+        const unchecked = String(flags.unchecked ?? '').trim()
+        // the user reads it on the review: plain words, a few sentences (an agent's own terminal is no reader of it)
+        if (this.agents.has(from)) this.plainWords(t.id, { text, checked, unchecked })
         Object.assign(t, { fix: text, fixer: by })
-        // how it was checked, in its own words (the review shows it beside the checks CLIque saw run)
-        if (String(flags.checked ?? '').trim()) t.checked = String(flags.checked).trim().slice(0, 2000)
+        // how it was checked, and what wasn't, in its own words (the review shows them beside the checks CLIque saw run)
+        if (checked) t.checked = checked.slice(0, 2000)
         else delete t.checked
+        if (unchecked) t.unchecked = unchecked.slice(0, 2000)
+        else delete t.unchecked
+        // what it showed (pictures, recordings, pages), from the task, its messages and the agent's replies
+        const shown = this.shownFor(t, by)
+        if (shown.length) t.shown = shown
+        else delete t.shown
+        this.foundByGit(t, from).catch(() => {})
         this.tickets.move(t.id, 'check', by, `${bug ? 'fixed' : 'did'} it: ${text}`)
         this.postTask(t, from, 'fixed', text)
         this.emit('notice', { title: `@${by} ${bug ? 'fixed' : 'finished'} #${t.id}`, body: `${t.title}. Review it`, focus: `task:${t.id}` })
@@ -5528,6 +5540,7 @@ export class Hub extends EventEmitter {
       case 'note':
         this.tickets.note(t.id, by, text)
         this.postTask(t, from, 'note', text)
+        this.claimTask(from, t)
         return `noted on #${t.id}\n`
       case 'decline':
         if (!text) throw new Error(`usage: clique task decline ${ref} "why it isn't yours"`)
@@ -5540,6 +5553,76 @@ export class Hub extends EventEmitter {
       default:
         return TASK_HELP
     }
+  }
+
+  // A done report is for the user: what's different for them, how it was tried, what wasn't, in a few plain sentences.
+  // One full of paths, function names or command lines (the review lists the files and the checks CLIque saw run) is
+  // turned away with what to take out, so the agent writes it again.
+  plainWords(id, parts) {
+    const all = Object.values(parts).join('\n')
+    const what = jargonIn(all)
+    const long = Object.values(parts).some((p) => p.length > REPORT_MAX)
+    if (!what && !long) return
+    throw new Error(`not saved: the user reads this on #${id}'s review, so write it for them in plain words${what ? `, without ${what}` : ''}${long ? `, a few sentences each (under ${REPORT_MAX} characters)` : ''}. Say what's different for them now, what you tried and saw (--checked), and what you didn't check (--unchecked). The review already lists the files you changed and the checks CLIque saw run.`)
+  }
+
+  // An agent writing on a task is working on it. A turn of its that's for no task becomes that task's from here (its
+  // time, its steps, what it changes: core/changes.js takes up its folder now), and so do the rest of its conversation's
+  // turns while the task is in progress (taskFor). So a task handed over in a message that doesn't link it still gets
+  // what was done for it, once the agent says which it is. Q, who works on none, never.
+  claimTask(from, t) {
+    const a = this.agents.get(from)
+    if (!a || a.system || t.status === 'done' || t.status === 'check' || a.taskNow?.kind === 'work') return
+    a.taskNow = { kind: 'work', id: t.id }
+    this.convoOf(a).ticket = t.id
+    this.saveConvos()
+    if (t.status === 'new' && (!t.owner || t.owner === this.baseOf(from))) {
+      t.fixer = this.baseOf(from)
+      this.tickets.move(t.id, 'fixing', this.baseOf(from), 'started on it')
+    }
+    this.changes.root(t.id, expand(a.cwd)).catch(() => {})
+  }
+
+  // What a task showed, for its review: the files attached to it, to the messages linked to it and to the replies to
+  // those, and what its agent attached while it was on it (Hub.attach) or since it was added. Kept on CLIque's side
+  // (attachments only), newest last, a dozen at most. -> [{ path, kind, name, w?, h?, size?, dur? }]
+  shownFor(t, by) {
+    const linked = new Set(t.messages ?? [])
+    const out = new Map()
+    const add = (f) => {
+      if (typeof f?.path === 'string' && f.path.startsWith(ATTACHMENTS + path.sep) && !out.has(f.path)) out.set(f.path, f)
+    }
+    const own = (p) => ({ path: p, kind: kindOf(p), name: shownName(path.basename(p)) })
+    for (const p of t.images ?? []) add(own(p))
+    for (const e of this.feed) {
+      if (!e.images?.length && !e.files?.length) continue
+      const theirs = e.ticket === t.id || e.forTask === t.id || linked.has(e.id) || (e.re && linked.has(e.re))
+        || (e.kind === 'reply' && this.baseOf(e.from) === by && e.ts >= t.created)
+      if (!theirs) continue
+      for (const p of e.images ?? []) add(own(p))
+      for (const f of e.files ?? []) add({ ...f })
+    }
+    return [...out.values()].slice(-12)
+  }
+
+  // What changed, when none of it was seen (the task was done from a conversation that wasn't on it): what git says
+  // differs in its agent's folder and was written since the task was added. The review says it came from git, since a
+  // teammate working in that folder meanwhile shows up too.
+  async foundByGit(t, from) {
+    if (Object.keys(t.time?.files ?? {}).length || Object.keys(this.changes.index(t.id).files ?? {}).length) return
+    const a = this.agents.get(from)
+    if (!a?.cwd) return
+    const cwd = expand(a.cwd)
+    const got = await this.changes.changed(cwd, t.created)
+    if (!got?.files.length || Object.keys(t.time?.files ?? {}).length) return
+    let real = cwd // (git names files by the folder's real path: /private/var for /var on a Mac)
+    try {
+      real = fs.realpathSync(cwd)
+    } catch {}
+    for (const file of got.files) addFile(t, inFolder(file, real))
+    t.time.fromGit = true
+    this.tickets.save()
+    this.changed()
   }
 
   // `clique task decline <n> "why"`: its owner can't or shouldn't do it. A task never sits with an owner that said no: it

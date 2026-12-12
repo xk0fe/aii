@@ -204,6 +204,29 @@ export class Changes {
     this.save(id, index)
   }
 
+  // The files in `dir`'s working tree that git says differ from its commit (changed, staged, deleted or untracked) and
+  // that were written after `since`, newest first: what a task changed there when none of its turns was seen to be on
+  // it (it was done from a conversation that wasn't the task's). A teammate working in the same tree at the same time
+  // shows up too, so the review says where the list came from. -> { top, files: absolute paths } or null (no repository)
+  async changed(dir, since, max = FILES_MAX) {
+    const top = await this.top(dir)
+    if (!top) return null
+    const status = await git(top, ['status', '--porcelain=v1', '-z', '-uall', '--no-renames'])
+    if (!status.ok) return null
+    const files = []
+    for (const rel of names(status).map((line) => line.slice(3)).filter(Boolean)) {
+      const file = absOf(top, rel)
+      let at
+      try {
+        at = fs.statSync(file).mtimeMs
+      } catch {
+        at = Infinity // deleted: when isn't known, so it counts
+      }
+      if (at >= since) files.push({ file, at })
+    }
+    return { top, files: files.sort((a, b) => b.at - a.at).slice(0, max).map((f) => f.file) }
+  }
+
   // A shell command of the task's just ran in `dir`: the commit its working tree is on, in case the tree is gone by the
   // end of the turn (a worktree removed once its branch was pushed).
   async tip(id, dir) {
