@@ -195,7 +195,7 @@ test('steps, files and checks of a turn on a task; a helper is one of its steps'
   pass('ada', 2)
   hub.onHook('ada', { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: '/work/game/ui/pause.js' } })
   pass('ada', 4)
-  hub.onHook('ada', { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'npm test -- pause' } })
+  hub.onHook('ada', { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'npm test -- pause' }, tool_response: { stdout: '# pass 3\n# fail 1', interrupted: false } })
   hub.onHook('ada', { hook_event_name: 'SubagentStart', agent_id: 's1', agent_type: 'Explore' })
   a.subs.get('s1').started -= 3 * MIN
   a.subs.get('s1').description = 'Find every place the menu is closed'
@@ -204,6 +204,7 @@ test('steps, files and checks of a turn on a task; a helper is one of its steps'
   const { time } = hub.tickets.get(id)
   assert.deepEqual(time.files, { 'ui/pause.js': 1 })
   assert.deepEqual(time.checks.map((c) => c.text), ['Bash · npm test -- pause'])
+  assert.deepEqual(time.checks.map((c) => [c.status, c.passed, c.failed]), [['failed', 3, 1]])
   assert.equal(time.helpers, 1)
   assert.deepEqual(time.steps.map((s) => s.text), ['Bash · npm test -- pause', 'Agent · Find every place the menu is closed', 'Edit · pause.js'])
   assert.ok(near(time.steps[0].ms, 4) && near(time.steps[1].ms, 3) && near(time.steps[2].ms, 2))
@@ -339,11 +340,11 @@ test('several agents: each has a row with its own time and share, the one who di
   assert.deepEqual(x.files, [{ file: 'a.ts', n: 3, lines: [12, 3] }, { file: 'b.ts', n: 1, lines: null }])
   // two at work at once is working once: the task's own strip has no minute twice
   assert.equal(x.phases.work, 36 * MIN)
-  // ...and an agent held up on you while a teammate works on: that stretch is yours, as its own row says
+  // Another agent still works while the first waits. Both lanes keep their own duration.
   const held = structuredClone(TASK)
   held.time.spans.find((s) => s.w === 'ada').at = at(31)
   const y = taskTiming(held)
-  assert.deepEqual([y.phases.you / MIN, y.phases.work / MIN, y.agents[0].you / MIN, y.agents[1].work / MIN], [10, 36, 10, 8])
+  assert.deepEqual([y.phases.you / MIN, y.phases.work / MIN, y.agents[0].you / MIN, y.agents[1].work / MIN], [2, 44, 10, 8])
 })
 
 test('a clone has its own row under its original\'s name; sent back counts a round', () => {
@@ -362,8 +363,8 @@ test('a task still open runs to now, with the turn that is going; one nothing wa
   const agents = [{ name: 'ada', status: 'working', since: at(12), ticket: 7 }, { name: 'june', status: 'waiting', since: at(15), onTask: 7 }, { name: 'abe', status: 'working', since: at(1), ticket: 9 }]
   const x = taskTiming(open, { now: at(20), agents })
   assert.equal(x.total, 20 * MIN)
-  // june (helping on it) has been waiting on you since 15: from then on the task waits on you, whoever else works
-  assert.deepEqual([x.phases.wait / MIN, x.phases.queue / MIN, x.phases.work / MIN, x.phases.you / MIN], [10, 2, 3, 5])
+  // June is waiting but Ada is still working.
+  assert.deepEqual([x.phases.wait / MIN, x.phases.queue / MIN, x.phases.work / MIN, x.phases.you / MIN], [10, 2, 8, 0])
   assert.deepEqual(x.agents.map((a) => a.name).sort(), ['ada', 'june'])
   assert.equal(x.done, false)
   assert.equal(taskTiming({ id: 1, status: 'done', created: T0, updated: at(5) }), null)
@@ -408,4 +409,85 @@ test('where the clique\'s time goes: the phases of many tasks, the one that took
   assert.equal(timingSummary([null]), null)
   assert.deepEqual([tookText(45_000), tookText(12 * MIN), tookText(112 * MIN), tookText(120 * MIN), tookText(51 * 60 * MIN)], ['45 s', '12 min', '1 h 52 min', '2 h', '2 d 3 h'])
   assert.equal(TIME_PHASES.filter((p) => p.you).map((p) => p.id).join(), 'you,review')
+})
+
+test('a named hand-off starts the task and records the receiving turn, even with an empty legacy time object', async () => {
+  const t = hub.tickets.add({ text: 'Pause menu', owner: 'ada' })
+  t.time = {}
+  hub.send({ from: 'ada', to: 'june', text: 'Task #1 is yours to build.' })
+  await wait(700)
+  begin('june')
+  assert.equal(t.status, 'fixing')
+  assert.equal(t.fixer, 'june')
+  assert.equal(t.moves.at(-1).to, 'fixing')
+  pass('june', 4)
+  hub.onHook('june', { hook_event_name: 'Stop' })
+  assert.ok(near(t.time.spans[0].ms, 4))
+  assert.equal(t.time.spans[0].w, 'june')
+})
+
+test('only presence during a question or a review counts, and a historical review gets at most 30 minutes', () => {
+  const t = structuredClone(TASK)
+  t.moves.at(-1).at = at(780)
+  const x = taskTiming(t, { presence: { since: T0, intervals: [[at(28), at(32)], [at(67), at(71)]] } })
+  assert.deepEqual([x.worked, x.queued, x.waited, x.away, x.counted].map((n) => n / MIN), [37, 13, 6, 724, 56])
+  assert.equal(x.estimated, false)
+  const y = taskTiming(t)
+  assert.equal(y.estimated, true)
+  assert.equal(y.away / MIN, 690)
+})
+
+test('incidental references do not start tasks or book unrelated work', async () => {
+  const first = hub.tickets.add({ text: 'Theme', owner: 'ada' })
+  const second = hub.tickets.add({ text: 'Leaderboard', owner: 'june' })
+  for (const text of ['Fix the build first, task #1 can wait', 'FYI task #2 touches your screen, no action needed']) {
+    hub.send({ from: 'june', to: 'ada', text })
+  }
+  await wait(700)
+  begin('ada')
+  assert.equal(hub.agents.get('ada').taskNow, null)
+  pass('ada', 1)
+  hub.onHook('ada', { hook_event_name: 'Stop' })
+  for (const t of [first, second]) {
+    assert.equal(t.status, 'new')
+    assert.equal(spansOf(t.id).length, 0)
+  }
+})
+
+test('an ask starts its named task only on pickup, and a lookup alone never starts work', async () => {
+  const t = hub.tickets.add({ text: 'Menu', owner: 'ada' })
+  await hub.question({ from: 'ada', to: 'june', text: 'Please review task #1 and check the menu.', hold: 100 })
+  const msg = hub.feed.findLast((e) => e.ask)
+  assert.deepEqual(hub.taskFor(hub.agents.get('june'), [msg]), { id: t.id, kind: 'work' })
+  assert.equal(t.status, 'new')
+  await wait(700)
+  begin('june')
+  assert.equal(t.status, 'fixing')
+  pass('june', 1)
+  hub.onHook('june', { hook_event_name: 'Stop' })
+  assert.ok(near(spansOf(t.id)[0].ms, 1))
+})
+
+test('a conversation linked to a new task starts it on the first turn', () => {
+  const t = hub.tickets.add({ text: 'Menu', owner: 'ada' })
+  const ada = hub.agents.get('ada')
+  hub.convoOf(ada).ticket = t.id
+  assert.equal(hub.taskFor(ada).id, t.id)
+  assert.equal(t.status, 'new')
+  hub.onHook('ada', { hook_event_name: 'UserPromptSubmit', prompt: 'Start it now' })
+  assert.equal(t.status, 'fixing')
+  assert.equal(t.fixer, 'ada')
+})
+
+test('filing and editing a short title and summary preserves the original request', async () => {
+  hub.taskCommand('ada', ['add', 'Settings menu', 'Full details', '--short', 'Bug: Settings', '--summary', 'Menu opens slowly.'])
+  const t = hub.tickets.get(1)
+  assert.deepEqual([t.short, t.summary], ['Settings', 'Menu opens slowly.'])
+  const original = t.report
+  await hub.ticket('edit', t.id, { short: 'a'.repeat(85) })
+  assert.equal(t.short.length, 60)
+  await hub.ticket('edit', t.id, { short: '' })
+  assert.equal(t.short, undefined)
+  assert.equal(t.report, original)
+  assert.equal(t.summary, 'Menu opens slowly.')
 })

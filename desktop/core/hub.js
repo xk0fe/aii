@@ -16,6 +16,7 @@ import { Tickets, ticketLine, ticketText, fixPrompt, triagePrompt, quickTriagePr
 import { Schedules, inRepo } from './schedules.js'
 import { Memory, memoryPrompt, memoryNews, textsOf, keptBy } from './memory.js'
 import { addSpan, addStep, addFile, clearGitFiles, addCheck, addShare, addHelper, renameWho, inFolder, isCheck } from './tasktime.js'
+import { reviewTicket, readReviewPull } from './taskreview.js'
 import { Pulls } from './pulls.js'
 import { Changes } from './changes.js'
 import { SOURCES, NAME as SKILL_NAME, listSkills, resolveSkills, pluginFor, skillsIndex, sourceDirs, addSkill, removeSkill } from './skills.js'
@@ -2056,7 +2057,7 @@ export class Hub extends EventEmitter {
       const d = readTriage(r.text)
       if (!d) throw new Error("its answer wasn't a triage")
       if (d.dup) this.taskCommand(name, ['dup', String(t.id), String(d.dup)])
-      else this.taskCommand(name, ['triage', String(t.id), ...(d.owner ? ['--owner', d.owner] : []), '--priority', d.priority, '--kind', d.kind, '--title', d.title, '--details', d.details])
+      else this.taskCommand(name, ['triage', String(t.id), ...(d.owner ? ['--owner', d.owner] : []), '--priority', d.priority, '--kind', d.kind, '--title', d.title, ...(d.short ? ['--short', d.short] : []), ...(d.summary ? ['--summary', d.summary] : []), '--details', d.details])
       this.ledger.add('quickTriage', true, { n: 1, cost: r.cost, tokens: r.tokens })
     } catch {
       this.ledger.add('quickTriage', true, { n: 1, failed: 1, cost: r?.cost, tokens: r?.tokens })
@@ -2929,7 +2930,7 @@ export class Hub extends EventEmitter {
         // the task this turn is for (see taskFor): what it answers says so; one you typed in its terminal is its
         // conversation's. The turn's time is that task's (CLIque typing the prompt already counted as the turn's start).
         // Something typed into a turn that's under way (your "continue" after an API error) is still that turn's.
-        if (taken || a.taskNow === undefined || (a.status !== 'working' && a.status !== 'waiting')) a.taskNow = this.taskFor(a, taken ? (a.serving ?? []) : [])
+        if (taken || a.taskNow === undefined || (a.status !== 'working' && a.status !== 'waiting')) this.startTaskTurn(a, taken ? (a.serving ?? []) : [])
         this.watchTree(a, e.cwd) // (a turn on a task: its folder's working tree, as it stands before the turn touches it)
         this.readCodexContext(a, e)
         return this.setStatus(a, 'working')
@@ -3603,7 +3604,9 @@ export class Hub extends EventEmitter {
       Object.assign(a, { status, since: now })
       // taskNow: the task its turn is for ({ id, kind }), null when it's for none, undefined between turns
       if (status === 'working' || status === 'waiting') {
-        if (a.taskNow === undefined) a.taskNow = this.taskFor(a) // a turn that began without a prompt of CLIque's: its conversation's task
+        // A submitted prompt may still be queued in the terminal. Wait for pickup before
+        // starting a new task. A turn with no prompt belongs to the conversation.
+        if (a.taskNow === undefined && !a.expect) this.startTaskTurn(a)
       } else if (a.taskNow !== undefined) {
         a.taskLast = a.taskNow // its turn is over (what it spent in it can still be reported: see addSpend)
         a.taskNow = undefined
@@ -5212,11 +5215,11 @@ export class Hub extends EventEmitter {
   // You add a task (a bug, a feature, a chore) in the chat or on the Tasks board. The triage agent, if you
   // picked one, makes it clear and assigns it; otherwise it goes to whoever's area it matches. With Auto-start
   // on, the owner gets it right away, in a fresh conversation. `owner` (an @name you typed) skips all that.
-  fileTask({ text, images = [], by = 'you', kind = 'task', owner }) {
+  fileTask({ text, short, summary, images = [], by = 'you', kind = 'task', owner }) {
     images = [].concat(images).map((p) => movedPath(p)).filter((p) => typeof p === 'string' && p.startsWith(ATTACHMENTS + path.sep))
     if (!String(text ?? '').trim() && images.length) text = attachedAs(images) === 'image' ? 'See the screenshot' : `See the attached file${images.length > 1 ? 's' : ''}`
     owner = owner ? this.taskOwner(owner, by) : null
-    const t = this.tickets.add({ text, images, by, kind: KINDS.includes(kind) ? kind : 'task', owner })
+    const t = this.tickets.add({ text, short, summary, images, by, kind: KINDS.includes(kind) ? kind : 'task', owner })
     if (owner) {
       t.triaged = true // you said who: nothing to triage
       this.postTask(t, by, 'filed')
@@ -5324,8 +5327,17 @@ export class Hub extends EventEmitter {
     const m = msgs.find((x) => x.ticket !== undefined) ?? msgs.find((x) => x.forTask !== undefined)
     const id = m ? (m.ticket ?? m.forTask) : this.convos[a.name]?.ticket
     const t = typeof id === 'number' ? this.tickets.all.find((x) => x.id === id) : null
-    if (!t || t.status === 'done' || (!m && t.status !== 'fixing')) return null
+    if (!t || t.status === 'done' || (!m && !['new', 'fixing'].includes(t.status))) return null
     return { id: t.id, kind: m?.triage ? 'triage' : 'work' }
+  }
+
+  startTaskTurn(a, msgs) {
+    a.taskNow = this.taskFor(a, msgs)
+    if (a.system || a.taskNow?.kind !== 'work') return
+    const t = this.tickets.get(a.taskNow.id)
+    if (t.status !== 'new') return
+    t.fixer = this.baseOf(a.name)
+    this.tickets.move(t.id, 'fixing', t.fixer, 'started on it')
   }
 
   // An agent was working (or waiting on you) from `from` to `to`: if its turn is for a task, that's the task's time.
@@ -5351,7 +5363,10 @@ export class Hub extends EventEmitter {
     addStep(t, a.name, text, ms)
     const cwd = expand(a.cwd)
     for (const file of editedFiles(e, cwd).values()) addFile(t, inFolder(file, cwd))
-    if (isCheck(e)) addCheck(t, a.name, text, ms)
+    if (isCheck(e)) {
+      const command = e.tool_input.command ?? e.tool_input.cmd
+      addCheck(t, a.name, `${e.tool_name} · ${Array.isArray(command) ? command.join(' ') : command}`, ms, e)
+    }
     // where the step ran: a worktree it moved into is the task's too, and the commit a shell command left it on is
     // written down in case the worktree is gone by the end of the turn (core/changes.js)
     this.watchTree(a, e.cwd)
@@ -5467,7 +5482,7 @@ export class Hub extends EventEmitter {
     const flags = {}
     const words = []
     for (let i = 0; i < rest.length; i++) {
-      const m = rest[i].match(/^--(owner|severity|priority|kind|title|details|checked|unchecked|not-checked)(?:=(.*))?$/)
+      const m = rest[i].match(/^--(owner|severity|priority|kind|title|short|summary|details|checked|unchecked|not-checked)(?:=(.*))?$/)
       if (m) flags[{ severity: 'priority', 'not-checked': 'unchecked' }[m[1]] ?? m[1]] = m[2] ?? rest[++i]
       else words.push(rest[i])
     }
@@ -5502,14 +5517,14 @@ export class Hub extends EventEmitter {
         return ticketText(t)
       case 'add': {
         const owner = flags.owner ? this.taskOwner(flags.owner, by) : null
-        const n = this.tickets.add({ title: words[0], body: flags.details ?? words.slice(1).join(' '), by, owner, severity: priorityOf(flags.priority), kind: flags.kind ?? 'task' })
+        const n = this.tickets.add({ title: words[0], short: flags.short, summary: flags.summary, body: flags.details ?? words.slice(1).join(' '), by, owner, severity: priorityOf(flags.priority), kind: flags.kind ?? 'task' })
         if (this.inScheduledRun(from)) (n.scheduled = true), this.tickets.save() // (see inScheduledRun)
         this.postTask(n, from, 'filed')
         return `added #${n.id}\n`
       }
       case 'triage': {
         const owner = flags.owner ? this.taskOwner(flags.owner, by, t) : undefined
-        this.tickets.edit(t.id, { owner, severity: flags.priority, kind: flags.kind, title: flags.title, body: flags.details, triaged: true }, by)
+        this.tickets.edit(t.id, { owner, severity: flags.priority, kind: flags.kind, title: flags.title, short: flags.short, summary: flags.summary, body: flags.details, triaged: true }, by)
         this.postTask(t, from, 'triaged', t.owner)
         if (this.space.autofix && t.status === 'new' && t.owner) this.autoDispatch(t)
         return `#${t.id}: ${t.kind}, ${t.owner ? `for @${t.owner}` : 'unassigned'}${this.space.autofix && t.owner ? ', sent to them' : ''}\n`
@@ -5660,6 +5675,15 @@ export class Hub extends EventEmitter {
       throw new Error('Open the pull request to send feedback or merge. Its status follows the repository.')
     }
     switch (op) {
+      case 'reviewPull': {
+        const { picture, ...result } = await readReviewPull(this.pulls, t, arg.url, this.space.folder && expand(this.space.folder), this.space.agents.filter((a) => !a.system && a.cwd).map((a) => expand(a.cwd)))
+        this.reviewPictures ??= new Map()
+        this.reviewPictures.set(t.id + ':' + result.url, picture)
+        if (this.reviewPictures.size > 40) this.reviewPictures.delete(this.reviewPictures.keys().next().value)
+        return result
+      }
+      case 'reviewPicture':
+        return this.reviewPictures?.get(t.id + ':' + arg.url)?.(Number(arg.index))
       case 'edit':
         if (arg.owner) arg = { ...arg, owner: this.agentName(arg.owner) }
         if (arg.images) arg = { ...arg, images: arg.images.map((p) => movedPath(p)).filter((p) => typeof p === 'string' && p.startsWith(ATTACHMENTS + path.sep)) }
@@ -5911,6 +5935,13 @@ export class Hub extends EventEmitter {
     // ...and of the task it's working on: a teammate it asks or hands a part to is on that task too, for as long as
     // it answers (see taskFor), so the task's review shows everyone who was on it and how long
     // (an answer is for the task of the one who asked, whatever its answerer is on: respond says which)
+    // A direct hand-off can name the task without the sender ever having been dispatched on it.
+    // Do not infer a local task from a PR number, an answer, or a message from another computer.
+    if (e.kind === 'msg' && e.ticket === undefined && e.forTask === undefined && !e.answers && this.agents.has(e.from) && this.agents.has(e.to)) {
+      const ref = /^\s*(?:please\s+)?(?:(?:take|build|fix|review|work on|pick up)\s+)?task\s+#(\d+)\b(?!@|\s+(?:can wait|is on hold|is blocked)\b)/i.exec(e.text)
+      const named = ref && this.tickets.all.find((t) => t.id === Number(ref[1]) && ['new', 'fixing'].includes(t.status))
+      if (named) e.forTask = named.id
+    }
     if (e.kind === 'msg' && e.ticket === undefined && e.forTask === undefined && !e.answers && this.agents.get(e.from)?.taskNow?.kind === 'work') e.forTask = this.agents.get(e.from).taskNow.id
     if (e.thread) {
       if (e.text) e.gist = gistOf(e.text, e.from)
@@ -6352,7 +6383,7 @@ export class Hub extends EventEmitter {
       // the workspace's memory as the sidebar and the Memory place need it: the list itself is asked for there (memoryState)
       memory: { mode: this.space.memory, cli: this.space.cliMemory, count: this.memory.items.length, rev: this.memory.rev, hosted: this.space.hosted },
       tasks: {
-        tickets: [...this.tickets.open(), ...this.tickets.all.filter((t) => t.status === 'done').sort((x, y) => x.updated - y.updated).slice(-60)],
+        tickets: [...this.tickets.open(), ...this.tickets.all.filter((t) => t.status === 'done').sort((x, y) => x.updated - y.updated).slice(-60)].map((t) => reviewTicket(t, ATTACHMENTS)),
         triage: this.space.triage ?? null,
         autofix: Boolean(this.space.autofix),
       },

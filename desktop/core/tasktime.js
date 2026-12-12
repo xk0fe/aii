@@ -3,6 +3,7 @@
 // It lives on the ticket (ticket.time), so the review of a task can say where its time went (ui/tasktime.js reads it).
 // The hub calls these from setStatus and onHook (core/hub.js). No Electron in here.
 import path from 'node:path'
+import { checkResult } from './taskchecks.js'
 
 export const SPAN_CAP = 160 // spans kept per task: past that, the two closest of one agent become one
 export const STEP_CAP = 6 // the longest steps kept
@@ -17,7 +18,7 @@ const timeOf = (t) => (t.time ??= { spans: [] })
 // permission), 'triage' sorting it out before it starts.
 export function addSpan(t, who, kind, from, to) {
   if (!(to - from >= SHORT)) return false
-  const { spans } = timeOf(t)
+  const spans = timeOf(t).spans ??= []
   const last = spans.findLast((s) => s.w === who)
   if (last && last.k === kind && from - (last.at + last.ms) < JOIN && from >= last.at) last.ms = to - last.at
   else spans.push({ w: who, k: kind, at: from, ms: to - from })
@@ -72,10 +73,11 @@ export function addFile(t, file) {
 }
 
 // A check CLIque saw run on the task (a test run, a build, a lint): the last few, the latest run of each command.
-export function addCheck(t, who, text, ms) {
+export function addCheck(t, who, text, ms, event) {
   const time = timeOf(t)
+  text = String(text).slice(0, 120)
   const checks = (time.checks ??= []).filter((c) => c.text !== text)
-  checks.push({ w: who, ms: Math.round(ms), text: String(text).slice(0, 120), at: Date.now() })
+  checks.push({ w: who, ms: Math.round(ms), text, at: Date.now(), ...(event && checkResult(event)) })
   time.checks = checks.slice(-CHECK_CAP)
 }
 
@@ -121,6 +123,6 @@ export function inFolder(file, cwd) {
 const CHECKS = /(^|[\s;&|(/])(npm (run )?(test|lint|build|check|typecheck)|(npx |pnpm |yarn |bun )?(vitest|jest|playwright|mocha|ava|eslint|tsc|biome|prettier --check)|pnpm (run )?(test|lint|build|check|typecheck)|yarn (run )?(test|lint|build|check|typecheck)|bun (run )?(test|lint|build)|node --test|pytest|python3? -m (pytest|unittest)|go (test|vet|build)|cargo (test|check|clippy|build)|swift (test|build)|xcodebuild|gradlew? \S*(test|check|build)|mvn (test|verify)|dotnet (test|build)|make (test|check|lint)|ruff( check)?|mypy|rspec|phpunit)(\s|$)/
 export function isCheck({ tool_name: tool, tool_input: input = {} } = {}) {
   if (!/^(Bash|shell|exec_command|local_shell)$/i.test(String(tool ?? ''))) return false
-  const cmd = Array.isArray(input.command) ? input.command.join(' ') : String(input.command ?? '')
+  const cmd = Array.isArray(input.command) ? input.command.join(' ') : String(input.command ?? input.cmd ?? '')
   return CHECKS.test(cmd)
 }

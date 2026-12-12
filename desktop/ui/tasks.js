@@ -489,6 +489,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     const lane = composeAt
     const keep = lane && drafted()
     closeComposer()
+    receipt = null
     mode = back = m
     store.set('clique.tasks.view', m)
     first = true // no slide-in animation across the switch
@@ -512,7 +513,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   const matches = (t) =>
     (!filter.kind || t.kind === filter.kind) &&
     (!filter.owner || (filter.owner === ':none' ? !t.owner : (t.fixer ?? t.owner) === filter.owner || t.owner === filter.owner || t.contributors?.includes(filter.owner))) &&
-    (!filter.q || `#${t.id} ${t.title} ${t.body} ${t.owner ?? ''} ${t.repoRef?.branch ?? ''} ${t.repoRef?.url ?? ''} #${t.repoRef?.number ?? ''} ${t.contributors?.join(' ') ?? ''}`.toLowerCase().includes(filter.q))
+    (!filter.q || `#${t.id} ${t.short ?? ''} ${t.title} ${t.body} ${t.owner ?? ''} ${t.repoRef?.branch ?? ''} ${t.repoRef?.url ?? ''} #${t.repoRef?.number ?? ''} ${t.contributors?.join(' ') ?? ''}`.toLowerCase().includes(filter.q))
 
   function drawFilters() {
     const open = tickets.filter((t) => t.status !== 'done')
@@ -750,7 +751,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     const open = tickets.filter((t) => t.status !== 'done').length
     const review = tickets.filter((t) => t.status === 'check').length
     const urgent = tickets.filter((t) => t.status !== 'done' && t.severity === 'blocker').length
-    head.querySelector('[data-mode=review]').classList.toggle('has', tickets.some((t) => t.status === 'check' && !livePull(t))) // a dot on Review while some wait
+    head.querySelector('[data-mode=review]').classList.toggle('has', tickets.some((t) => (t.status === 'check' || hasQuestion(t)) && !livePull(t))) // a dot on Review while some wait
     morph(head.querySelector('.ph-sub'), [open ? `${open} open` : 'Nothing open', urgent && `<span class="strong">${urgent} urgent</span>`, review && `<span class="needs">${review} to review</span>`].filter(Boolean).join(' · '))
   }
 
@@ -951,19 +952,61 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
 
   const rv = $('.rv')
   // (the one that has waited longest for you first: the board's Review lane has the latest on top)
-  const reviewQueue = () => tickets.filter((t) => t.status === 'check' && !livePull(t) && matches(t)).sort((x, y) => x.updated - y.updated)
+  const hasQuestion = (t) => t.status === 'fixing' && state.agents.find((a) => a.status === 'waiting' && String(a.onTask ?? a.ticket) === t.key)
+  const reviewQueue = () => tickets.filter((t) => (t.status === 'check' || hasQuestion(t)) && !livePull(t) && matches(t)).sort((x, y) => x.updated - y.updated)
+  const underwayList = () => tickets.filter((t) => t.status === 'fixing' && !livePull(t) && !hasQuestion(t) && matches(t)).sort((a, b) => b.updated - a.updated)
   const landedList = () => tickets.filter((t) => t.status === 'done' && !t.dupOf && matches(t)).sort(order.done).slice(0, RV_LANDED)
-  // Where a task's time went. A landed task's doesn't change, so it's worked out once.
-  const timings = new Map()
   function timingOf(t) {
-    if (t.status !== 'done') return taskTiming(t, { agents: state.agents })
-    const sig = `${t.updated}:${t.time?.spans?.length ?? 0}`
-    const had = timings.get(t.key)
-    if (had?.sig === sig) return had.x
-    const x = taskTiming(t, { agents: state.agents })
-    timings.set(t.key, { sig, x })
+    const x = taskTiming(t, { agents: state.agents, presence: state.tasks.presence })
+    const asker = hasQuestion(t)
+    const prompt = asker && state.feed?.findLast((e) => e.kind === 'ask' && e.from === asker.name && !e.answer)
+    const question = asker && { name: asker.name, text: prompt?.ask?.say || prompt?.ask?.title || prompt?.text || 'Open the conversation to answer.' }
+    return { files: [], checks: [], agents: [], steps: [], ...x, question }
+  }
+
+  // Keep heavy patches and images for the selected task only. A response after switching tasks
+  // or workspaces cannot replace the current receipt.
+  let receipt = null
+  let openParts = { report: false }
+  const expanded = new Set()
+  function reviewData(t) {
+    const refs = t.reviewPulls ?? []
+    const stamp = JSON.stringify([t.key, t.updated, refs])
+    if (receipt?.stamp !== stamp) {
+      const mine = receipt = { stamp, pulls: refs.map((p) => ({ ...p, loading: true })) }
+      for (const pull of mine.pulls) {
+        const { url } = pull
+        clique.call('task', 'reviewPull', t.key, { url }).then(async (data) => {
+          if (receipt !== mine) return
+          Object.assign(pull, data, { loading: false, images: [] })
+          rvDiff = null
+          draw()
+          for (const [index, name] of (pull.pictures ?? []).entries()) {
+            if (receipt !== mine) return
+            const src = await clique.call('task', 'reviewPicture', t.key, { url, index }).catch(() => null)
+            if (receipt !== mine) return
+            if (!/^data:image\/(?:jpeg|png|gif|webp);base64,[a-z0-9+/=]+$/i.test(src)) continue
+            pull.images.push({ path: `${url}#picture-${index}`, kind: 'image', name, preview: src })
+            draw()
+          }
+        }, (e) => {
+          if (receipt !== mine) return
+          Object.assign(pull, { loading: false, error: errorLine(e) })
+          draw()
+        })
+      }
+    }
+    const x = timingOf(t)
+    x.pulls = receipt.pulls
+    const linked = x.pulls.filter((p) => p.files?.length)
+    if (linked.length) {
+      const files = linked.flatMap((p) => p.files.map((f) => linked.length === 1 ? f : { ...f, file: `PR #${p.number}/${f.file}` }))
+      x.patch = { files, more: linked.reduce((n, p) => n + (p.more || 0), 0) }
+      x.files = files.map((f) => ({ file: f.file, lines: [f.added, f.removed] }))
+    } else if (x.pulls.some((p) => p.loading)) x.files = []
     return x
   }
+
   // The agent to draw for one of a task's rows: one on another computer by its full name, a clone as its original
   // with its number.
   // (a name from a task's time record is as its own computer wrote it; its owner and fixer are already as this page has them)
@@ -987,6 +1030,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (sendBack) setTimeout(() => rv.querySelector('[data-rv-note]')?.focus({ preventScroll: true }), 60)
   }
   function leaveReview() {
+    receipt = null
     mode = back
     reviewing = null
     first = true
@@ -996,12 +1040,13 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   function drawReview() {
     const review = reviewQueue()
     const landed = landedList()
-    const all = [...review, ...landed]
+    const underway = underwayList()
+    const all = [...review, ...underway, ...landed]
     if (!all.some((t) => t.key === reviewing)) reviewing = all[0]?.key ?? null
     const items = (list) => list.map((t) => ({ t, x: timingOf(t) }))
     const landedItems = items(landed)
-    if (!rv.firstElementChild) rv.innerHTML = '<nav class="rv-list" aria-label="To review, and landed"></nav><div class="rv-main"><div class="rv-scroll"></div><footer class="rv-bar"></footer></div>'
-    morph(rv.querySelector('.rv-list'), rvListHTML({ review: items(review), landed: landedItems, current: reviewing, summary: timingSummary(landedItems.map((i) => (i.x?.partial ? null : i.x))), agentOf: rowAgent }))
+    if (!rv.firstElementChild) rv.innerHTML = '<nav class="rv-list" aria-label="Tasks by review status"></nav><div class="rv-main"><div class="rv-scroll"></div><footer class="rv-bar"></footer></div>'
+    morph(rv.querySelector('.rv-list'), rvListHTML({ review: items(review), underway: items(underway), landed: landedItems, current: reviewing, agentOf: rowAgent }))
     const t = reviewing ? ticket(reviewing) : null
     const scroll = rv.querySelector('.rv-scroll')
     const bar = rv.querySelector('.rv-bar')
@@ -1011,16 +1056,21 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
       morph(bar, '')
       return morph(scroll, `<div class="empty-state small">${RECEIPT}<b>Nothing to review</b><span>${filter.kind || filter.owner || filter.q ? 'Nothing that came back fits the search or the filters.' : 'What your agents finish comes here: who was on it, where the time went, what changed and how it was checked.'}</span></div>`)
     }
-    const x = timingOf(t)
+    if (rvFor !== t.key) {
+      expanded.clear()
+      openParts = { report: openParts.report }
+      rvGoto = null
+    }
+    const x = reviewData(t)
     const at = t.status === 'check' ? { index: review.indexOf(t), count: review.length } : null
     // another task opens with its receipt; one that changed no file has nothing else
-    if (rvFor !== t.key || !x?.files?.length) rvView = 'receipt'
-    if (rvView === 'diff') readChanges(t)
+    if (rvFor !== t.key || !x.files.length) rvView = 'receipt'
+    if (rvView === 'diff') readChanges(t, x.patch)
     scroll.classList.toggle('diffing', rvView === 'diff')
-    morph(scroll, rvView === 'diff' ? rvDiffHTML(t, x, rvDiff?.key === t.key ? rvDiff.got : null, { agentOf: rowAgent, at, shut: rvDiff?.shut }) : rvReceiptHTML(t, x, { agentOf: rowAgent, at }))
+    morph(scroll, rvView === 'diff' ? rvDiffHTML(t, x, rvDiff?.key === t.key ? rvDiff.got : null, { agentOf: rowAgent, at, shut: rvDiff?.shut }) : rvReceiptHTML(t, x, { agentOf: rowAgent, at, open: openParts, expanded }))
     // what you were writing stays through a redraw; another task starts with an empty box, at its top
     const typed = rvFor === t.key ? (bar.querySelector('[data-rv-note]')?.value ?? '') : ''
-    morph(bar, rvBarHTML(t))
+    morph(bar, rvBarHTML(t, x))
     const box = bar.querySelector('[data-rv-note]')
     if (box && box.value !== typed) (box.value = typed), fit(box)
     if (rvFor !== t.key) scroll.scrollTop = 0
@@ -1029,20 +1079,21 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (rvView === 'diff' && rvGoto && rvDiff?.key === t.key && rvDiff.got?.files) {
       const i = rvDiff.got.files.findIndex((f) => f.file === rvGoto)
       rvGoto = null
-      if (i > 0) scroll.querySelector(`[data-rv-df="${i}"]`)?.scrollIntoView({ block: 'start' })
+      if (i >= 0) scroll.querySelector(`[data-rv-df="${i}"]`)?.scrollIntoView({ block: 'start' })
     }
   }
 
   // ---- what a task changed, line by line (review.js rvDiffHTML; core/changes.js) --------------------------
   // The review's second view of a task. Its lines are asked for when it's opened, and again once the task has moved on
   // (an agent still at work on it changes them). A long diff starts with its later files folded.
-  function readChanges(t) {
+  function readChanges(t, patch) {
     const stamp = `${t.key}:${t.updated}:${t.status}`
     if (rvDiff?.stamp === stamp) return
     const again = rvDiff?.key === t.key // the same task, further on: what's shown stays until the new lines are here
     rvDiff = { key: t.key, stamp, got: again ? rvDiff.got : null, shut: again ? rvDiff.shut : new Set() }
     const mine = rvDiff
-    clique.call('task', 'changes', t.key).then(
+    const read = patch ? Promise.resolve(patch) : clique.call('task', 'changes', t.key)
+    read.then(
       ({ files, more = 0 }) => {
         if (rvDiff !== mine) return
         if (!again) {
@@ -1102,7 +1153,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     draw()
   }
   function stepReview(by) {
-    const keys = [...reviewQueue(), ...landedList()].map((t) => t.key)
+    const keys = [...reviewQueue(), ...underwayList(), ...landedList()].map((t) => t.key)
     if (!keys.length) return
     reviewing = keys[Math.max(0, Math.min(keys.length - 1, keys.indexOf(reviewing) + by))]
     draw()
@@ -1110,12 +1161,12 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   }
   // The review's keys (the panel, a menu and the filters have had Esc first: see the keydown below).
   function reviewKey(e) {
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || selected || pop || filtersOpen()) return // (a menu's keys are its own)
+    if (fxViewer || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || selected || pop || filtersOpen()) return // (a menu's keys are its own)
     if (e.key === 'Escape') return rvView === 'diff' ? showReceipt() : leaveReview() // (out of what changed first, then the board)
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const k = e.key.toLowerCase()
     const t = reviewing ? ticket(reviewing) : null
-    if (k === 'd' && t && timingOf(t)?.files?.length) return void (e.preventDefault(), rvView === 'diff' ? showReceipt() : showDiff())
+    if (k === 'd' && t && reviewData(t).files.length) return void (e.preventDefault(), rvView === 'diff' ? showReceipt() : showDiff())
     if (k === 'j' || e.key === 'ArrowDown') return void (e.preventDefault(), stepReview(1))
     if (k === 'k' || e.key === 'ArrowUp') return void (e.preventDefault(), stepReview(-1))
     if (k === 'a' && t?.status === 'check') return void (e.preventDefault(), acceptReview(t, rv.querySelector('[data-rv=accept]')))
@@ -1127,6 +1178,13 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (row) return void ((reviewing = row.dataset.rvOpen), draw())
     if (rvLink(e)) return // a link in what was asked or what came back: your browser (review.js)
     const t = reviewing ? ticket(reviewing) : null
+    const toggle = e.target.closest('[data-rv-toggle]')
+    if (toggle) {
+      const id = toggle.dataset.rvToggle
+      openParts[id] = !openParts[id]
+      draw()
+      return
+    }
     const file = e.target.closest('[data-rv-file]')
     if (t && file) return showDiff(file.dataset.rvFile) // a file in the receipt's list: what changed, at that file
     const b = e.target.closest('[data-rv]')
@@ -1137,11 +1195,18 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (op === 'details') return open(t.key, { panel: true })
     if (op === 'accept') return acceptReview(t, b)
     if (op === 'send-back') return sendBackReview(t)
+    if (op === 'answer') return onAgent(hasQuestion(t)?.name)
     if (op === 'reopen') return call('move', t.key, 'new').catch(() => {})
   })
   // a file's block folded or unfolded (toggle doesn't bubble: caught on its way down). Its lines are drawn only while
   // it's open, so a long diff costs what's looked at.
   rv.addEventListener('toggle', (e) => {
+    if (e.target.matches?.('details[data-check]')) {
+      const index = Number(e.target.dataset.check)
+      if (e.target.open) expanded.add(index)
+      else expanded.delete(index)
+      return
+    }
     const block = e.target.closest?.('[data-rv-df]')
     const f = block && rvDiff?.got?.files?.[Number(block.dataset.rvDf)]
     if (!f || block.open === !rvDiff.shut.has(f.file)) return
@@ -1257,6 +1322,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
         <header class="tp-head"></header>
         <div class="tp-body">
           <textarea class="tp-title" rows="1" data-field="title" spellcheck="false"></textarea>
+          <input class="field tp-short" data-field="short" aria-label="Short review title" maxlength="60" placeholder="Short review title (optional)">
           <div class="tp-props"></div>
           <div class="tp-live-slot"></div>
           <section class="tp-sec tp-team"></section>
@@ -1324,7 +1390,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   }
 
   tp.addEventListener('input', (e) => {
-    if (e.target.matches('.tp-title')) fit(e.target)
+    if (e.target.matches('.tp-title, .tp-short')) fit(e.target)
     if (e.target.matches('.tp-details')) fit(e.target, 110)
     if (e.target.matches('[data-note], [data-sendback-note]')) fit(e.target)
   })
@@ -1342,7 +1408,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     call('edit', t.key, { [f]: e.target.value }).catch(() => {})
   })
   tp.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && e.target.matches('.tp-title')) (e.preventDefault(), e.target.blur())
+    if (e.key === 'Enter' && !e.shiftKey && e.target.matches('.tp-title, .tp-short')) (e.preventDefault(), e.target.blur())
     if (e.key === 'Enter' && !e.shiftKey && e.target.matches('[data-note]')) (e.preventDefault(), tp.querySelector('[data-tp=note]').click())
     if (e.key === 'Enter' && !e.shiftKey && e.target.matches('[data-sendback-note]')) (e.preventDefault(), tp.querySelector('[data-tp=send-back]').click())
     if (e.key === 'Escape' && e.target.matches('.tp-details')) e.target.blur()
@@ -1469,7 +1535,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
         tp.classList.remove('open')
         root.classList.remove('panel-open')
         picked.clear()
-        timings.clear()
+        receipt = null
         rvDiff = rvFor = null
       }
       state = next
