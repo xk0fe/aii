@@ -156,7 +156,7 @@ test('the report collects description and comment images in order, using the rep
     readFiles: async () => ({ files: [] }),
     comments: async (n) => {
       assert.equal(n, 159)
-      return [{ text: '<img alt="Second" src="second.png">' }, { text: '![Again](second.png) ![Third](third.png) ![Rejected](file:///private)' }]
+      return [{ author: 'june', text: '<img alt="Second" src="second.png">' }, { text: '![Again](second.png) ![Third](third.png) ![Rejected](file:///private)' }]
     },
     api: async (endpoint) => {
       reads.push(endpoint)
@@ -167,6 +167,7 @@ test('the report collects description and comment images in order, using the rep
   const review = () => readReviewPull(pulls, { fix: url }, url)
   const p = await review()
   assert.deepEqual(p.pictures.map((f) => f.alt), ['First', 'Second', 'Third'])
+  assert.equal(p.pictures[1].author, 'june')
   assert.deepEqual(reads, [])
   assert.equal(await p.picture(0, false, p.pictures[1].id), 'data:image/png;base64,iVBORw0KGgo=')
   assert.equal(await p.picture(0, false, 'unknown'), undefined)

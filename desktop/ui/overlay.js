@@ -329,9 +329,11 @@ live((next) => {
   const working = on.filter((a) => a.status === 'working').length
   document.body.classList.toggle('busy', working > 0)
   // anyone waiting on you, in this workspace or another open one
-  document.body.classList.toggle('alert', state.agents.some((a) => a.status === 'waiting') || elsewhere(state).waiting > 0 || reviewsWaiting() > 0)
+  const blocked = needsYou(state).length > 0 || elsewhere(state).waiting > 0
+  const review = reviewsWaiting() > 0
+  document.body.classList.toggle('alert', blocked || review)
   // while notifications are held (paused, or outside your hours) the warm edge stays, but still: it doesn't breathe
-  document.body.classList.toggle('quiet', Boolean(state.notify?.quiet))
+  document.body.classList.toggle('quiet', Boolean(state.notify?.quiet) || (review && !blocked))
   // the minimised dock (an experiment, from settings): the pill's look, so not under the mouse
   document.body.classList.toggle('mini', !MOUSE && Boolean(state.app?.chat?.mini))
   // with workspaces, the chat says whose it is

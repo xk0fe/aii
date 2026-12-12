@@ -122,9 +122,10 @@ function filesHTML(e) {
 // Keep the last few thumbnails across clock redraws. The disk cache lives in main.
 const fxThumbs = new Map()
 const fxRaster = (src) => typeof src === 'string' && /^data:image\/(?:jpeg|png|gif|webp);base64,[a-z0-9+/=]+$/i.test(src)
-function fxEvidence(image, fallback, read) {
-  const url = /^https:\/\//i.test(image.src) ? image.src : fallback
-  return { kind: 'image', path: image.id || url, name: image.alt || 'PR screenshot', url, read }
+function fxEvidence(image, pull, read) {
+  const url = /^https:\/\//i.test(image.src) ? image.src : pull.url
+  const source = image.author ? `${image.author}'s comment on PR #${pull.number}` : `PR #${pull.number} description`
+  return { kind: 'image', path: image.id || url, name: image.alt || source, source, url, read }
 }
 const fxThumbKey = (f) => f?.cacheKey || f?.path
 function fxTile(f, at, height) {
@@ -959,7 +960,7 @@ function fxView(id, i, opener, from = null) {
   const fitAll = () => (size(), fitPlayer())
   const said = () => {
     const { f } = views[at]
-    el.querySelector('.fx-what small').textContent = fxMeta(f, { dims: true })
+    el.querySelector('.fx-what small').textContent = review && f.read ? (f.name === f.source ? '' : f.source) : fxMeta(f, { dims: true })
     for (const b of el.querySelectorAll('[data-fxv=open], [data-fxv=show]')) b.disabled = fxGetting.has(f.path)
   }
   // What was showing ends: a recording stops and goes back to its message as it is, a page's frame goes.
@@ -1033,7 +1034,7 @@ function fxView(id, i, opener, from = null) {
     stage.className = `fxv-stage ${f.kind}`
     img = natural = zoom = null
     const counter = `${at + 1} of ${views.length}`
-    el.setAttribute('aria-label', review ? `${counter}, ${f.name}` : f.name)
+    el.setAttribute('aria-label', review ? [f.name, f.source !== f.name && f.source, counter].filter(Boolean).join(', ') : f.name)
     const remote = review && Boolean(f.read)
     const reveal = el.querySelector('[data-fxv=show]')
     if (remote && document.activeElement === reveal) el.querySelector('[data-fxv=close]').focus()

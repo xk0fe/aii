@@ -386,7 +386,7 @@ const SHOTS = {
         t.repoRef = { ...ref, repo, sha:'abc', base:'main' }
         t.shown = []; t.images = []
         t.reviewPulls = [ref]
-        return { ...t.repoRef, title:t.title, project:ref.name, host:'github.com', ticket:t.id, key:repo+'#'+number, updated:t.updated, branch:'theme', images:['Light appearance','Dark appearance','From the discussion'].map((alt,i) => ({ alt, src:url+'#'+i })) }
+        return { ...t.repoRef, title:t.title, project:ref.name, host:'github.com', ticket:t.id, key:repo+'#'+number, updated:t.updated, branch:'theme', images:['Light appearance','Dark appearance','From the discussion'].map((alt,i) => ({ alt, src:url+'#'+i, author:i === 2 ? 'Ada' : null })) }
       }).sort((a,b) => a.updated-b.updated)
       const call = clique.call
       window.__ready = true

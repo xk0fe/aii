@@ -197,6 +197,7 @@ app.whenReady().then(async () => {
     await key('a')
     await sleep(350)
     check('A accepts it: it lands, and stays open as landed when nothing else waits', await js(`return [sent.at(-1).slice(0, 2), status(4), current(), Boolean(q('[data-rv=reopen]')), q('.tk-views [data-mode=review]').classList.contains('has')]`), [['accept', '4'], 'done', '4', true, false])
+    check('no review count remains after the last acceptance', await js(`return !!q('.tk-waiting')`), false)
     check('nothing waits now, and the list says so', await js(`return q('.rv-group .rv-none')?.textContent`), 'Nothing needs you.')
     await js(`q('[data-rv=reopen]').click(); await wait(250)`)
     check('Reopen takes a landed task back to To do', await js(`return [status(4), rows().includes('4')]`), ['new', false])
@@ -231,7 +232,10 @@ app.whenReady().then(async () => {
     check('Esc closes the filters first, and the review stays', await b.js(`return [mode(), q('[data-filter-pop]').classList.contains('hidden')]`), ['review', true])
     await b.js(`q('[data-filter-btn]').click(); await wait(120); q('[data-filter="kind:bug"]').click(); await wait(200)`)
     check('the filters narrow the review as they do the board', await b.js(`return rows()`), ['4', '7', '6', '3'])
-    await b.js(`q('[data-filter="clear:pick"]').click(); await wait(200)`)
+    await b.js(`q('.tk-views [data-mode=list]').click(); q('.tk-views [data-mode=review]').click(); await wait()`)
+    check('switching back to Review preserves its filter', await b.js(`return rows()`), ['4','7','6','3'])
+    await b.js(`q('.tk-waiting').click(); await wait()`)
+    check('the count explains a filter that hid the oldest review', await b.js(`return [current(), q('.rv-groups [role=status]')?.textContent]`), ['5','Filters cleared to show #5'])
     await b.key('Escape')
     await b.js(`q('.tk-views [data-mode=review]').click(); await wait(200); q('.rv-row[data-rv-open="1"]').click(); await wait(200)`)
     check('a clone has its own row under its original, numbered', await b.js(`return lanes()`), ['Milo did it', 'Milo2 a clone', 'Theo helped', 'June triaged it'])
@@ -262,7 +266,7 @@ app.whenReady().then(async () => {
       clique.call = async (act, op, id, arg) => {
         if (act === 'repository' && id === 'refresh') return { items:[p], repos:[{id:repo,name:'example/shop'}], issues:[] }
         if (act === 'task' && op === 'reviewPull') return { state:'OPEN', files:[], checks:[],
-          pictures:['One','Two','Three'].map((alt,i) => ({ alt, src:url+'#'+i })) }
+          pictures:['One','Two','Three'].map((alt,i) => ({ alt, src:url+'#'+i, author:i === 1 ? 'rex' : null })) }
         if (act === 'task' && op === 'reviewPicture') {
           if (!arg.thumbnail) originals.push(arg.index)
           if (arg.thumbnail && !arg.index && fail) { fail = false; throw new Error('Offline') }
@@ -275,7 +279,7 @@ app.whenReady().then(async () => {
       q('.tk-views [data-mode=review]').click(); await wait(200)
       q('.rv-row[data-rv-open="3"]').click(); await wait()
       q('.tk-waiting').click(); await wait(200)`)
-    check('from Landed the open count selects the oldest review including tracked requests', await flow.js(`return [q('.tk-waiting').textContent.trim(), current(), !!q('[data-rv=pull]'), !!q('[data-rv=accept]')]`), ['2 open','5',true,false])
+    check('from Landed the open count selects the oldest review including tracked requests', await flow.js(`return [q('.tk-waiting').textContent.trim(), current(), !!q('[data-rv=pull]'), !!q('[data-rv=accept]')]`), ['2 to review','5',true,false])
     check('skeletons and errors have the same height, without loading text or original requests', await flow.js(`
       const a = q('.rv-tile.failed'), b = q('.rv-tile.shimmer')
       return [a?.offsetHeight, b?.offsetHeight, b?.textContent, a?.title.includes('Offline'), originals]`), [140,140,'',true,[]])
@@ -283,7 +287,7 @@ app.whenReady().then(async () => {
     check('Retry replaces the error in place, no thumbnail is a link', await flow.js(`return [document.querySelectorAll('.rv-result .rv-tile img').length, !!q('.rv-result a .rv-tile'), originals]`), [3,false,[]])
     await flow.js(`q('.rv-tile:nth-child(2)').focus()`)
     await flow.key('Enter', { text:'\r' })
-    check('the viewer reads only this original and the next, and never launches a browser on entry', await flow.js(`return [q('.fxv')?.getAttribute('aria-label'), originals, opened, q('[data-fxv=show]')?.hidden]`), ['2 of 3, Two',[1,2],[],true])
+    check('the viewer reads only this original and the next, and never launches a browser on entry', await flow.js(`return [q('.fxv')?.getAttribute('aria-label'), q('.fxv .fx-what small')?.textContent, originals, opened, q('[data-fxv=show]')?.hidden]`), ["Two, rex's comment on PR #45, 2 of 3","rex's comment on PR #45" ,[1,2],[],true])
     await flow.key('Tab')
     await flow.key('Right')
     check('focus stays inside and advancing reuses the preload', await flow.js(`return [q('.fxv').contains(document.activeElement), q('.fxv-count').textContent, originals]`), [true,'3 of 3',[1,2]])

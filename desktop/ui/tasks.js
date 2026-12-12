@@ -484,9 +484,9 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
 
   $('.tk-views').addEventListener('click', (e) => {
     const m = e.target.closest('[data-mode]')?.dataset.mode
-    if (m === 'review') return reviewQueue(true).length ? openWaiting() : openReview()
     if (!m || m === mode) return
-    if (mode === 'review') reviewing = null
+    if (m === 'review') return openReview()
+    if (mode === 'review') reviewing = clearedFor = null
     // the composer follows you across (a column on the board, a popover in the list) if you'd written something
     const lane = composeAt
     const keep = lane && drafted()
@@ -750,10 +750,10 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   }
 
   function drawHead() {
-    const review = reviewQueue(true).length
+    const review = reports().length
     const urgent = tickets.filter((t) => t.status !== 'done' && t.severity === 'blocker').length
     head.querySelector('[data-mode=review]').classList.toggle('has', Boolean(review))
-    morph(head.querySelector('.ph-sub'), [review && `<button class="tk-waiting" title="Open the oldest task that needs you">${review} open</button>`, urgent && `<span class="strong">${urgent} urgent</span>`].filter(Boolean).join(' · '))
+    morph(head.querySelector('.ph-sub'), [review && `<button class="tk-waiting" title="Open the oldest task that needs you">${review} to review</button>`, urgent && `<span class="strong">${urgent} urgent</span>`].filter(Boolean).join(' · '))
   }
   head.querySelector('.ph-sub').addEventListener('click', (e) => {
     if (e.target.closest('.tk-waiting')) openWaiting()
@@ -958,12 +958,21 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   // (the one that has waited longest for you first: the board's Review lane has the latest on top)
   const hasQuestion = (t) => t.status === 'fixing' && state.agents.find((a) => a.status === 'waiting' && String(a.onTask ?? a.ticket) === t.key)
   const waitingSince = (t) => hasQuestion(t)?.since ?? t.moves?.findLast((m) => m.to === 'check')?.at ?? t.updated
-  const reviewQueue = (all = false) => tickets.filter((t) => (t.status === 'check' || hasQuestion(t)) && (all || matches(t)))
-    .sort((x, y) => waitingSince(x) - waitingSince(y) || x.id - y.id)
+  const reports = () => tickets.filter((t) => t.status === 'check')
+  const byWait = (x, y) => waitingSince(x) - waitingSince(y) || x.id - y.id
+  const reviewQueue = () => tickets.filter((t) => (t.status === 'check' || hasQuestion(t)) && matches(t))
+    .sort(byWait)
+  let clearedFor = null
+  function revealReview(t) {
+    clearedFor = null
+    if (matches(t)) return
+    clearFilters(true)
+    clearedFor = t.key
+  }
   function openWaiting() {
-    const first = reviewQueue(true)[0]
+    const first = reports().sort(byWait)[0]
     if (!first) return
-    if (filter.kind || filter.owner || filter.q) clearFilters(true)
+    revealReview(first)
     rvView = 'receipt'
     openReview(first.key)
     rv.querySelector('.rv-groups').scrollTop = 0
@@ -995,7 +1004,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
           if (receipt !== mine) return
           const images = (data.pictures ?? []).map((image, index) => {
             const read = (thumbnail) => clique.call('task', 'reviewPicture', t.key, { url, index, id: image.id, thumbnail })
-            return { ...fxEvidence(image, url, read), cacheKey: JSON.stringify([stamp, url, image.id || image.src, index]) }
+            return { ...fxEvidence(image, pull, read), cacheKey: JSON.stringify([stamp, url, image.id || image.src, index]) }
           })
           Object.assign(pull, data, { loading: false, images })
           rvDiff = null
@@ -1045,7 +1054,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (mode === 'pulls' && pullReturn && ticket(pullReturn)) return openReview(pullReturn)
     receipt = null
     mode = back
-    reviewing = null
+    reviewing = clearedFor = null
     first = true
     draw()
   }
@@ -1056,10 +1065,11 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     const underway = underwayList()
     const all = [...review, ...underway, ...landed]
     if (!all.some((t) => t.key === reviewing)) reviewing = all[0]?.key ?? null
+    if (reviewing !== clearedFor || filter.kind || filter.owner || filter.q) clearedFor = null
     const items = (list) => list.map((t) => ({ t, x: timingOf(t) }))
     const landedItems = items(landed)
     if (!rv.firstElementChild) rv.innerHTML = '<nav class="rv-list" aria-label="Tasks by review status"></nav><div class="rv-main"><div class="rv-scroll"></div><footer class="rv-bar"></footer></div>'
-    morph(rv.querySelector('.rv-list'), rvListHTML({ review: items(review), underway: items(underway), landed: landedItems, current: reviewing, agentOf: rowAgent, tracked: livePull(ticket(reviewing)) }))
+    morph(rv.querySelector('.rv-list'), rvListHTML({ review: items(review), underway: items(underway), landed: landedItems, current: reviewing, agentOf: rowAgent, clearedFor, tracked: livePull(ticket(reviewing)) }))
     const t = reviewing ? ticket(reviewing) : null
     const scroll = rv.querySelector('.rv-scroll')
     const bar = rv.querySelector('.rv-bar')
@@ -1245,7 +1255,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   function open(key, { sendBack = false, panel = false } = {}) {
     const t = ticket(String(key))
     if (!panel && t && (t.status === 'check' || hasQuestion(t))) {
-      if (!matches(t)) clearFilters(true)
+      revealReview(t)
       rvView = 'receipt'
       return openReview(key, { sendBack })
     }
@@ -1554,7 +1564,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   return {
     render(next) {
       if (state && state.workspace?.id !== next.workspace?.id) {
-        selected = panelFor = reviewing = null
+        selected = panelFor = reviewing = clearedFor = null
         tp.classList.remove('open')
         root.classList.remove('panel-open')
         picked.clear()
@@ -1589,10 +1599,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     focus: () => openComposer('new'),
     search: () => mode === 'pulls' ? pulls.search() : search.open(),
     close: () => selected && close(),
-    // the titlebar tab's count: tasks waiting on your review first
-    badge: (next) => {
-      const list = next.tasks?.tickets ?? []
-      return { review: reviewQueue(true).length, reports: list.filter((t) => t.status === 'check').length }
-    },
+    // Needs You already counts blocking questions. Only add completed reports there.
+    reviewCount: () => reports().length,
   }
 }

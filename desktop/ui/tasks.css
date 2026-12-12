@@ -500,7 +500,9 @@
 .fxv.review-viewer { background: rgba(0,0,0,.92); animation: rv-enter 150ms ease-out; }
 @keyframes rv-enter { from { opacity: 0; transform: scale(.88); } }
 @media (prefers-reduced-motion: reduce) { .fxv.review-viewer { animation: none; } }
-.review-viewer .fxv-count { order: -1; font-variant-numeric: tabular-nums; }
+.review-viewer .fxv-bar .fx-what { flex: 0 1 auto; }
+.review-viewer .fxv-count { margin-right: auto; padding-left: 0; }
+.review-viewer .fxv-count::before { content: '· '; }
 .review-viewer .fxv-stage.image { padding: 48px; }
 .review-viewer .fxv-stage.image img { background: transparent; }
 .review-viewer .fxv-stage.image img.preview { width: 100%; height: 100%; object-fit: contain; }

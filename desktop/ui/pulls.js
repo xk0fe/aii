@@ -211,7 +211,7 @@ function mountPulls(root, { state, active, button, details, leave }) {
     const id = `pr-${item.key}`
     const images = (m.images ?? []).map((image, index) => {
       const read = (thumbnail) => call('image', item, { index, comment, thumbnail })
-      const f = fxEvidence(image, item.url, read)
+      const f = fxEvidence({ ...image, author: comment == null ? null : m.author }, item, read)
       f.cacheKey = JSON.stringify([ws, item.key, item.sha, image.src])
       const i = item.gallery.push(f) - 1
       const at = `data-id="${esc(id)}" data-i="${i}"`

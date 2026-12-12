@@ -66,7 +66,7 @@ export async function readReviewPull(pulls, t, url, folder, others) {
   const images = new Map()
   const base = `https://${repo.host}/${repo.name}/blob/${info.headRefOid}/`
   const limit = 64
-  for (const text of [info.body, ...comments.map((c) => c.text)]) {
+  for (const { text, author } of [{ text: info.body }, ...comments]) {
     if (images.size >= limit) break
     for (const image of evidence(text ?? '', limit).images) {
       if (images.size >= limit) break
@@ -77,7 +77,7 @@ export async function readReviewPull(pulls, t, url, folder, others) {
         // A raw link and the equivalent blob link are the same file.
         const id = url.href.replace('https://raw.githubusercontent.com/' + repo.name + '/', 'https://github.com/' + repo.name + '/blob/')
           .replace('https://github.com/' + repo.name + '/raw/', 'https://github.com/' + repo.name + '/blob/').replace(/\?raw=(?:true|1)$/, '')
-        if (!images.has(id)) images.set(id, { id, alt: image.alt || 'PR screenshot', src: url.href })
+        if (!images.has(id)) images.set(id, { id, alt: image.alt, src: url.href, author })
       } catch {} // ignore a malformed link without losing the patch
     }
   }

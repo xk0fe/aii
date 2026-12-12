@@ -30,7 +30,7 @@ function rvWhoHTML(t, x, agentOf) {
   ].filter(Boolean).join(' · ')}</span></div>`
 }
 
-function rvListHTML({ review, underway, landed, current, agentOf, tracked }) {
+function rvListHTML({ review, underway, landed, current, agentOf, tracked, clearedFor }) {
   const row = ({ t, x }) => {
     const who = x?.question?.name ?? t.fixer ?? t.owner
     const a = who && agentOf({ name: who, base: who, known: true }, t)
@@ -43,7 +43,7 @@ function rvListHTML({ review, underway, landed, current, agentOf, tracked }) {
   const work = landed.map(({ x }) => x?.worked).filter(Boolean).sort((a, b) => a - b)
   const median = (work[Math.floor(work.length / 2)] + work[Math.floor((work.length - 1) / 2)]) / 2
   const group = (name, list) => list.length ? `<div class="rv-group"><h5 class="section-label">${name}</h5>${list.map(row).join('')}</div>` : ''
-  return `<div class="rv-groups"><div class="rv-group rv-needs"><h5 class="section-label">Needs you${review.length ? `<span class="count-badge needs">${review.length}</span>` : ''}</h5>
+  return `<div class="rv-groups">${clearedFor ? `<p class="rv-none" role="status">Filters cleared to show #${esc(clearedFor)}</p>` : ''}<div class="rv-group rv-needs"><h5 class="section-label">Needs you${review.length ? `<span class="count-badge needs">${review.length}</span>` : ''}</h5>
     ${review.map(row).join('') || '<p class="rv-none">Nothing needs you.</p>'}</div>
     ${group('Under way', underway)}${group('Landed', landed)}
     ${work.length >= 3 ? `<p class="rv-none">Typical task: ${tookText(median)} of work</p>` : ''}</div>

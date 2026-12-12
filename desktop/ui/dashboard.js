@@ -645,7 +645,7 @@ $('.feed').addEventListener('click', (e) => {
 function answerOldest() {
   const n = needsYou(state)[0]
   if (!n) {
-    if (tasks.badge(state).review) {
+    if (tasks.reviewCount()) {
       goPlace('tasks')
       tasks.openWaiting()
     }
@@ -1477,7 +1477,7 @@ function drawShow() {
 $('.side-nav').addEventListener('click', (e) => {
   const b = e.target.closest('[data-place]')
   if (b) goPlace(b.dataset.place)
-  if (b?.dataset.place === 'tasks' && e.target.closest('.nv-n') && tasks.badge(state).review) tasks.openWaiting()
+  if (b?.dataset.place === 'tasks' && e.target.closest('.nv-n') && tasks.reviewCount()) tasks.openWaiting()
 })
 $('[data-layout]').addEventListener('click', (e) => {
   const b = e.target.closest('[data-layout]')
@@ -2095,19 +2095,19 @@ const ready = live((next) => {
   celebrate($('.roster'), state.agents) // after the rows, so a visible one gets the confetti
 })
 
-// The places' counts: Tasks waiting for your review (berry), or else how many are open.
+// Tasks counts reports. Needs You also includes questions and permissions.
 function drawNav() {
-  const badge = tasks.badge(state)
+  const reviews = tasks.reviewCount()
   const questions = needsYou(state).length
-  const waiting = questions + badge.reports
+  const waiting = questions + reviews
   const needs = $('.nav-needs')
   needs.disabled = !waiting
   needs.title = questions ? 'Go to the oldest question or permission request' : waiting ? 'Open the oldest review' : 'All caught up'
   needs.querySelector('.need-badge').textContent = waiting ? String(waiting) : ''
   const el = $('.nv[data-place=tasks] .nv-n')
-  const html = badge.review ? `<span class="need-badge">${badge.review}</span>` : ''
+  const html = reviews ? `<span class="need-badge">${reviews}</span>` : ''
   morph(el, html)
-  el.title = badge.review ? `${badge.review} waiting for your review` : ''
+  el.title = reviews ? `${reviews} waiting for your review` : ''
   // Memory: how many things the workspace keeps (none for a linked computer's: its memory is there)
   const m = state.memory
   const kept = m && !m.hosted && !state.workspace?.ownerName ? m.count : 0
