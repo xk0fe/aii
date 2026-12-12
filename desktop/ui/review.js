@@ -22,7 +22,7 @@ function rvStatus(t, x, long = false) {
 }
 
 function rvWhoHTML(t, x, agentOf) {
-  const name = t.fixer ?? t.owner
+  const name = x?.question?.name ?? t.fixer ?? t.owner
   const a = name && agentOf({ name, base: name, known: true }, t)
   const did = ['check', 'done'].includes(t.status) ? (t.kind === 'bug' ? ' fixed it' : ' did it') : ''
   return `<div class="rv-who">${a ? avatarHTML(a, { size: 24, mood: 'still' }) : ''}<span>${[
@@ -32,7 +32,7 @@ function rvWhoHTML(t, x, agentOf) {
 
 function rvListHTML({ review, underway, landed, current, agentOf }) {
   const row = ({ t, x }) => {
-    const who = t.fixer ?? t.owner
+    const who = x?.question?.name ?? t.fixer ?? t.owner
     const a = who && agentOf({ name: who, base: who, known: true }, t)
     return `<button class="rv-row st-${t.status}${t.key === current ? ' on' : ''}" data-rv-open="${esc(t.key)}"${t.key === current ? ' aria-current="true"' : ''}>
       ${a ? avatarHTML(a, { size: 24, mood: 'still' }) : '<i class="tk-nobody">?</i>'}
@@ -109,7 +109,7 @@ function rvTabsHTML(x, view) {
 
 // The top of both views: what kind of task, where it stands, its title, who was on it, and the switch between the two.
 function rvHeadHTML(t, x, { agentOf, at = null, view = 'receipt' } = {}) {
-  const state = t.status === 'check' ? `To review${at && at.count ? ` · ${at.index + 1} of ${at.count}` : ''}` : t.status === 'done' ? 'Landed' : 'Under way'
+  const state = x?.question ? 'Has a question' : t.status === 'check' ? `To review${at && at.count ? ` · ${at.index + 1} of ${at.count}` : ''}` : t.status === 'done' ? 'Landed' : 'Under way'
   return `<header class="rv-head">
       <div class="rv-crumb">${KIND_ICON[t.kind]}<span>${KIND_LABEL[t.kind]} · #${t.id}${t.home ? ` · on ${esc(t.homeName)}` : ''}</span><span class="rv-state st-${t.status}">${state}</span><span class="grow"></span><button class="btn sm" data-rv="details" title="Its description, notes and history">Details</button></div>
       <h2 class="rv-title">${esc(t.short || t.title)}</h2>
@@ -248,7 +248,7 @@ function rvCheck(c, index, expanded) {
 
 function rvChecks(t, x, open, expanded) {
   const checks = [...x.pulls.flatMap((p) => p.checks ?? []), ...x.checks.filter((c) => c.status && c.name)]
-  const plain = !checks.length && t.checked
+  const plain = !checks.some((c) => c.status !== 'unknown') && t.checked
   for (const item of (t.unchecked || '').split(/(?<=[.!?])\s+|\n/).filter(Boolean)) checks.push({ name: item, status: 'skipped' })
   const totals = ['passed', 'failed', 'skipped', 'running', 'unknown'].map((status) => {
     const n = checks.filter((c) => c.status === status).length

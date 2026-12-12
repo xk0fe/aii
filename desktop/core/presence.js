@@ -46,8 +46,8 @@ export function monitorPresence(clique, monitor, file) {
     try {
       replaceFile(file, JSON.stringify({ since: history.since, intervals: history.intervals }))
     } catch {} // a read-only home still gets the current session
-    clique.pushComputer()
-    clique.changed()
+    if (clique.links.size && (here || wasHere)) clique.pushComputer()
+    if (history.active || wasActive !== history.active) clique.changed()
   }
   monitor.on('lock-screen', () => { locked = true; sample() })
   monitor.on('unlock-screen', () => { locked = false; sample() })

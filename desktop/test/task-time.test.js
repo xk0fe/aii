@@ -478,3 +478,16 @@ test('a conversation linked to a new task starts it on the first turn', () => {
   assert.equal(t.status, 'fixing')
   assert.equal(t.fixer, 'ada')
 })
+
+test('filing and editing a short title and summary preserves the original request', async () => {
+  hub.taskCommand('ada', ['add', 'Settings menu', 'Full details', '--short', 'Bug: Settings', '--summary', 'Menu opens slowly.'])
+  const t = hub.tickets.get(1)
+  assert.deepEqual([t.short, t.summary], ['Settings', 'Menu opens slowly.'])
+  const original = t.report
+  await hub.ticket('edit', t.id, { short: 'a'.repeat(85) })
+  assert.equal(t.short.length, 60)
+  await hub.ticket('edit', t.id, { short: '' })
+  assert.equal(t.short, undefined)
+  assert.equal(t.report, original)
+  assert.equal(t.summary, 'Menu opens slowly.')
+})
