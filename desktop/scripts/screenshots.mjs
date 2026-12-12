@@ -411,7 +411,7 @@ const SHOTS = {
     await js(win, click('.tk-views [data-mode=review]'))
     await sleep(300)
     await js(win, click('.rv-row[data-rv-open="3"]'))
-    await js(win, `const count = document.querySelector('.page-head[data-for=tasks] .ph-sub'); (count.querySelector('button') || count).click()`)
+    await js(win, `document.querySelector('.tk-waiting, .page-head[data-for=tasks] .ph-sub').click()`)
     await sleep(500)
     await save(win, `review-count-${theme}`)
     const modern = await js(win, "return !!document.querySelector('.rv-tile')")

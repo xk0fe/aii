@@ -885,8 +885,8 @@ function headTitle({ glyph = '', title = '', after = '', sub = '', tip = '' }) {
   return `${glyph ? `<span class="ph-glyph" aria-hidden="true">${glyph}</span>` : ''}<h1 class="ph-name">${title}</h1>${after}<span class="ph-sub"${tip ? ` title="${esc(tip)}"` : ''}>${sub}</span>`
 }
 // The whole row: id says whose it is (the dashboard shows the open place's), tools sit at the right end.
-function pageHead({ id, tools = '', ...title }) {
-  return `<header class="page-head" data-for="${esc(id)}"><div class="ph-title">${headTitle(title)}</div><div class="ph-tools">${tools}</div></header>`
+function pageHead({ id, tools = '', titleHTML, ...title }) {
+  return `<header class="page-head" data-for="${esc(id)}"><div class="ph-title">${titleHTML ?? headTitle(title)}</div><div class="ph-tools">${tools}</div></header>`
 }
 
 // A place's search: a magnifier in its header that opens into a field where it stands (common.css .hsearch). What you

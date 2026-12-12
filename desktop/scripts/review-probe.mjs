@@ -88,7 +88,7 @@ app.whenReady().then(async () => {
     const { js, key } = await open()
 
     // ---- getting there ----
-    check('Tasks opens on the board, with a dot on Review while tasks wait', await js(`return [mode(), q('.tk-views [data-mode=review]').classList.contains('has')]`), ['board', true])
+    check('Tasks opens on the board, with a count on Review while tasks wait', await js(`return [mode(), q('.tk-waiting').textContent]`), ['board', '2'])
     // Sample any movement halfway through. A card sliding in from a hidden List
     // row is back in the right place by the time the animation finishes.
     check('List → Board keeps Review in bounds, and incoming chat preserves cards and scroll', await js(`
@@ -225,8 +225,8 @@ app.whenReady().then(async () => {
     check('the box is empty for the next task', await js(`return q('[data-rv-note]').value`), '')
     await key('a')
     await sleep(350)
-    check('A accepts it: it lands, and stays open as landed when nothing else waits', await js(`return [sent.at(-1).slice(0, 2), status(4), current(), Boolean(q('[data-rv=reopen]')), q('.tk-views [data-mode=review]').classList.contains('has')]`), [['accept', '4'], 'done', '4', true, false])
-    check('no review count remains after the last acceptance', await js(`return !!q('.tk-waiting')`), false)
+    check('A accepts it: it lands, and stays open as landed when nothing else waits', await js(`return [sent.at(-1).slice(0, 2), status(4), current(), Boolean(q('[data-rv=reopen]')), q('.tk-waiting').textContent]`), [['accept', '4'], 'done', '4', true, ''])
+    check('no review count remains after the last acceptance', await js(`return !!q('.tk-waiting').offsetWidth`), false)
     check('nothing waits now, and the list says so', await js(`return q('.rv-group .rv-none')?.textContent`), 'Nothing needs you.')
     await js(`q('[data-rv=reopen]').click(); await wait(250)`)
     check('Reopen takes a landed task back to To do', await js(`return [status(4), rows().includes('4')]`), ['new', false])
@@ -263,6 +263,9 @@ app.whenReady().then(async () => {
     check('the filters narrow the review as they do the board', await b.js(`return rows()`), ['4', '7', '6', '3'])
     await b.js(`q('.tk-views [data-mode=list]').click(); q('.tk-views [data-mode=review]').click(); await wait()`)
     check('switching back to Review preserves its filter', await b.js(`return rows()`), ['4','7','6','3'])
+    await b.key('p')
+    await b.key('t')
+    check('a trip to Pull requests keeps the filtered review', await b.js(`return [mode(), rows(), current()]`), ['review', ['4','7','6','3'], '4'])
     await b.js(`q('.tk-waiting').click(); await wait()`)
     check('the count explains a filter that hid the oldest review', await b.js(`return [current(), q('.rv-groups [role=status]')?.textContent]`), ['5','Filters cleared to show #5'])
     await b.key('Escape')
@@ -308,7 +311,7 @@ app.whenReady().then(async () => {
       q('.tk-views [data-mode=review]').click(); await wait(200)
       q('.rv-row[data-rv-open="3"]').click(); await wait()
       q('.tk-waiting').click(); await wait(200)`)
-    check('from Landed the open count selects the oldest review including tracked requests', await flow.js(`return [q('.tk-waiting').textContent.trim(), current(), !!q('[data-rv=pull]'), !!q('[data-rv=accept]')]`), ['2 to review','5',true,false])
+    check('from Landed the open count selects the oldest review including tracked requests', await flow.js(`return [q('.tk-waiting').textContent.trim(), current(), !!q('[data-rv=pull]'), !!q('[data-rv=accept]')]`), ['2','5',true,false])
     check('skeletons and errors have the same height, without loading text or original requests', await flow.js(`
       const a = q('.rv-tile.failed'), b = q('.rv-tile.shimmer')
       return [a?.offsetHeight, b?.offsetHeight, b?.textContent, a?.title.includes('Offline'), originals]`), [140,140,'',true,[]])
@@ -336,7 +339,9 @@ app.whenReady().then(async () => {
     await sleep(300)
     check('A opens the tracked PR with merge checks', await flow.js(`return [q('.tasks-view').classList.contains('mode-pulls'), !!q('.pr-row[aria-current=true]'), status(5)]`), [true,true,'check'])
     await flow.key('Escape')
-    check('Escape returns from Pull requests to the review', await flow.js(`return [mode(), current()]`), ['review','5'])
+    check('Escape keeps the Pull requests tab open', await flow.js(`return q('.tasks-view').classList.contains('mode-pulls')`), true)
+    await flow.key('t')
+    check('T returns from Pull requests to the review', await flow.js(`return [mode(), current()]`), ['review','5'])
     await flow.js(`window.__cliqueEmit('focus','task:4'); await wait(160)`)
     check('a notification opens its own task', await flow.js(`return current()`), '4')
     await flow.js(`window.__cliqueEmit('focus',':needs'); await wait(160)`)

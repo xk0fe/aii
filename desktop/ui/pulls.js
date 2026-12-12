@@ -1,9 +1,9 @@
 // Repository review inside Tasks. The board owns the tickets, this view owns selection and unsent feedback.
 // Fetch comments, images and patches only for the visible request. Nothing remotely supplied becomes HTML.
-/* global segmented, clique, esc, md, openLink, morph, notify, errorLine, ICONS, rvFileHTML, ago, keys */
+/* global store, segmented, clique, esc, md, openLink, morph, notify, errorLine, ICONS, rvFileHTML, ago, keys */
 const PULL_ICON = '<svg class="ti" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3.5" cy="3.5" r="1.8"/><circle cx="3.5" cy="12.5" r="1.8"/><circle cx="12.5" cy="12.5" r="1.8"/><path d="M3.5 5.5v5M12.5 10.5V6a2.5 2.5 0 0 0-2.5-2.5H8M9.8 1.7 8 3.5l1.8 1.8"/></svg>'
 
-function mountPulls(root, { state, active, button, details, leave }) {
+function mountPulls(root, { state, active, button, details, refresh, more }) {
   const refreshIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"><path d="M13.5 7A5.6 5.6 0 1 0 12 12M13.5 3v4h-4"/></svg>'
   root.innerHTML = `
     <div class="pr-tools">
@@ -14,7 +14,6 @@ function mountPulls(root, { state, active, button, details, leave }) {
         <option value="failed">Checks failed</option><option value="working">With agents</option><option value="draft">Drafts</option>
       </select>
       <label class="field pr-query">${ICONS.search}<input type="search" aria-label="Search requests and branches" placeholder="Search title, branch, #…"></label>
-      <button class="icon" data-pr="refresh" title="Refresh" aria-label="Refresh requests">${refreshIcon}</button>
     </div>
     <div class="pr-issues" role="status"></div>
     <div class="pr-split">
@@ -29,11 +28,12 @@ function mountPulls(root, { state, active, button, details, leave }) {
   const input = $('.pr-query input')
   const project = $('[data-project]')
   const status = $('[data-status]')
-  const refresh = $('[data-pr=refresh]')
+  refresh.innerHTML = refreshIcon
+  refresh.addEventListener('click', sync)
   const content = $('.pr-content')
   const bar = $('.pr-bar')
   const scroll = $('.rv-scroll')
-  let ws, data, selection, loaded, pending, busy, lastSync, visible, signature
+  let ws, data, selection, loaded, pending, busy, lastSync, signature
   let wanted = null // when opening from a task, never substitute a different request
   let kind = 'pull'
   let tab = 'overview'
@@ -46,10 +46,30 @@ function mountPulls(root, { state, active, button, details, leave }) {
     return drafts.get(p.key)
   }
 
-  function update(on) {
+  // A tracked task is only one way a request enters the queue. Keep the last
+  // complete, unfiltered count per workspace while the next refresh is pending.
+  const countKey = () => `clique.pulls.count.${ws}`
+  const openCount = () => data?.items.filter((p) => p.number).length ?? 0
+  let cached
+  function showCount(failed = false) {
+    morph(button.querySelector('b'), String(cached?.count || ''))
+    const time = cached && new Date(cached.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    button.title = failed && time ? `As of ${time} · couldn't refresh` : time ? `Pull requests (P) · As of ${time}` : 'Pull requests (P)'
+  }
+  function saveCount() {
+    if (data.incomplete) return showCount(true)
+    cached = { count: openCount(), at: Date.now() }
+    store.set(countKey(), JSON.stringify(cached))
+    showCount()
+  }
+
+  function update(tasksVisible) {
     const id = state().workspace?.id
     if (id !== ws) {
       ws = id
+      try { cached = JSON.parse(store.get(countKey())) } catch { cached = null }
+      if (!ws || !Number.isInteger(cached?.count) || !Number.isFinite(cached.at)) cached = null
+      showCount()
       wanted = pending = selection = loaded = busy = data = signature = lastSync = null
       drafts.clear()
       input.value = status.value = project.value = ''
@@ -59,13 +79,10 @@ function mountPulls(root, { state, active, button, details, leave }) {
       content.replaceChildren()
       bar.replaceChildren()
     }
-    visible = on
     tickets.clear()
     for (const t of state().tasks?.tickets ?? []) if (!t.home) tickets.set(t.id, t)
-    const count = [...tickets.values()].filter((t) => t.repoRef?.number && !t.repoRef.closed && t.status !== 'done').length
-    button.querySelector('b').textContent = count || ''
-    // The dashboard already receives periodic updates even with no work in flight.
-    if (visible && ws && (!lastSync || Date.now() - lastSync >= 90000)) sync()
+    // Both tabs need the queue count. Only the details depend on active().
+    if (tasksVisible && ws && (!lastSync || Date.now() - lastSync >= 90000)) sync()
   }
 
   async function sync() {
@@ -78,13 +95,17 @@ function mountPulls(root, { state, active, button, details, leave }) {
       const result = await call('refresh')
       if (mine !== pending) return
       data = result ?? { items: [], repos: [], issues: [] }
+      saveCount()
       if (!data.repos.some((r) => r.id === project.value)) project.value = ''
       const previous = project.value
       morph(project, '<option value="">All repositories</option>' + data.repos.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join(''))
       project.value = previous
       project.hidden = data.repos.length < 2
     } catch (err) {
-      if (mine === pending) data = { items: [], repos: [], issues: [errorLine(err)] }
+      if (mine === pending) {
+        data = { items: [], repos: [], issues: [errorLine(err)] }
+        showCount(true)
+      }
     } finally {
       if (mine === pending) {
         lastSync = Date.now()
@@ -157,7 +178,7 @@ function mountPulls(root, { state, active, button, details, leave }) {
       agentNames(), [...tickets.values()].map((x) => [x.id, x.status, x.updated, x.owner])])
     if (signature === sig) return
     signature = sig
-    const total = data?.items.filter((x) => x.number).length ?? 0
+    const total = openCount()
     $('[data-kind=pull] i').textContent = total
     $('[data-kind=branch] i').textContent = (data?.items.length ?? 0) - total
     segmented($('.pr-tabs'), (el) => el.dataset.kind === kind)
@@ -165,6 +186,7 @@ function mountPulls(root, { state, active, button, details, leave }) {
     morph($('.pr-issues'), (data?.issues ?? []).map((x) => `<div>${esc(x)}</div>`).join(''))
     morph($('.pr-queue'), rows.map(row).join(''))
     root.classList.toggle('empty', !p)
+    more.classList.toggle('no-request-actions', !p?.url && !p?.ticket)
     if (!p) {
       const empty = pending ? 'Reading repositories…' : wanted ? 'This item is outside the current queue' : !data?.repos.length ? 'No repositories to show'
         : input.value || status.value && kind === 'pull' || project.value ? 'Nothing matches' : kind === 'pull' ? 'No open requests' : 'No local feature branches'
@@ -336,6 +358,7 @@ function mountPulls(root, { state, active, button, details, leave }) {
       }
       if (op === 'merge') {
         data.items = data.items.filter((x) => x.key !== p.key)
+        saveCount()
         notify(`Squashed and merged #${p.number}`)
       } else {
         notify(`Sent #${p.number} to @${result.owner} ${result.resumed ? 'in the same conversation' : 'in a fresh conversation'}`)
@@ -366,7 +389,6 @@ function mountPulls(root, { state, active, button, details, leave }) {
     if (pick.tab) { tab = pick.tab; return draw() }
     if (pick.pr === 'all') return go(null)
     if (pick.pr === 'missing') return details(wanted)
-    if (pick.pr === 'refresh') return sync()
     if (pick.pr) act(pick.pr)
   })
 
@@ -398,7 +420,6 @@ function mountPulls(root, { state, active, button, details, leave }) {
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const k = e.key.toLowerCase()
-    if (k === 'escape' || k === 'p') return leave()
     if (k === 'j' || k === 'arrowdown') step(1)
     else if (k === 'k' || k === 'arrowup') step(-1)
     else if (k === 's') $('[data-feedback]')?.focus()
@@ -410,6 +431,17 @@ function mountPulls(root, { state, active, button, details, leave }) {
 
   return {
     update, draw, key, search: () => input.focus(),
+    more(anchor, menu) {
+      const p = selected()
+      if (!p) return
+      const items = []
+      if (p.url) items.push({ value: 'link', label: p.host === 'gitlab.com' ? 'Open on GitLab' : 'Open on GitHub', icon: PULL_ICON })
+      if (p.ticket) items.push({ value: 'task', label: `Open task #${p.ticket}`, icon: ICONS.task })
+      if (items.length) menu(anchor, items, (v) => {
+        if (v === 'task') return details(p.ticket)
+        clique.call('openUrl', p.url).catch((err) => notify(errorLine(err), { warn: true }))
+      })
+    },
     select(t) {
       if (t?.repoRef) {
         const r = t.repoRef
