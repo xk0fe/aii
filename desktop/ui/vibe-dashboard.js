@@ -218,5 +218,9 @@ function mountVibeDashboard() {
   stream.addEventListener('keydown', (e) => {
     if (!fxViewer) e.stopPropagation()
   })
-  return { render, set, open, restore, focus: () => chat?.focus() }
+  function focusDecision(name) {
+    restore()
+    chat?.focusDecision(name)
+  }
+  return { render, set, open, focusDecision }
 }

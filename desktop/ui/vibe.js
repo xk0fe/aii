@@ -242,6 +242,16 @@ function mountVibe(root, host) {
       vibeAction(p.id, 'reviewPull', t.key, { url })
         .then(async (data) => {
           if (receipts.get(key) !== record) return
+          // The lazy gallery supplies a separate reader for a thumbnail and for
+          // the full image. Older review readers return a single raster preview.
+          if (typeof fxEvidence === 'function') {
+            const images = (data.pictures ?? []).map((image, index) => {
+              const read = (thumbnail) => vibeAction(p.id, 'reviewPicture', t.key, { url, index, id: image.id, thumbnail })
+              return { ...fxEvidence(image, pull, read), cacheKey: JSON.stringify([key, t.updated, url, image.id, index]) }
+            })
+            Object.assign(pull, data, { images, loading: false })
+            return draw()
+          }
           Object.assign(pull, data, { images: [], loading: false })
           draw()
           for (const [index, image] of (data.pictures ?? []).slice(0, 4).entries()) {
@@ -341,6 +351,7 @@ function mountVibe(root, host) {
     }
     if (query && !stream.length) html.push('<p class="vb-line">No messages found</p>')
     morph(list, html)
+    if (typeof fxLoadTiles === 'function') fxLoadTiles(list)
     visible.disconnect()
     for (const el of list.querySelectorAll('.vb-result-row')) visible.observe(el)
     composer.render(state)
@@ -475,6 +486,18 @@ function mountVibe(root, host) {
       busy.delete(key)
     }
   }
+  function reveal(key) {
+    const card = node(key)
+    card?.scrollIntoView({ block: 'center' })
+    card?.querySelector('button:not(:disabled), input')?.focus({ preventScroll: true })
+  }
+  function focusDecision(name) {
+    if (!find('.vb-search').hidden) endSearch()
+    const target = name ? rows.find(r => r.needs && r.p === current && r.e.from === name)
+      : rows.find(r => r.needs) || rows.find(r => r.pending)
+    if (target) reveal(target.key)
+    else composer.focus()
+  }
   root.addEventListener('click', (ev) => {
     if (openLink(ev)) return
     const b = ev.target.closest('button')
@@ -487,12 +510,7 @@ function mountVibe(root, host) {
     if (v === 'earlier') return earlier()
     if (v === 'dashboard' || v === 'close') return host.open(v)
     if (project) return choose(project).catch(vibeFail)
-    if (pin) {
-      const card = node(pin)
-      card.scrollIntoView({ block: 'center' })
-      card.querySelector('button:not(:disabled), input')?.focus({ preventScroll: true })
-      return
-    }
+    if (pin) return reveal(pin)
     const row = rowFor(b.closest('[data-row]')?.dataset.row)
     if (!row) return
     if (v) return run(row, v)
@@ -555,6 +573,7 @@ function mountVibe(root, host) {
       draw()
     },
     focus: composer.focus,
+    focusDecision,
     stopVoice: composer.stopVoice,
     more,
     findMessages,

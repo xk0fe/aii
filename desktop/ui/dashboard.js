@@ -2012,6 +2012,8 @@ function addAgent() {
 }
 
 function handleFocus(arg) {
+  if (vibeOn(state) && arg === ':needs') return vibe.focusDecision()
+  if (vibeOn(state) && arg && !arg.includes(':')) return vibe.focusDecision(arg)
   if (vibeOn(state) && arg?.startsWith('vibe:')) {
     const { action, ws, id } = JSON.parse(arg.slice(5))
     return vibe.open(action, ws, id)
