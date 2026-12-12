@@ -89,6 +89,35 @@ app.whenReady().then(async () => {
 
     // ---- getting there ----
     check('Tasks opens on the board, with a dot on Review while tasks wait', await js(`return [mode(), q('.tk-views [data-mode=review]').classList.contains('has')]`), ['board', true])
+    // Sample any movement halfway through. A card sliding in from a hidden List
+    // row is back in the right place by the time the animation finishes.
+    check('List → Board keeps Review in bounds, and incoming chat preserves cards and scroll', await js(`
+      const state = window.__cliqueState
+      const tickets = [...state.tasks.tickets]
+      const review = tickets.find(t => t.id === 5)
+      for (let id = 100; id < 108; id++) tickets.push({ ...review, id, key: String(id), updated: review.updated - id })
+      const push = feed => window.__cliqueEmit('state', { ...state, feed, tasks: { ...state.tasks, tickets } })
+      q('.tk-views [data-mode=list]').click()
+      push(state.feed)
+      q('.tk-views [data-mode=board]').click()
+      const card = q('.tk-board .tc[data-name="5"]'), lane = card.closest('.lane-list')
+      const sample = (selector = '.tc') => {
+        const board = q('.tk-board')
+        const moves = board.getAnimations({ subtree: true }).filter(a => a.effect.target.matches('.tc'))
+        for (const a of moves) a.currentTime = a.effect.getTiming().duration / 2
+        const boxes = [...board.querySelectorAll(selector)].map(el => el.getBoundingClientRect().toJSON())
+        for (const a of moves) a.finish()
+        return boxes
+      }
+      const bounds = lane.getBoundingClientRect()
+      const [box] = sample('.tc[data-name="5"]')
+      lane.scrollTop = 48
+      const before = sample()
+      push([...state.feed, { id: 'incoming', kind: 'reply', from: 'Milo', to: 'you', text: 'Hello', ts: Date.now() }])
+      const stable = card === q('.tk-board .tc[data-name="5"]') && JSON.stringify(before) === JSON.stringify(sample())
+      const scroll = lane.scrollTop
+      window.__cliqueEmit('state', state)
+      return [box.width > 0 && box.left >= bounds.left && box.right <= bounds.right, stable, scroll]`), [true, true, 48])
     await js(`q('.tc[data-name="5"]').click(); await wait(200)`)
     check('a task that came back opens in the review, not the panel', await js(`return [mode(), current(), title(), panel()]`), ['review', '5', 'Dark mode for settings', false])
     check('the one that has waited longest is first; landed ones follow, duplicates left out', await js(`return rows()`), ['5', '4', '7', '6', '3', '1', '15'])
