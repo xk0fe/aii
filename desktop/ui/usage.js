@@ -210,7 +210,10 @@ function mountUsage(root, { headIn = root }) {
       const where = (data?.computers?.length ?? 0) > 1 ? `on ${computerOf(slug)?.name ?? slug}` : account ? '' : 'default'
       return { label: `${providerLabel(provider)}${name ? ` · ${name}` : ''}`, sub: where, icon: `<i class="us-dot" data-hue="${hueOf(provider)}"></i>`, tip: `${providerLabel(provider)}${name ? ` · ${name}` : ', its own sign-in'}${(data?.computers?.length ?? 0) > 1 ? `, on ${computerOf(slug)?.name ?? slug}` : ''}` }
     }
-    if (dim === 'computer') return { label: computerOf(id)?.name ?? id, sub: computerOf(id)?.here ? THIS_COMPUTER : computerOf(id)?.online ? '' : 'offline', icon: computerIcon(computerOf(id)?.name) }
+    if (dim === 'computer') {
+      const c = computerOf(id)
+      return { label: c?.name ?? id, sub: c?.here ? THIS_COMPUTER : c?.online ? '' : 'offline', icon: computerIcon(c?.name, c?.here ? '' : id) }
+    }
     if (dim === 'model') {
       const [provider, model] = [id.slice(0, id.indexOf('\t')), id.slice(id.indexOf('\t') + 1)]
       // (a dated snapshot goes by its model: claude-sonnet-4-5, with the whole id on hover)
