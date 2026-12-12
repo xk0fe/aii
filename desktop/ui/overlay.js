@@ -133,6 +133,7 @@ for (const handle of [$('.pill'), $('.panel header')]) {
 // focus=false opens the chat without pulling you out of the app you're in (e.g. after closing the dashboard).
 // quick: only the message box (under the mouse).
 function setOpen(open, focus = open, { quick = false } = {}) {
+  if (!open) vibeChat?.stopVoice()
   if (!open) composer.stopVoice() // closing the panel ends dictation, keeping what it heard
   if (open && quick !== isQuick()) threadPane.close() // (the message box has no room for a thread)
   document.body.classList.toggle('open', open)
@@ -143,7 +144,10 @@ function setOpen(open, focus = open, { quick = false } = {}) {
   fit(focus)
   if (!open) return
   $('.feed').scrollTop = $('.feed').scrollHeight // it can't scroll while hidden, so catch up on open
-  if (focus) composer.focus()
+  if (vibeOn(state)) {
+    vibeChat?.scrollToEnd()
+    if (focus) vibeChat?.focus()
+  } else if (focus) composer.focus()
 }
 
 $('.home').addEventListener('click', () => setOpen(!document.body.classList.contains('open')))
@@ -154,7 +158,7 @@ $('.pill').addEventListener('click', (e) => {
 })
 $('[data-act=close]').addEventListener('click', () => setOpen(false))
 $('[data-act=dashboard]').addEventListener('click', () => clique.call('dashboard'))
-document.addEventListener('keydown', (e) => e.key === 'Escape' && !composer.stopVoice() && setOpen(false))
+document.addEventListener('keydown', (e) => !e.defaultPrevented && e.key === 'Escape' && !vibeChat?.stopVoice() && !composer.stopVoice() && setOpen(false))
 clique.onToggle((opts = {}) => {
   const open = opts.open ?? !document.body.classList.contains('open')
   if (opts.align) document.body.dataset.align = opts.align // under the mouse: below the pointer or above it
@@ -235,6 +239,7 @@ if (MOUSE) {
 // the first.
 let state = null
 $('.dots').addEventListener('click', (e) => {
+  if (vibeOn(state)) return setOpen(true)
   if (e.target.closest('[data-more-faces]')) return setOpen(true)
   const face = e.target.closest('[data-agent]')
   if (!face) return
@@ -316,6 +321,28 @@ function drawHatch() {
   morph($('.dots'), fact)
 }
 
+let vibeChat
+function renderVibe(next) {
+  const on = Boolean(vibeOn(next))
+  if (!on && !vibeChat) return
+  if (!vibeChat) {
+    const root = document.createElement('section')
+    root.className = 'vibe vb-float'
+    $('.panel').append(root)
+    // Keep the parent IDE composer from picking up the same dropped file.
+    root.addEventListener('drop', e => e.stopPropagation())
+    vibeChat = mountVibe(root,{
+      floating:true,
+      dictate: () => !isOpen() && setOpen(true,true,{quick:true}),
+      sent: () => isQuick() && (setOpen(false), took()),
+      open: (action, ws, id) => action === 'close' ? setOpen(false)
+        : clique.call('dashboard', action === 'dashboard' ? '' : 'vibe:'+JSON.stringify({action,ws,id})),
+    })
+  }
+  document.body.classList.toggle('vibe-on', on)
+  $('.vb-float').hidden = !on
+  vibeChat.render(next)
+}
 live((next) => {
   state = next
   const on = state.agents.filter((a) => a.on)
@@ -340,6 +367,7 @@ live((next) => {
   feed.render(state)
   threadPane.render(state)
   composer.render(state)
+  renderVibe(state)
   fit()
   tellLooking()
 })

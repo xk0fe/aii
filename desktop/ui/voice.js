@@ -196,6 +196,7 @@ function mountVoice({ composer, textarea: ta, button, changed, submit, reveal })
 
   clique.onVoice(handle)
   function handle(e) {
+    if (e.type === 'toggle' && state === 'idle' && document.body.classList.contains('vibe-on') !== Boolean(composer.closest('.vibe'))) return
     if (e.type === 'toggle') return state === 'idle' ? (reveal?.(), start()) : stop()
     if (state === 'starting' && id === null && e.id) return void early.push(e)
     if (e.id !== id) return

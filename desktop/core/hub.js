@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { vibeReminder } from './vibe.js'
 import { SYSTEM_AGENT, SYSTEM_AGENT_CHOICES, systemAgentHello } from './system-agent.js'
 import { adapters, ASK_WAIT, RESUME_ASK, TRUST } from './adapters.js'
 import { providersFrom, expandEnv, discoverCodex, discoverPi, discoverOpencode, isOffered } from './providers.js'
@@ -62,7 +63,7 @@ const KEEP = ['run', 'status', 'since', 'sessionId', 'transcript', 'ranOn', 'cur
   'freshPending', 'freshWhy', 'freshLimit', 'freshFor', 'wrapUp', 'wrapFor', 'wrapNote', 'relaunch', 'promptAt', 'retrying', 'apiRetries', 'cloneOf', 'clone', 'checks',
   'trustAsk', 'trustAt', 'round', 'keyed', 'halted', 'taskNow', 'ranModel', 'ranFamily', 'saidStand', 'carry', 'outWait']
 
-const DEFAULTS = { autopilot: true, theme: 'system', hotkey: 'Alt+Shift+Space', agents: [] }
+const DEFAULTS = { autopilot: true, vibe: { enabled: false, mode: 'ide' }, theme: 'system', hotkey: 'Alt+Shift+Space', agents: [] }
 // What you attach yourself is copied whole, in one call (from the page, from a linked computer): this much at most.
 // A bigger file isn't attached: the message box puts its path in the message instead (ui/common.js mountAttach).
 export const OWN_MAX = 20 * 1024 * 1024
@@ -3491,7 +3492,7 @@ export class Hub extends EventEmitter {
 
   toolAsk(from, plan, closed, hold = ASK_HOLD) {
     const a = this.agents.get(from)
-    const ask = { type: 'permission', tool: 'clique app', app: true, title: plan.title, ...(plan.code && { code: plan.code }), ...(plan.detail && { detail: plan.detail }), say: plan.say, always: [], alert: plan.alert }
+    const ask = { type: 'permission', tool: 'clique app', app: true, ...(plan.offer && { offer: plan.offer }), title: plan.title, ...(plan.code && { code: plan.code }), ...(plan.detail && { detail: plan.detail }), say: plan.say, always: [], alert: plan.alert }
     const e = this.post({ kind: 'ask', from, to: 'you', ask, cli: 'clique', ...(a.current && { re: a.current }) })
     this.record(from, { waits: 1 })
     this.emit('alert', a, ask.alert)
@@ -4090,7 +4091,7 @@ export class Hub extends EventEmitter {
   // `answers` the answer to one asked here.
   // `scheduled` ({ id, at, late? }): one of your scheduled messages going out (core/schedules.js); the chat marks it.
   // now (from you): don't wait for a busy agent's turn to end. It's typed into the turn it's in (see sendNow).
-  send({ from = 'you', to, text, images = [], mentions = true, fresh = false, ticket, title, type, triage = false, re: replyTo, quote, ask, answers, auto = false, channel, channelName, brief, newWork = false, thread, scheduled, now = false, pin = false }) {
+  send({ from = 'you', to, text, images = [], mentions = true, fresh = false, ticket, title, type, triage = false, re: replyTo, quote, ask, answers, auto = false, channel, channelName, brief, newWork = false, thread, scheduled, now = false, pin = false, vibe = false, forwarded = false }) {
     text = String(text ?? '').trim()
     images = [].concat(images).map((p) => movedPath(p)).filter((p) => typeof p === 'string' && p.startsWith(ATTACHMENTS + path.sep))
     if (!text && images.length) text = images.length > 1 ? `Have a look at these ${attachedAs(images)}s.` : `Have a look at this ${attachedAs(images)}.`
@@ -4110,7 +4111,7 @@ export class Hub extends EventEmitter {
     const sched = from === 'you' && scheduled && typeof scheduled === 'object' && typeof scheduled.id === 'string' ? { id: scheduled.id.slice(0, 16), at: Number(scheduled.at) || Date.now(), ...(Number(scheduled.late) > 0 && { late: Number(scheduled.late) }) } : null
     // (a new conversation and a task each start a turn of their own: there's no turn of theirs to join)
     const urgent = Boolean(now) && from === 'you' && !fresh && ticket === undefined
-    const extra = { ...(fresh && { fresh: true }), ...(ticket !== undefined && { ticket, title, ...(type && { type }) }), ...(triage && { triage: true }), ...(sched && { scheduled: sched }), ...(urgent && { now: true }) }
+    const extra = { ...(vibe && { vibe: true }), ...(forwarded && { forwarded: true }), ...(fresh && { fresh: true }), ...(ticket !== undefined && { ticket, title, ...(type && { type }) }), ...(triage && { triage: true }), ...(sched && { scheduled: sched }), ...(urgent && { now: true }) }
     // the channel it's said in: the one you said it in, or the one an agent's working in. One from another computer that
     // this workspace doesn't have keeps its name and brief, so its agents get the brief all the same.
     const remote = channelName && channel !== GENERAL && /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(channel))
@@ -4798,7 +4799,7 @@ export class Hub extends EventEmitter {
     // memoryNews)
     const kept = this.memoryNews(a)
     // (as the terminal gets it, without control characters: the prompt the CLI reports back is matched against this)
-    const text = pasteable([note, kept.text, head, ...msgs.map((m) => this.framed(a, m))].filter(Boolean).join('\n\n'))
+    const text = pasteable([vibeReminder(this.config, a), note, kept.text, head, ...msgs.map((m) => this.framed(a, m))].filter(Boolean).join('\n\n'))
     a.halted = null // asked again: what starts now is wanted
     a.turnBegan = Date.now() // (what it hands on from here is this turn's: see withdraw)
     this.runner.submit(a.name, withImages(text, msgs.flatMap((m) => m.images ?? [])))

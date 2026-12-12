@@ -41,7 +41,7 @@ const hubWith = (config) => {
   return hub
 }
 const tidy = async (hub) => {
-  for (const a of hub.agents.values()) clearTimeout(a.ack), clearTimeout(a.timer)
+  for (const a of hub.agents.values()) clearTimeout(a.ack), clearTimeout(a.timer), clearTimeout(a.readyTimer)
   clearTimeout(hub.statsTimer)
   clearTimeout(hub.readsTimer)
   clearTimeout(hub.convoTimer)
@@ -247,7 +247,7 @@ test('turned off or asleep, he says nothing', () => {
 const cliqueWith = (config) => {
   fs.writeFileSync(CONFIG, JSON.stringify({ autopilot: true, agents: CLIQUE, ...config }))
   const clique = new Clique({ bin: '/nonexistent', computerName: 'Studio' })
-  Object.assign(clique.runner, { running: () => true, submit() {}, write() {} })
+  Object.assign(clique.runner, { running: () => true, start() {}, submit() {}, write() {} })
   const hub = [...clique.hubs.values()][0]
   hubs.push(hub)
   for (const a of hub.agents.values()) a.status = 'working' // busy: messages queue
@@ -504,4 +504,131 @@ test('`clique app` says what it can and can\'t do to him, before asking anyone',
   assert.equal(plan('agent edit', 'q', { model: 'haiku' }).title.includes('q'), true)
   assert.throws(() => plan('channel add', 'solo', { members: 'q' }), /in every channel already/)
   assert.ok(plan('channel add', 'duo', { members: 'q,iris' }))
+})
+
+const { vibeSettings, vibeState, setVibe, vibeAction, projectForVibe, VIBE_PROMPT } = await import('../core/vibe.js')
+const inChat = { vibe: { enabled: true, mode: 'vibe' } }
+
+test('Vibe is opt-in, remembers the mode, and never adds other projects to the regular snapshot', () => {
+  const { clique } = cliqueWith()
+  assert.deepEqual(vibeState(clique, clique.snapshot()), { enabled: false, mode: 'ide' })
+  assert.deepEqual(setVibe(clique, { enabled: true }), { enabled: true, mode: 'ide' })
+  setVibe(clique, { mode: 'vibe' })
+  assert.deepEqual(vibeSettings(saved()), inChat.vibe)
+  assert.equal(vibeState(clique, clique.snapshot()).projects.length, 1)
+  assert.equal(clique.snapshot().vibe, undefined)
+  assert.equal(vibeState(clique, clique.snapshot()).projects[0].agents[0].prompt, undefined)
+  setVibe(clique, { enabled: false })
+  assert.deepEqual(saved().vibe, { enabled: false, mode: 'ide' })
+})
+
+test('Vibe defaults to Q, honors a leading handle only and keeps IDE routing unchanged', async () => {
+  const { clique, hub } = cliqueWith(inChat)
+  const send = (text) => vibeAction(clique, hub.ws, 'send', text, { images: [] })
+  const start = hub.feed.length
+  await send('Please ask @iris about this')
+  await send('@June, work with @iris')
+  assert.deepEqual(
+    hub.feed.slice(start).map((m) => m.to),
+    ['q', 'june'],
+  )
+  await clique.send(undefined, 'Please ask @iris about this', [], {}, hub)
+  assert.equal(hub.feed.at(-1).to, 'iris')
+  await assert.rejects(send('@nobody hello'), /no agent/)
+  setVibe(clique, { mode: 'ide' })
+  await assert.rejects(send('wrong mode'), /off/)
+})
+
+test('only Q receives the Vibe reminder, including when changing mode without restarting', () => {
+  const hub = hubWith(inChat)
+  hub.send({ to: 'q', text: 'help' })
+  hub.send({ to: 'iris', text: 'help' })
+  const typed = hub.runner.typed
+  assert.ok(typed.find((m) => m.n === 'q').text.includes(VIBE_PROMPT))
+  assert.ok(!typed.find((m) => m.n === 'iris').text.includes(VIBE_PROMPT))
+  const ide = hubWith()
+  ide.send({ to: 'q', text: 'help' })
+  assert.ok(!ide.runner.typed[0].text.includes(VIBE_PROMPT))
+})
+
+test('workspace offers ask even under auto, then pass exactly the user request to the new Q once', async () => {
+  const { clique, hub } = cliqueWith(inChat)
+  await vibeAction(clique, hub.ws, 'send', 'Build this shop', { images: [] })
+  const msg = hub.feed.at(-1)
+  hub.systemAgent().current = msg.id
+  const plan = TOOLS['workspace add'].plan({ clique, hub, from: 'q' }, { name: 'Shop', flags: {} })
+  assert.equal(plan.risky, true)
+  assert.equal(plan.offer.name, 'Shop')
+  assert.match(plan.detail, /receive this request/)
+  await plan.run()
+  const target = clique.screen
+  hubs.push(target)
+  assert.notEqual(target, hub)
+  assert.equal(target.feed.at(-1).text, msg.text)
+  assert.equal(target.feed.at(-1).to, 'q')
+  const state = vibeState(clique, clique.snapshot())
+  assert.equal(state.projects.flatMap((p) => p.feed).filter((e) => e.text === msg.text).length, 1)
+  await assert.rejects(vibeAction(clique, hub.ws, 'send', 'stale', {}), /project changed/)
+  assert.throws(() => plan.run(), /request changed/)
+})
+
+test('moving a request requires the active Vibe message and is scoped to the original project', async () => {
+  const { clique, hub } = cliqueWith(inChat)
+  const { id } = clique.workspaceAction('create', null, { name: 'Docs', show: false })
+  const target = clique.hubs.get(id)
+  hubs.push(target)
+  const plan = () => TOOLS['workspace use'].plan({ clique, hub, from: 'q' }, { name: 'Docs' })
+  assert.throws(plan, /Only Q/)
+  await vibeAction(clique, hub.ws, 'send', 'Change docs', {})
+  hub.systemAgent().current = hub.feed.at(-1).id
+  const move = plan()
+  hub.systemAgent().current = null
+  await assert.rejects(move.run(), /project changed/)
+  hub.systemAgent().current = hub.feed.at(-1).id
+  await plan().run()
+  assert.equal(clique.screen, target)
+  assert.equal(target.feed.at(-1).text, 'Change docs')
+  const sent = []
+  clique.ticket = (...args) => sent.push(args)
+  await vibeAction(clique, hub.ws, 'accept', '1')
+  await vibeAction(clique, id, 'sendBack', '1', 'try again')
+  assert.deepEqual(
+    sent.map(([op, key, , where]) => [op, key, where.ws]),
+    [
+      ['accept', '1', hub.ws],
+      ['sendBack', '1', id],
+    ],
+  )
+})
+
+test('Vibe timeline projects direct replies and plan steps without surfacing channels or handoffs', () => {
+  const p = projectForVibe({
+    workspace: { id: 'shop', name: 'Shop' },
+    agents: [{ name: 'q', system: true }],
+    tasks: { tickets: [{ id: 1, status: 'fixing' }] },
+    feed: [
+      { kind: 'msg', id: 'ask', from: 'you', to: 'q', vibe: true },
+      { kind: 'msg', id: 'step', from: 'q', to: 'iris', text: 'Design', forTask: 1 },
+      { kind: 'reply', id: 'internal', from: 'iris', re: 'step' },
+      { kind: 'reply', id: 'direct', from: 'q', re: 'ask' },
+      { kind: 'reply', id: 'channel', channel: 'shipping', from: 'q' },
+      { kind: 'ask', id: 'decision', from: 'iris' },
+    ],
+  })
+  assert.deepEqual(
+    p.feed.map((e) => e.id),
+    ['ask', 'direct', 'decision'],
+  )
+  assert.equal(p.tickets[0].steps[0].name, 'iris')
+})
+
+test('first Vibe message creates the default workspace only when none exists', async () => {
+  const { clique, hub } = cliqueWith(inChat)
+  clique.workspaceAction('remove', hub.ws)
+  assert.equal(clique.screen, null)
+  await vibeAction(clique, undefined, 'send', 'First request', { images: [] })
+  hubs.push(clique.screen)
+  assert.equal(clique.screen.space.name, 'Default')
+  assert.equal(clique.screen.feed.at(-1).to, 'q')
+  assert.equal(clique.screen.feed.at(-1).text, 'First request')
 })

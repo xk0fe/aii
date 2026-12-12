@@ -1179,6 +1179,7 @@ export class Clique extends EventEmitter {
           ...e, id: `${e.id}@${l.slug}`, from: q(e.from), to: q(e.to), cc: e.cc?.map(q), re: e.re && q(e.re), ...(e.thread && { thread: q(e.thread) }), ...(e.echo && { echo: q(e.echo) }), images: e.images?.map((p) => this.fetchImage(l, p)),
           // what an agent there attached (linkedFile)
           ...(e.files && { files: e.files.map((f) => this.linkedFile(l, f)) }),
+          ...(e.forTask !== undefined && { forTask: q(String(e.forTask)) }),
           ...(e.ticket !== undefined && { ticket: q(String(e.ticket)) }), ...((e.act === 'fixing' || e.act === 'triaged') && e.text && { text: q(e.text) }),
           ...(e.reactions && { reactions: e.reactions.map((r) => ({ ...r, by: q(r.by) })) }),
           ...(e.also && { also: e.also.map(q) }), ...(e.reply && { reply: q(e.reply) }), ...(e.line && { line: e.line.map(q) }), ...(e.about && { about: e.about.map(q) }),
@@ -1733,7 +1734,7 @@ export class Clique extends EventEmitter {
   // opts.channel: the channel it's said in (its id); Auto picks from that channel's members.
   // opts.scheduled: one of your scheduled messages going out ({ id, at, late? }, see runSchedules).
   // now: don't wait for a busy agent's turn to end (Hub.sendNow)
-  async send(to, text, images = [], { fresh = false, re, channel, thread, scheduled, now = false } = {}, here = this.here) {
+  async send(to, text, images = [], { fresh = false, re, channel, thread, scheduled, now = false, vibe = false, forwarded = false } = {}, here = this.here) {
     // asleep (put to sleep while on screen, or watched from a phone): what you send wakes it, and the agent it's for
     // picks up its conversation; the message waits for it to start
     if (here.space?.parked) this.workspaceAction('open', here.ws)
@@ -1741,7 +1742,8 @@ export class Clique extends EventEmitter {
     const quote = quoted && { from: quoted.from, text: quoted.ticket !== undefined ? `#${String(quoted.ticket).split('@')[0]} ${quoted.title ?? ''}` : quoted.text }
     const idThere = (slug) => (id) => (slug ? (id?.endsWith(`@${slug}`) ? id.slice(0, -slug.length - 1) : undefined) : id && !id.includes('@') ? id : undefined)
     const unq = (slug) => (name) => (slug && String(name).endsWith(`@${slug}`) ? String(name).slice(0, -slug.length - 1) : name)
-    let names = addressees(to, text).map((n) => this.resolve(n, here))
+    let names = addressees(to, vibe ? '' : text).map((n) => this.resolve(n, here))
+    if (vibe && names.length !== 1) throw new Error('Choose one agent to message.')
     // nobody named: it goes to Q (core/system-agent.js), who gets it to whoever should do it. With Q off, Auto picks.
     if (!names.length) {
       const there = here.systemAgentReady() ? null : this.snapshot(here).agents.find((a) => a.system && a.home && a.on && !a.nearLimit && !['stopped', 'off', 'away', 'waiting'].includes(a.status))
@@ -1766,7 +1768,7 @@ export class Clique extends EventEmitter {
       // said in a thread's reply box: it stays in that thread, wherever that lives
       const inside = thread && idThere(home)(thread)
       const reply = { ...(quoted && { re: idThere(home)(re), quote: { ...quote, from: unq(home)(quote.from) } }), ...(inside && { thread: inside }) }
-      if (!home) out.push(await here.send({ to: bases.join(','), text, images, mentions: false, fresh, ...auto, ...reply, ...(channel !== undefined && { channel }), ...(scheduled && { scheduled }), ...(now && { now: true }) }))
+      if (!home) out.push(await here.send({ to: bases.join(','), text, images, mentions: false, fresh, vibe, ...(forwarded && { forwarded }), ...auto, ...reply, ...(channel !== undefined && { channel }), ...(scheduled && { scheduled }), ...(now && { now: true }) }))
       else {
         const l = this.link(home)
         out.push(await this.linkCall(l, 'deliver', [{ to: bases.join(','), text, images: await this.toHome(images, l), fresh, ...auto, ...reply, ...away, ...(scheduled && { scheduled }), ...(now && { now: true }) }], here.ws))

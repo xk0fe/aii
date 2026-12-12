@@ -12,8 +12,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-generator'
+import { inVibe, setVibe, vibeState, vibeAction } from './core/vibe.js'
 import { monitorPresence } from './core/presence.js'
-import { CONFIG, ATTACHMENTS, HOME } from './core/hub.js'
+import { CONFIG, ATTACHMENTS, HOME, saveFile, saveImage } from './core/hub.js'
 import { Clique, CACHE } from './core/clique.js'
 import { opens } from './core/attachments.js'
 import { serveSandbox, lockFrames } from './core/sandbox.js'
@@ -385,6 +386,7 @@ const keepAwake = awake.check
 // it can't: running from source), and where its floating chat lives.
 const stateNow = (snapshot = clique.snapshot()) => ({
   ...withSetup(snapshot, clique.config.data, setup.status),
+  vibe: vibeState(clique, snapshot),
   notify: notifyState(),
   awake: awakeState(awake.decision, { enabled: clique.config.data.keepAwake !== false, pc: MAC ? 'Mac' : 'PC', battery: onBattery }),
   // chat: where the floating chat lives ('sticky' | 'mouse'), the shortcuts that reach it, and whether the pill is the
@@ -765,6 +767,8 @@ function showDock() {
 // so an agent on another computer (iris@workstation) is handled there. What the UI does lands in the workspace on screen.
 const actions = {
   state: () => stateNow(),
+  setVibe: (patch) => setVibe(clique, patch),
+  vibe: (ws, op, id, arg) => vibeAction(clique, ws, op, id, arg),
   // When CLIque may notify you (core/notify.js): notifications({ days, from, to }) is the schedule from the dashboard's
   // Notifications…, notifications({ pause: 'hour' | 'morning' | 'manual' | 'off' }) the pause from the menu bar.
   notifications: (patch) => {
@@ -808,7 +812,10 @@ const actions = {
   },
   // The switcher and the workspace sheet: workspace('switch', 'storefront'), workspace('create', null, { name, … }), and
   // edit, open, park, remove, members (see Clique.workspaceAction). -> { id, state }
-  workspace: (op, id, arg) => clique.workspaceAction(op, id, arg),
+  workspace: (op, id, arg) => {
+    const result = clique.workspaceAction(op, id, arg)
+    return { ...result, state: stateNow(result.state) }
+  },
   // A workspace's memory (core/memory.js): memory('get', 'storefront') for the Memory place, memory('set', 'storefront',
   // { mode, cli, add, edit, remove }), and in the one on screen memory('remember', null, { text, msg }) and
   // memory('forget', null, '12').
@@ -827,8 +834,8 @@ const actions = {
   repository: (ws, op, arg) => clique.here.repository(ws, op, arg),
   trackMessage: (ws, id, key) => clique.here.trackMessage(ws, id, key),
   taskSettings: (patch) => clique.here.setTaskSettings(patch),
-  saveImage: (name, type, bytes) => clique.here.saveImage(name, type, bytes), // here; sent along when it goes elsewhere
-  saveFile: (name, bytes) => clique.here.saveFile(name, bytes), // ...and any other file you attach, the same way
+  saveImage: (name, type, bytes) => !clique.screen && inVibe(clique.config.data) ? saveImage(name, type, bytes) : clique.here.saveImage(name, type, bytes), // here; sent along when it goes elsewhere
+  saveFile: (name, bytes) => !clique.screen && inVibe(clique.config.data) ? saveFile(name, bytes) : clique.here.saveFile(name, bytes), // ...and any other file you attach, the same way
   approve: (id) => clique.feedAction(id, 'approve'),
   drop: (id) => clique.feedAction(id, 'drop'),
   // A message of yours waiting for a busy agent, sent without waiting for its turn to end (Hub.sendNow):
