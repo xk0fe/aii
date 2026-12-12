@@ -99,6 +99,9 @@ app.whenReady().then(async () => {
     const activeView = () => js("return q('.tk-views [aria-checked=true]').dataset.mode")
     const count = () => js("return q('#pulls-tab b').textContent")
     assert.equal(await activeTab(), 'tasks-tab')
+    // The queue refreshes on Tasks before Pull requests has ever been opened.
+    assert.equal(await count(), '100')
+    assert.match(await js("return q('#pulls-tab').title"), /As of/)
     assert.equal(await js("return Number(q('#tasks-tab b').textContent) === window.__cliqueState.tasks.tickets.filter(t => t.status !== 'done').length"), true)
     await js("q('.tk-views [data-mode=board]').focus()")
     await key('Right')

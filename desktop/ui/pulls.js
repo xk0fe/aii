@@ -33,7 +33,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
   const content = $('.pr-content')
   const bar = $('.pr-bar')
   const scroll = $('.rv-scroll')
-  let ws, data, selection, loaded, pending, busy, lastSync, visible, signature
+  let ws, data, selection, loaded, pending, busy, lastSync, signature
   let wanted = null // when opening from a task, never substitute a different request
   let kind = 'pull'
   let tab = 'overview'
@@ -53,8 +53,8 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
   let cached
   function showCount(failed = false) {
     morph(button.querySelector('b'), String(cached?.count || ''))
-    const time = cached && new Date(cached.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
-    button.title = failed && time ? `As of ${time} · couldn't refresh` : 'Pull requests (P)'
+    const time = cached && new Date(cached.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    button.title = failed && time ? `As of ${time} · couldn't refresh` : time ? `Pull requests (P) · As of ${time}` : 'Pull requests (P)'
   }
   function saveCount() {
     if (data.incomplete) return showCount(true)
@@ -63,7 +63,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     showCount()
   }
 
-  function update(on) {
+  function update(tasksVisible) {
     const id = state().workspace?.id
     if (id !== ws) {
       ws = id
@@ -79,11 +79,10 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
       content.replaceChildren()
       bar.replaceChildren()
     }
-    visible = on
     tickets.clear()
     for (const t of state().tasks?.tickets ?? []) if (!t.home) tickets.set(t.id, t)
-    // The dashboard already receives periodic updates even with no work in flight.
-    if (visible && ws && (!lastSync || Date.now() - lastSync >= 90000)) sync()
+    // Both tabs need the queue count. Only the details depend on active().
+    if (tasksVisible && ws && (!lastSync || Date.now() - lastSync >= 90000)) sync()
   }
 
   async function sync() {
