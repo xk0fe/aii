@@ -363,7 +363,7 @@
     // a bar per account; with a linked computer that reports its own, each computer's under its name
     const machines = usageByComputer(state)
     const each = machines.length > 1 || machines.some((m) => !m.here)
-    const pcHead = (m) => `<div class="t-use-pc ${m.online ? '' : 'off'}">${computerIcon(m.name)}<b>${esc(m.name)}</b><small>${m.here ? THIS_COMPUTER : m.online ? '' : 'offline'}</small></div>`
+    const pcHead = (m) => `<div class="t-use-pc ${m.online ? '' : 'off'}">${computerIcon(m.name, m.key)}<b>${esc(m.name)}</b><small>${m.here ? THIS_COMPUTER : m.online ? '' : 'offline'}</small></div>`
     morph($('.usage'), machines.length ? `<div class="t-hr first"></div>${machines.map((m) => `${each ? pcHead(m) : ''}${m.accounts.map((u) => usageRow(u, !m.here && m.name)).join('')}`).join('')}` : '')
     drawNotify()
     // kept awake, and why: said only while it is
@@ -379,6 +379,10 @@
     clique.fit(340, Math.ceil(document.body.getBoundingClientRect().height)) // rounded up, or the page scrolls by a fraction
   }
 
+  // The Computers sheet changes these locally, without a state push from the hub.
+  addEventListener('storage', (e) => {
+    if (state && e.key?.startsWith('clique.deviceIcon.')) draw()
+  })
   live((next) => {
     state = next
     draw()

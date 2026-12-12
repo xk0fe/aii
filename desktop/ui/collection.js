@@ -3,7 +3,7 @@
 // or compact (compact by default once the clique outgrows a screen), or as a Stats table. Click a card to open its
 // sheet: who it is on the left (creature, name, area, a few facts), everything you can set on the right, in five
 // tabs. "Select" (in the header's ⋯) turns on bulk mode to change many agents at once.
-/* global FELT_LOOKS, portraitOf, stopButton, glowBedHTML, reduceMotion, DUR, EASE, shownName, pageHead, markSVG, powerSwitch, firstRoomHTML, poseOf, statusWord, askTypes, brainWords, helpersText, activityWords, clique, store, esc, statusClass, nameHTML, clonesOf, cloneTag, displayName, contextRing, contextTip, ctxLevel, usageLine, tokenCount, plural, money, spentText, linesText, spendLine, spendTip, SPEND_NOTE, avatarHTML, avatarOf, colorOf, randomAvatar, statusText, mountAttach, morph, segmented, bounce, celebrate, duration, levelOf, ago, cliqueGroups, grouped, popMenu, PARTS, COLORS, ICONS, wsTile, hasWorkspaces, shortPath, needsYou, needText, runningSubs, brainShort, brainLabel, keys, commandKey, THIS_COMPUTER, tildePath, oops, errorLine */
+/* global FELT_LOOKS, portraitOf, stopButton, glowBedHTML, reduceMotion, DUR, EASE, shownName, pageHead, markSVG, powerSwitch, firstRoomHTML, poseOf, statusWord, askTypes, brainWords, helpersText, activityWords, clique, store, esc, statusClass, nameHTML, clonesOf, cloneTag, displayName, contextRing, contextTip, ctxLevel, usageLine, tokenCount, plural, money, spentText, linesText, spendLine, spendTip, SPEND_NOTE, avatarHTML, avatarOf, colorOf, randomAvatar, statusText, mountAttach, morph, segmented, bounce, celebrate, duration, levelOf, ago, cliqueGroups, grouped, popMenu, PARTS, COLORS, ICONS, wsTile, hasWorkspaces, shortPath, needsYou, needText, runningSubs, brainShort, brainLabel, keys, commandKey, THIS_COMPUTER, computerIcon, tildePath, oops, errorLine */
 
 const LIGHT = new Set(['yellow', 'lime', 'mint', 'sky', 'peach'])
 const pad = (n) => String(n).padStart(3, '0')
@@ -1102,7 +1102,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     const at = places.find((p) => p.slug === (d.home ?? '')) ?? { name: d.home, online: false }
     const computer = places.length < 2 && !d.home ? ''
       : live
-        ? row('Computer', `<span class="ed-pc">${at.here ? ICONS.desktop : ICONS.laptop}<b>${esc(at.name)}</b>${at.here ? `<small>${THIS_COMPUTER}</small>` : ''}</span><button class="btn" data-act="move-to" title="Its chat comes along" ${places.some((p) => p.slug !== (d.home ?? '') && p.online) ? '' : 'disabled'}>${ICONS.move}<span>Move…</span></button>`)
+        ? row('Computer', `<span class="ed-pc">${computerIcon(at.name, d.home ?? '')}<b>${esc(at.name)}</b>${at.here ? `<small>${THIS_COMPUTER}</small>` : ''}</span><button class="btn" data-act="move-to" title="Its chat comes along" ${places.some((p) => p.slug !== (d.home ?? '') && p.online) ? '' : 'disabled'}>${ICONS.move}<span>Move…</span></button>`)
         : row('Computer', choices('home', places.filter((p) => p.online || p.slug === d.home).map((p) => choice(p.slug, esc(p.name))).join(''), { fill: false }))
     // whether it's one of your shared agents or only this workspace's, and its folder is the workspace's unless it has
     // one of its own
@@ -1341,7 +1341,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
   function moveMenu(anchor) {
     const c = state.computers ?? { me: {}, links: [] }
     const places = [{ slug: '', name: c.me?.name || 'This computer', online: true, here: true }, ...linkedHere(c)].filter((p) => p.slug !== (draft.home ?? ''))
-    popMenu(anchor, [{ head: 'Move to' }, ...places.map((p) => ({ label: p.name, icon: p.here ? ICONS.desktop : ICONS.laptop, act: p.slug, disabled: !p.online, hint: p.online ? (p.here ? THIS_COMPUTER : '') : 'offline' }))], (home) => {
+    popMenu(anchor, [{ head: 'Move to' }, ...places.map((p) => ({ label: p.name, icon: computerIcon(p.name, p.slug), act: p.slug, disabled: !p.online, hint: p.online ? (p.here ? THIS_COMPUTER : '') : 'offline' }))], (home) => {
       const name = editing
       if (close()) onMove?.(name, home)
     })

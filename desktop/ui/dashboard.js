@@ -1,7 +1,7 @@
 // Full-screen view, laid out like a group chat: the sidebar (the workspace, its places, and a conversation with each
 // agent) and what's open: a channel (#general or one you made), one agent's conversation with its terminal docked beside it,
 // Team, Tasks, Terminals or Usage.
-/* global stopNow, mountSchedules, mountAccounts, mountUsage, mountMemory, shownName, mountTour, pageHead, headTitle, mountSearch, glide, reduceMotion, EASE, DUR, isUnread, mountWorkspaces, shortPath, pathParts, keys, keysIn, commandKey, workspaceKey, ON_WINDOWS, THIS_COMPUTER, upFirst, notify, oops, errorReason, errorLine, burst, wsColor, wsTile, wsLabel, statusClass, displayName, contextRing, ctxLevel, mountTasks, clique, live, store, morph, modeMarks, modeChips, powerSwitch, statusText, brainShort, brainLabel, brainWords, cliqueGroups, grouped, segmented, celebrate, agentColor, markSVG, mountFeed, mountComposer, mountCollection, avatarHTML, esc, plural, popMenu, ICONS, svg, Terminal, FitAddon, needsYou, needText, clonesOf, cloneTag, runningSubs, blockedOn, activityWords, isConvo, familyOf, nameHTML, hasWorkspaces, paceWarning, usageTip, usageLine, usageByComputer, resetsText, modelName, PRODUCT_NAME, mountSetup, faceStack, computerIcon, channelOf, pauseMenu, notifyTime, notifyClock, notifyHeld */
+/* global stopNow, mountSchedules, mountAccounts, mountUsage, mountMemory, shownName, mountTour, pageHead, headTitle, mountSearch, glide, reduceMotion, EASE, DUR, isUnread, mountWorkspaces, shortPath, pathParts, keys, keysIn, commandKey, workspaceKey, ON_WINDOWS, THIS_COMPUTER, upFirst, notify, oops, errorReason, errorLine, burst, wsColor, wsTile, wsLabel, statusClass, displayName, contextRing, ctxLevel, mountTasks, clique, live, store, morph, modeMarks, modeChips, powerSwitch, statusText, brainShort, brainLabel, brainWords, cliqueGroups, grouped, segmented, celebrate, agentColor, markSVG, mountFeed, mountComposer, mountCollection, avatarHTML, esc, plural, popMenu, ICONS, svg, Terminal, FitAddon, needsYou, needText, clonesOf, cloneTag, runningSubs, blockedOn, activityWords, isConvo, familyOf, nameHTML, hasWorkspaces, paceWarning, usageTip, usageLine, usageByComputer, resetsText, modelName, PRODUCT_NAME, mountSetup, faceStack, computerIcon, computerKey, computerShape, DEVICE_ICONS, deviceChoice, saveDeviceChoice, deviceEmoji, deviceGlyph, channelOf, pauseMenu, notifyTime, notifyClock, notifyHeld */
 
 const $ = (s) => document.querySelector(s)
 const THEME = {
@@ -1815,7 +1815,7 @@ function agentMenu(name, at) {
     { label: 'Edit…', icon: ICONS.edit, act: 'edit' },
     { label: 'New conversation', icon: ICONS.fresh, act: 'fresh', disabled: !a.on || a.freshPending },
     ...(a.on && a.canStop ? [{ label: 'Stop', icon: ICONS.stop, act: 'stop', hint: 'it stays on' }] : []), // only while it's in a turn
-    ...(places.length && !a.system ? ['-', ...places.map((g) => ({ label: `Move to ${g.name}`, icon: g.here ? ICONS.desktop : ICONS.laptop, act: `move:${g.key}` }))] : []),
+    ...(places.length && !a.system ? ['-', ...places.map((g) => ({ label: `Move to ${g.name}`, icon: computerIcon(g.name, g.key), act: `move:${g.key}` }))] : []),
     ...(joins.length ? ['-', ...joins.map((w) => ({ label: `Add to ${w.name}`, icon: wsTile(w, { size: 16 }), act: `join:${w.id}`, hint: w.parked ? 'asleep' : '' }))] : []),
     '-',
     { label: a.on ? 'Turn off' : 'Turn on', icon: ICONS.power, act: 'power' },
@@ -1943,7 +1943,7 @@ function drawFoot(state) {
       const warn = paceWarning(top)
       const where = m.here ? `${m.name}: ${THIS_COMPUTER}` : `${m.name}${m.online ? '' : ': offline, as it last said'}`
       return `<span class="use-row ${warn ? 'warm' : ''} ${m.online ? '' : 'off'}" data-key="${esc(m.key)}" title="${esc(`${where}\n\n${tip(m)}`)}">` +
-        `<span class="use-pc">${computerIcon(m.name)}</span><span class="use-name">${esc(m.name)}</span>${useBar(fullestPct(top))}</span>`
+        `<span class="use-pc">${computerIcon(m.name, m.key)}</span><span class="use-name">${esc(m.name)}</span>${useBar(fullestPct(top))}</span>`
     }).join(''))
   }
   if (usePop.matches(':popover-open')) drawUsePop()
@@ -1956,7 +1956,7 @@ function drawUsePop() {
   const machines = usageByComputer(state)
   const each = machines.length > 1 || machines.some((m) => !m.here)
   morph(usePop, machines.map((m) => {
-    const head = each ? `<div class="up-pc ${m.online ? '' : 'off'}" data-key="${esc(m.key)}"><span class="use-pc">${computerIcon(m.name)}</span><b>${esc(m.name)}</b><small>${m.here ? THIS_COMPUTER : m.online ? '' : 'offline'}</small></div>` : ''
+    const head = each ? `<div class="up-pc ${m.online ? '' : 'off'}" data-key="${esc(m.key)}"><span class="use-pc">${computerIcon(m.name, m.key)}</span><b>${esc(m.name)}</b><small>${m.here ? THIS_COMPUTER : m.online ? '' : 'offline'}</small></div>` : ''
     const rows = m.accounts.map((u) => {
       const warn = paceWarning(u)
       return `<div class="up-row">${usageLine({ provider: u.provider, home: m.here ? null : m.key, homeName: m.name }, state)}<small class="${warn ? 'warn' : ''}">${esc(warn || u.windows.map((w) => `${w.pct}% ${resetsText(w.resetsAt)}`).join(' · '))}</small></div>`
@@ -2129,6 +2129,8 @@ function drawComputers(state) {
   if (next === linkKey) return
   linkKey = next
   morph(linkDialog.querySelector('.link-body'), computersHTML(c))
+  // A device can go away or a linking can take over while its picker is open.
+  if (iconButton && (view || phonePair || !iconButton.isConnected || iconButton.dataset.deviceIcon !== iconPicker.dataset.for)) iconPicker.hidePopover()
   const was = linkDialog.classList.contains('linking')
   linkDialog.classList.toggle('linking', Boolean(view))
   const lv = linkDialog.querySelector('.link-view')
@@ -2163,8 +2165,78 @@ function linkHanded(slug) {
 }
 
 const LINK_CHEV = `<span class="lk-chev">${ICONS.chevron}</span>`
-// A computer's icon by its name: a MacBook is a laptop, anything else a desktop.
-const machineIcon = (name) => computerIcon(name)
+
+// One picker for the whole sheet, outside the list so discovery and status updates leave it alone.
+const iconPicker = $('#device-icons')
+const ICON_CHOICES = [...DEVICE_ICONS, '🖥️', '💻', '📱', '🎮', '🎧', '📷', '🐱', '🐶', '🦊', '🐼', '🐙', '🤖', '🚀', '⚡', '🔥', '🌙', '🌵', '🍒']
+let iconButton = null
+function deviceButton(key, name, fallback) {
+  const label = esc(`Change icon for ${name}`)
+  return `<button type="button" class="lk-ic" data-device-icon="${esc(key)}" data-default="${fallback}" data-device-name="${esc(name)}"
+    popovertarget="device-icons" aria-haspopup="dialog" aria-label="${label}" title="${label}">
+    ${deviceGlyph(deviceChoice(key) || fallback)}<span class="lk-edit" aria-hidden="true">${ICONS.edit}</span></button>`
+}
+iconPicker.addEventListener('beforetoggle', (e) => {
+  iconButton = e.newState === 'open' ? e.source : null
+  if (!iconButton) return
+  const { deviceIcon: key, deviceName, default: fallback } = iconButton.dataset
+  iconPicker.dataset.for = key
+  const saved = deviceChoice(key)
+  const selected = saved || fallback
+  const custom = !ICON_CHOICES.includes(selected)
+  iconPicker.innerHTML = `<header><b id="device-icon-title">Icon for ${esc(deviceName)}</b>
+    <button type="button" class="btn plain sm" data-icon-choice="" ${saved ? '' : 'disabled'} title="Restore the default icon">${ICONS.restart}Reset</button></header>
+    <div class="lk-options" role="group" aria-label="Icons and emoji">${ICON_CHOICES.map((value) => {
+      const label = esc(upFirst(value))
+      return `<button type="button" data-icon-choice="${esc(value)}" aria-label="${label}" title="${label}" aria-pressed="${value === selected}"
+        ${value === (custom ? fallback : selected) ? 'autofocus' : 'tabindex="-1"'}>${deviceGlyph(value)}</button>`
+    }).join('')}</div>
+    <label class="field lk-custom">${custom ? deviceGlyph(selected) : ''}
+      <input aria-label="Custom emoji" placeholder="${custom ? 'Replace emoji' : 'Type or paste an emoji'}" spellcheck="false" autocomplete="off">
+      <kbd>${ON_WINDOWS ? 'Win + .' : '⌃⌘Space'}</kbd></label>
+    <div role="alert"></div>`
+})
+linkDialog.querySelector('.link-body').addEventListener('scroll', () => {
+  if (iconButton) iconPicker.hidePopover()
+})
+function pickDeviceIcon(value) {
+  const key = iconPicker.dataset.for
+  saveDeviceChoice(key, value)
+  if (deviceChoice(key) !== value) {
+    iconPicker.querySelector('[role=alert]').textContent = "Couldn't save this icon."
+    return
+  }
+  iconPicker.hidePopover()
+  linkKey = ''
+  drawComputers(state)
+  if (key.startsWith('phone.')) return
+  drawFoot(state)
+  workspaces.render(state)
+  usage.render(state)
+}
+iconPicker.addEventListener('click', (e) => {
+  const choice = e.target.closest('[data-icon-choice]')
+  if (choice) pickDeviceIcon(choice.dataset.iconChoice)
+})
+iconPicker.addEventListener('input', (e) => {
+  if (e.isComposing) return
+  const text = e.target.value.trim()
+  const emoji = deviceEmoji(text)
+  if (emoji) return pickDeviceIcon(emoji)
+  iconPicker.querySelector('[role=alert]').textContent = text ? 'Enter a single emoji.' : ''
+  if (text) e.target.select()
+})
+iconPicker.addEventListener('keydown', (e) => {
+  if (!e.target.matches('.lk-options button')) return
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -6, ArrowDown: 6 }[e.key]
+  if (!step) return
+  e.preventDefault()
+  const buttons = [...iconPicker.querySelectorAll('.lk-options button')]
+  const next = buttons[(buttons.indexOf(e.target) + step + buttons.length) % buttons.length]
+  e.target.tabIndex = -1
+  next.tabIndex = 0
+  next.focus()
+})
 
 // The list: macOS keeping the app off the network (when it is), your computers, Nearby, phones.
 function computersHTML({ me, links, phones, nearby }) {
@@ -2173,7 +2245,7 @@ function computersHTML({ me, links, phones, nearby }) {
   return `${blocked ? blockedHTML() : ''}
     <div class="section-label">Your computers</div>
     <div class="group-list">
-      <div class="lk-li lk-me"><span class="lk-ic">${machineIcon(me.name)}</span><div class="lk-k">
+      <div class="lk-li lk-me">${deviceButton(computerKey(''), me.name, computerShape(me.name))}<div class="lk-k">
         <input class="me-name" data-me-name value="${esc(me.name)}" spellcheck="false" aria-label="${esc(upFirst(THIS_COMPUTER))}'s name" title="Click to rename it. Linked computers see its agents as name@${esc(me.slug)}">
         <small>${upFirst(THIS_COMPUTER)} · ${plural(me.agents ?? 0, 'agent')}</small></div></div>
       ${links.map(linkHTML).join('')}
@@ -2195,12 +2267,12 @@ const blockedHTML = () => `<div class="well lk-banner" role="alert"><span class=
 function nearbyHTML(me, nearby, blocked) {
   if (nearby?.length && !blocked) {
     return `<div class="group-list">${nearby.map((n) => `<div class="lk-li lk-near">
-      <span class="lk-ic">${machineIcon(n.name)}</span>
+      <span class="lk-ic">${computerIcon(n.name)}</span>
       <span class="lk-k">${esc(n.name)}<small>${plural(n.agents, 'agent')} · ${n.address ? `at ${esc(n.address)}` : 'Computers is open there'}</small></span>
       <button class="btn primary sm" data-pair="${esc(n.id)}">${ICONS.link}Link</button></div>`).join('')}</div>`
   }
   return `<div class="well lk-find ${blocked ? 'off' : ''}">
-    <div class="lk-radar" aria-hidden="true"><i></i><i></i><span class="lk-ic">${machineIcon(me.name)}</span></div>
+    <div class="lk-radar" aria-hidden="true"><i></i><i></i><span class="lk-ic">${computerIcon(me.name, '')}</span></div>
     <div class="lk-find-k"><b>${blocked ? 'Nothing nearby can be found right now' : 'Open Computers on your other computer'}</b>
       <p>${blocked ? `Once ${PRODUCT_NAME} is allowed onto the local network, computers with Computers open show up here.` : 'It shows up here while Computers is open on both, on the same Wi-Fi.'}
       Another network, or Tailscale? <button class="lk-a" data-link-code-open>Link with a code</button></p></div>
@@ -2243,9 +2315,9 @@ function linkingHTML({ me, pairing }, view) {
     : `<span class="grow"></span><button class="btn" data-pair-cancel ${asking ? 'disabled' : ''}>Cancel</button>`
   return `<h2 class="sheet-title"><span class="h-icon">${ICONS.computers}</span>${asking && !done ? `${them} wants to link` : done ? `Linked with ${them}` : `Link with ${them}`}</h2>
     <div class="lk-pair ${done ? 'done' : failed ? 'failed' : ['asking', 'waiting', 'accepted', 'linking'].includes(stage) ? 'busy' : ''}">
-      <div class="lk-end"><span class="lk-ic">${machineIcon(me.name)}</span><b>${esc(me.name)}</b><small>${upFirst(THIS_COMPUTER)}</small></div>
+      <div class="lk-end"><span class="lk-ic">${computerIcon(me.name, '')}</span><b>${esc(me.name)}</b><small>${upFirst(THIS_COMPUTER)}</small></div>
       <div class="lk-wire" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-      <div class="lk-end"><span class="lk-ic">${machineIcon(p.name)}</span><b>${them}</b><small>${asking ? 'Asking to link' : 'Nearby'}</small></div>
+      <div class="lk-end"><span class="lk-ic">${computerIcon(p.name)}</span><b>${them}</b><small>${asking ? 'Asking to link' : 'Nearby'}</small></div>
     </div>
     ${done || failed ? `<div class="lk-result ${done ? 'ok' : 'no'}" aria-hidden="true"><span>${done ? ICONS.check : ICONS.close}</span></div>`
       : `<div class="lk-sas ${code ? '' : 'empty'}" ${code ? `aria-label="Code ${code.split('').join(' ')}"` : 'aria-hidden="true"'}>${[0, 1, 2, 3].map((i) => `<span>${code?.[i] ?? ''}</span>`).join('')}</div>`}
@@ -2315,12 +2387,14 @@ function linkHTML(l) {
   const shown = l.agents.filter((a) => !a.hidden)
   const used = shown.length
   return `<section class="lk-pc ${fresh === l.slug ? 'fresh' : ''}" data-computer="${esc(l.slug)}">
-    <button class="lk-li" data-lk-open="${esc(l.slug)}" aria-expanded="${open}">
-      <span class="lk-ic">${machineIcon(l.name)}</span>
-      <span class="lk-k">${esc(l.name)}<small title="${esc(status.tip)}"><span class="dot ${l.online ? 'working' : 'away'}"></span>${esc(status.text)}</small></span>
-      ${l.agents.length ? faceStack(shown.length ? shown : l.agents, 4) : ''}
-      ${LINK_CHEV}
-    </button>
+    <div class="lk-pc-head">
+      ${deviceButton(computerKey(l.slug), l.name, computerShape(l.name))}
+      <button class="lk-li" data-lk-open="${esc(l.slug)}" aria-expanded="${open}">
+        <span class="lk-k">${esc(l.name)}<small title="${esc(status.tip)}"><span class="dot ${l.online ? 'working' : 'away'}"></span>${esc(status.text)}</small></span>
+        ${l.agents.length ? faceStack(shown.length ? shown : l.agents, 4) : ''}
+        ${LINK_CHEV}
+      </button>
+    </div>
     ${open ? `<div class="lk-body">
       ${fresh === l.slug ? `<p><b>Pick which of ${esc(l.name)}'s agents to use here.</b> The rest keep running there. Move one here to run it on ${THIS_COMPUTER} instead.</p>` : ''}
       ${l.agents.length ? `<ul class="lk-agents">${l.agents.map((a) => `
@@ -2359,7 +2433,7 @@ function phoneHTML(d) {
   const kind = { ios: 'iPhone', android: 'Android' }[d.platform] ?? 'Phone'
   const seen = d.online ? 'Connected' : phoneDay(d.seen) === 'today' ? `Seen at ${new Date(d.seen).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `Seen ${phoneDay(d.seen)}`
   return `<div class="lk-li lk-phone ${d.id === phoneFresh ? 'fresh' : ''}" data-phone="${esc(d.id)}">
-    <span class="lk-ic">${ICONS.phone}</span>
+    ${deviceButton(`phone.${d.id}`, d.name, 'phone')}
     <span class="lk-k">${esc(d.name)}<small>${kind}${d.app ? ` · ${PRODUCT_NAME} ${esc(d.app)}` : ''} · paired ${phoneDay(d.paired)}</small></span>
     <span class="ph-seen"><span class="dot ${d.online ? 'working' : 'away'}"></span>${seen}</span>
     <button class="btn sm" data-phone-remove="${esc(d.id)}">Remove</button>
@@ -2378,7 +2452,10 @@ async function phoneAction(t) {
   if (t.closest('[data-phone-add]')) return openPairing()
   const remove = t.closest('[data-phone-remove]')?.dataset.phoneRemove
   const phone = remove && state.computers.phones.devices.find((d) => d.id === remove)
-  if (phone && confirm(`Remove ${phone.name}? It can't reach ${THIS_COMPUTER} any more, until you pair it again.`)) await clique.call('phones', 'revoke', remove)
+  if (phone && confirm(`Remove ${phone.name}? It can't reach ${THIS_COMPUTER} any more, until you pair it again.`)) {
+    await clique.call('phones', 'revoke', remove)
+    saveDeviceChoice(`phone.${remove}`, '')
+  }
 }
 
 // The QR card: as big as the window leaves room for, high in the dialog so the phone looks straight at it. The code's
@@ -2540,6 +2617,12 @@ function linkBack() {
 linkDialog.addEventListener('click', async (e) => {
   const t = e.target
   if (t.closest('[data-close]') || t === linkDialog) return linkDialog.close()
+  // Each button toggles the same popover. Put it away before a different button opens it in its new spot.
+  const device = t.closest('[data-device-icon]')
+  if (device) {
+    if (iconButton && device !== iconButton) iconPicker.hidePopover()
+    return
+  }
   const linked = (slug) => state.computers.links.find((l) => l.slug === slug)
   const fail = (text) => {
     linkErr = text
@@ -2600,7 +2683,10 @@ linkDialog.addEventListener('click', async (e) => {
       }
     }
     const forget = t.closest('[data-forget]')?.dataset.forget
-    if (forget && confirm(`Forget ${linked(forget)?.name}? Its agents disappear from here (they keep running there). Link it again any time.`)) await clique.call('link', 'forget', forget)
+    if (forget && confirm(`Forget ${linked(forget)?.name}? Its agents disappear from here (they keep running there). Link it again any time.`)) {
+      await clique.call('link', 'forget', forget)
+      saveDeviceChoice(computerKey(forget), '')
+    }
     const all = t.closest('[data-use-all]')?.dataset.useAll
     const none = t.closest('[data-use-none]')?.dataset.useNone
     if (all || none) await clique.call('link', 'hide', linked(all || none).agents.map((a) => a.name), Boolean(none))
@@ -2609,7 +2695,7 @@ linkDialog.addEventListener('click', async (e) => {
       const name = move.dataset.move
       const from = state.agents.find((a) => a.name === name)?.home ?? ''
       const places = cliqueGroups(state).filter((g) => g.key !== from)
-      popMenu(move, [{ head: 'Move to' }, ...places.map((g) => ({ label: g.name, icon: g.here ? ICONS.desktop : ICONS.laptop, act: g.key || ':here', disabled: !g.online, hint: g.here ? THIS_COMPUTER : g.online ? '' : 'offline' }))], (home) => {
+      popMenu(move, [{ head: 'Move to' }, ...places.map((g) => ({ label: g.name, icon: computerIcon(g.name, g.key), act: g.key || ':here', disabled: !g.online, hint: g.here ? THIS_COMPUTER : g.online ? '' : 'offline' }))], (home) => {
         linkDialog.close()
         moveSheet(name, home === ':here' ? '' : home)
       })
@@ -2647,6 +2733,7 @@ linkDialog.addEventListener('keydown', (e) => e.key === 'Escape' && inTakeover()
 linkDialog.addEventListener('cancel', (e) => inTakeover() && (e.preventDefault(), takeoverBack()))
 // Closing the sheet ends the phone pairing, stops Nearby (which cancels a linking under way, and says no to one asking)
 linkDialog.addEventListener('close', () => {
+  if (iconButton) iconPicker.hidePopover()
   closePairing()
   clearInterval(discoverTick)
   discoverTick = null
@@ -2677,9 +2764,9 @@ async function moveSheet(name, home) {
   moveDialog.querySelector('.mv-body').innerHTML = `
     <h2 class="sheet-title">Move ${who} to ${esc(to.name)}</h2>
     <div class="mv-route" style="--c:${agentColor(a)}">
-      <span class="mv-pc">${from.here ? ICONS.desktop : ICONS.laptop}<b>${esc(from.name)}</b></span>
+      <span class="mv-pc">${computerIcon(from.name, from.key)}<b>${esc(from.name)}</b></span>
       <span class="mv-path"><i></i><span class="mv-av">${avatarHTML(a, { size: 46 })}</span><i></i></span>
-      <span class="mv-pc to">${to.here ? ICONS.desktop : ICONS.laptop}<b>${esc(to.name)}</b></span>
+      <span class="mv-pc to">${computerIcon(to.name, to.key)}<b>${esc(to.name)}</b></span>
     </div>
     <label class="mv-folder"><span>Folder on ${esc(to.name)}</span>
       <span class="mv-field field"><input data-mv-folder value="${esc(moving.folder)}" spellcheck="false" autocomplete="off">${to.here ? '<button class="btn" data-mv-pick>Choose…</button>' : ''}</span>
