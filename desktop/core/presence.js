@@ -35,9 +35,13 @@ export function monitorPresence(clique, monitor, file) {
   let asleep = false
   function sample() {
     const now = Date.now()
+    const wasHere = Boolean(clique.presentUntil)
+    const wasActive = history.active
     const here = !locked && !asleep && monitor.getSystemIdleTime() < 300
     clique.presentUntil = here ? now + 90000 : 0
     const linked = [...clique.links.values()].some((l) => l.peer && l.state?.presentUntil > now && l.state.presentUntil <= now + 120000)
+    // While away there is no interval to extend or heartbeat to renew.
+    if (!here && !linked && wasActive === false && history.since >= now - RETAIN) return
     clique.presence = recordPresence(history, now, here || linked)
     try {
       replaceFile(file, JSON.stringify({ since: history.since, intervals: history.intervals }))
@@ -50,5 +54,5 @@ export function monitorPresence(clique, monitor, file) {
   monitor.on('suspend', () => { asleep = true; sample() })
   monitor.on('resume', () => { asleep = false; sample() })
   sample()
-  setInterval(sample, MINUTE).unref()
+  return setInterval(sample, MINUTE).unref()
 }

@@ -37,12 +37,27 @@ export function reviewTicket(t, dir) {
   return { ...t, ...(pulls.length && { reviewPulls: pulls }), ...(files.size && { reviewFiles: [...files.values()], reviewText: cleaned }) }
 }
 
+// Several PRs can be linked from the same report. Share discovery between those reads and
+// nearby reviews, but invalidate when the workspace changes or a scan fails.
+const scans = new WeakMap()
+function reviewRepos(pulls, folder, others) {
+  const key = JSON.stringify([folder, others])
+  const last = scans.get(pulls)
+  if (last?.key === key && last.expires > Date.now()) return last.repos
+  const repos = Promise.resolve(pulls.discover(folder, others))
+  scans.set(pulls, { key, repos, expires: Date.now() + 30000 })
+  repos.catch(() => {
+    if (scans.get(pulls)?.repos === repos) scans.delete(pulls)
+  })
+  return repos
+}
+
 // This read path also handles closed or merged requests. It never refreshes the PR inbox,
 // updates task status, or relaxes the open-head checks required for comments and merges.
 export async function readReviewPull(pulls, t, url, folder, others) {
   const ref = pullLinks(t).find((p) => p.url === url)
   if (!ref) throw new Error('This link changed. Reopen the review.')
-  const repo = (await pulls.discover(folder, others)).find((r) => r.host === 'github.com' && r.name.toLowerCase() === ref.name.toLowerCase())
+  const repo = (await reviewRepos(pulls, folder, others)).find((r) => r.host === 'github.com' && r.name.toLowerCase() === ref.name.toLowerCase())
   if (!repo) throw new Error('This repository is outside the workspace.')
   const forge = pulls.forge(repo)
   const [info, diff] = await Promise.all([forge.reviewInfo(ref.number), forge.readFiles(ref.number)])

@@ -2930,7 +2930,7 @@ export class Hub extends EventEmitter {
         // the task this turn is for (see taskFor): what it answers says so; one you typed in its terminal is its
         // conversation's. The turn's time is that task's (CLIque typing the prompt already counted as the turn's start).
         // Something typed into a turn that's under way (your "continue" after an API error) is still that turn's.
-        if (taken || a.taskNow === undefined || (a.status !== 'working' && a.status !== 'waiting')) a.taskNow = this.taskFor(a, taken ? (a.serving ?? []) : [])
+        if (taken || a.taskNow === undefined || (a.status !== 'working' && a.status !== 'waiting')) this.startTaskTurn(a, taken ? (a.serving ?? []) : [])
         this.watchTree(a, e.cwd) // (a turn on a task: its folder's working tree, as it stands before the turn touches it)
         this.readCodexContext(a, e)
         return this.setStatus(a, 'working')
@@ -3604,7 +3604,9 @@ export class Hub extends EventEmitter {
       Object.assign(a, { status, since: now })
       // taskNow: the task its turn is for ({ id, kind }), null when it's for none, undefined between turns
       if (status === 'working' || status === 'waiting') {
-        if (a.taskNow === undefined) a.taskNow = this.taskFor(a) // a turn that began without a prompt of CLIque's: its conversation's task
+        // A submitted prompt may still be queued in the terminal. Wait for pickup before
+        // starting a new task. A turn with no prompt belongs to the conversation.
+        if (a.taskNow === undefined && !a.expect) this.startTaskTurn(a)
       } else if (a.taskNow !== undefined) {
         a.taskLast = a.taskNow // its turn is over (what it spent in it can still be reported: see addSpend)
         a.taskNow = undefined
@@ -5326,12 +5328,16 @@ export class Hub extends EventEmitter {
     const id = m ? (m.ticket ?? m.forTask) : this.convos[a.name]?.ticket
     const t = typeof id === 'number' ? this.tickets.all.find((x) => x.id === id) : null
     if (!t || t.status === 'done' || (!m && !['new', 'fixing'].includes(t.status))) return null
-    if (t.status === 'new' && !m?.triage && !a.system) {
-      const by = this.baseOf(a.name)
-      t.fixer = by
-      this.tickets.move(t.id, 'fixing', by, 'started on it')
-    }
     return { id: t.id, kind: m?.triage ? 'triage' : 'work' }
+  }
+
+  startTaskTurn(a, msgs) {
+    a.taskNow = this.taskFor(a, msgs)
+    if (a.system || a.taskNow?.kind !== 'work') return
+    const t = this.tickets.get(a.taskNow.id)
+    if (t.status !== 'new') return
+    t.fixer = this.baseOf(a.name)
+    this.tickets.move(t.id, 'fixing', t.fixer, 'started on it')
   }
 
   // An agent was working (or waiting on you) from `from` to `to`: if its turn is for a task, that's the task's time.
@@ -5357,7 +5363,10 @@ export class Hub extends EventEmitter {
     addStep(t, a.name, text, ms)
     const cwd = expand(a.cwd)
     for (const file of editedFiles(e, cwd).values()) addFile(t, inFolder(file, cwd))
-    if (isCheck(e)) addCheck(t, a.name, text, ms, e)
+    if (isCheck(e)) {
+      const command = e.tool_input.command ?? e.tool_input.cmd
+      addCheck(t, a.name, `${e.tool_name} · ${Array.isArray(command) ? command.join(' ') : command}`, ms, e)
+    }
     // where the step ran: a worktree it moved into is the task's too, and the commit a shell command left it on is
     // written down in case the worktree is gone by the end of the turn (core/changes.js)
     this.watchTree(a, e.cwd)
@@ -5929,7 +5938,7 @@ export class Hub extends EventEmitter {
     // A direct hand-off can name the task without the sender ever having been dispatched on it.
     // Do not infer a local task from a PR number, an answer, or a message from another computer.
     if (e.kind === 'msg' && e.ticket === undefined && e.forTask === undefined && !e.answers && this.agents.has(e.from) && this.agents.has(e.to)) {
-      const ref = /\btask\s+#(\d+)\b(?!@)/i.exec(e.text)
+      const ref = /^\s*(?:please\s+)?(?:(?:take|build|fix|review|work on|pick up)\s+)?task\s+#(\d+)\b(?!@|\s+(?:can wait|is on hold|is blocked)\b)/i.exec(e.text)
       const named = ref && this.tickets.all.find((t) => t.id === Number(ref[1]) && ['new', 'fixing'].includes(t.status))
       if (named) e.forTask = named.id
     }

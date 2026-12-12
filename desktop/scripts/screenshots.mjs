@@ -406,8 +406,8 @@ const SHOTS = {
         if (action !== 'task' || op !== 'reviewPull') return call(action, op, key, arg)
         if (key === '5') return new Promise((_, reject) => window.__rejectRead = () => reject(new Error('Check your connection and try again.')))
         return Promise.resolve({ ...ref, state:'MERGED', additions:408, deletions:14, more:0, checks:[], files:[
-          ['core/changes.js', 40, 0], ['core/hub.js', 96, 10], ['core/tasktime.js', 8, 0], ['core/tickets.js', 20, 2], ['scripts/screenshot-preload.cjs', 3, 0],
-          ['scripts/screenshots.mjs', 5, 0], ['test/task-review.test.js', 231, 0], ['ui/review.js', 3, 2], ['ui/tasks.css', 2, 0]
+          ['core/changes.js', 39, 1], ['core/hub.js', 96, 10], ['core/tasktime.js', 8, 0], ['core/tickets.js', 20, 2], ['scripts/screenshot-preload.cjs', 3, 0],
+          ['scripts/screenshots.mjs', 5, 0], ['test/task-review.test.js', 231, 0], ['ui/review.js', 4, 1], ['ui/tasks.css', 2, 0]
         ].map(([file, added, removed]) => ({file:'desktop/' + file, added, removed, hunks:[]})) })
       }
       window.__showDemo = () => {

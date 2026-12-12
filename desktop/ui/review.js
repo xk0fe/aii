@@ -7,7 +7,7 @@ const rvKey = (k) => `<kbd class="rv-kbd">${k}</kbd>`
 const rvLink = (e) => openLink(e)
 const rvTitle = (t) => t.short || t.title.replace(/^(?:systematic|verify the claim|bug|feature|task)\s*:\s*(?=\S+\s+\S+\s+\S+)/i, '')
 const rvToggle = (id, open, title, close = 'Show less') =>
-  `<button class="link rv-toggle" data-rv-toggle="${id}" aria-controls="rv-${id}" aria-expanded="${open}">${open ? close : title} ${ICONS.chevron}</button>`
+  `<button class="link rv-toggle" data-rv-toggle="${id}" aria-controls="rv-${id}" aria-expanded="${Boolean(open)}">${open ? close : title} ${ICONS.chevron}</button>`
 
 function rvStatus(t, x, long = false) {
   if (t.status === 'check') return `ready ${tookText(Date.now() - (x?.reportedAt ?? t.updated))} ago`
@@ -73,7 +73,7 @@ function rvTimeHTML(t, x, agentOf, open) {
   const strip = `<span class="rv-strip" role="img" aria-label="${esc(label)}">${segments}${marker}</span>`
   return `<section class="rv-sec rv-time"><h5 class="section-label">Time</h5>
     ${!worked ? `<p class="rv-none">${missed}</p>` : ''}
-    ${segments || marker ? details ? `<button class="rv-chart" data-rv-toggle="time" aria-controls="rv-time" aria-expanded="${open}">${strip}</button>` : strip : ''}
+    ${segments || marker ? details ? `<button class="rv-chart" data-rv-toggle="time" aria-controls="rv-time" aria-expanded="${Boolean(open)}">${strip}</button>` : strip : ''}
     <div class="rv-legend" title="${esc(estimate)}">${detail}${absent ? `<span>${detail ? ' · ' : ''}${absent}</span>` : ''}</div>
     ${details ? `${rvToggle('time', open, 'Show time details')}<div id="rv-time" ${open ? '' : 'hidden'}>
     ${x?.agents.length ? rvLanes(t, x, agentOf) : ''}
@@ -203,7 +203,7 @@ function rvResult(t, x, open, files) {
   const busy = !['check', 'done'].includes(t.status)
   const { line, rest } = rvReport(x.question ? x.question.text : busy ? t.log?.findLast((l) => l.kind === 'note' || l.note)?.text : t.fix)
   const lead = x.question ? 'Has a question' : busy ? 'Working on it' : x?.rounds ? 'Done again' : 'Done'
-  const details = rest || (!busy && t.unchecked)
+  const details = line && (rest || (!busy && t.unchecked))
   return `<section class="rv-sec rv-result"><h5 class="section-label">Result</h5>
     <p class="rv-lead${!line && !busy ? ' muted' : ''}">${line ? `<strong>${lead}:</strong> ${esc(line)}` : busy ? 'Working on it.' : 'No report was written.'}</p>
     ${x.pulls.length ? `<div class="rv-chips">${x.pulls.map(rvChip).join('')}</div>` : ''}
@@ -214,9 +214,12 @@ function rvResult(t, x, open, files) {
 
 function rvRequest(t, files, open) {
   let text = (t.by?.split('@')[0] === 'you' && t.report || t.body || '').trim()
-  if (text.startsWith(t.title)) text = text.slice(t.title.length).trim()
+  const untitled = (s) => t.title && s.startsWith(t.title) && /^(?:$|[\s:–—-])/.test(s.slice(t.title.length))
+    ? s.slice(t.title.length).replace(/^\s*[:–—-]?\s*/, '') : s
+  text = untitled(text)
   text = text.replace(/^User(?: said)?:\s*/i, '').replace(/^['"“‘]([\s\S]*?)['"”’](?=\.?(?:\s+(?:Problems seen|Fix):|$))/, '$1')
     .replace(/\s*\((\d+)\)\s+/g, '\n$1. ').trim()
+  text = untitled(text)
   const summary = t.summary || text
   if (!text && !summary && !files.length) return ''
   return `<section class="rv-sec rv-request"><h5 class="section-label">You asked</h5>

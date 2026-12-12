@@ -88,6 +88,27 @@ app.whenReady().then(async () => {
     await js(`window.__cliqueState.tasks.tickets.find((t) => t.id === 5).fix += ' See [the notes](https://example.com/dark-mode).'; window.__cliqueEmit('state', window.__cliqueState); await wait(200); q('.rv-say a[href]').click(); await wait(100)`)
     check('a link in what came back opens in your browser, and the review stays where it is', await js(`return [opened, current(), mode()]`), [['https://example.com/dark-mode'], '5', 'review'])
 
+    // Review thumbnails have no intrinsic size until their image loads.
+    await js(`const s = window.__cliqueState, t = s.tasks.tickets.find((x) => x.id === 5)
+      const image = (n) => decodeURIComponent(new URL('../../docs/images/' + n + '.webp', location.href).pathname).replace(/^\\/(?=[A-Za-z]:)/, '')
+      t.shown = ['canvas-light','canvas-dark','cover-light','cover-dark','review-light','review-dark'].map((n, i) => ({ kind: 'image', path: image(n), name: 'image ' + i }))
+      t.images = [image('tasks-light')]
+      window.__cliqueEmit('state', s); await wait(200)`)
+    check('both galleries are visible, with four result images and a fifth button', await js(`
+      const tiles = [...document.querySelectorAll('.rv-result .rv-tile')]
+      return [tiles.length, tiles[0].offsetHeight, tiles[0].offsetWidth > 80, tiles[4].textContent,
+        q('.rv-request .rv-tile').offsetHeight, q('.rv-request .rv-tile').offsetWidth > 80,
+        !q('.rv [aria-expanded=undefined]')]`), [5, 140, true, '+2', 96, true, true])
+    await js(`q('.rv-more').focus()`)
+    await key('Enter', { text: '\r' })
+    check('Enter opens the viewer on image five', await js(`return q('.fxv .fx-name')?.textContent`), 'image 4')
+    await key('Right')
+    check('the right arrow advances in the viewer', await js(`return q('.fxv .fx-name')?.textContent`), 'image 5')
+    await key('Escape')
+    check('closing the viewer restores focus and keeps the receipt', await js(`return [document.activeElement === q('.rv-more'), mode(), current()]`), [true, 'review', '5'])
+    await js(`const s = window.__cliqueState, t = s.tasks.tickets.find((x) => x.id === 5)
+      t.shown = []; t.images = []; window.__cliqueEmit('state', s); await wait()`)
+
     // ---- the keyboard ----
     await key('j')
     check('J is the next one', await js(`return [current(), title()]`), ['4', 'Totals round wrong with 3 items'])

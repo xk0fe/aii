@@ -29,6 +29,12 @@ export function checkResult(e) {
     }
     const timing = /^duration_ms:\s*([\d.]+)/.exec(line)
     if (timing && current) current.ms = Number(timing[1])
+    const mocha = /^(\d+) (passing|failing)\b/.exec(line)
+    if (mocha) {
+      if (mocha[2] === 'passing') passed = Number(mocha[1])
+      else failed = Number(mocha[1])
+      continue
+    }
     const summary = /^(?:#|ℹ)\s*(pass|fail|duration_ms)\s+([\d.]+)/.exec(line)
     if (summary) {
       if (summary[1] === 'pass') passed = Number(summary[2])
@@ -48,12 +54,16 @@ export function checkResult(e) {
       if (details.length < 6) details.push(line.slice(0, 200))
     }
   }
+  // A few individual successes do not prove that a run completed.
+  const success = code === 0 || passed > 0 || (/\bgo test\b/.test(command) && /^ok\s+\S+\s+(?:[\d.]+s|\(cached\))/m.test(output))
   if (tests.length) {
     failed ??= tests.filter((t) => !t.ok).length
     passed ??= tests.filter((t) => t.ok).length
   }
-  const broken = r.interrupted || r.is_error || Number(code) > 0 || failed > 0 || /^FAIL\s/m.test(output)
-  const ok = broken ? false : code === 0 || r.interrupted === false || passed > 0 ? true : null
+  const badExit = Number.isFinite(Number(code)) && Number(code) !== 0
+  const broken = r.interrupted || r.is_error || badExit || failed > 0 ||
+    /^(?:FAIL\b|npm (?:ERR!|error)\s|Error: Cannot find module)/im.test(output)
+  const ok = broken ? false : success ? true : null
   const result = { name, ok, passed, failed, status: ok === null ? 'unknown' : ok ? 'passed' : 'failed' }
   if (duration > 0) result.ms = Math.round(duration)
   if (tests.length) {

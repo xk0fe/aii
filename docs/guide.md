@@ -295,19 +295,19 @@ Handing an agent task after task fills one conversation with unrelated work, and
 
    **A task that stalls.** Sometimes a turn ends with the task half done ("I'll take the screenshots once it settles") and nothing calls the agent back. When the agent on a task has been idle for 10 minutes with nothing queued, nothing it's waiting on and no word on the task, CLIque reminds it once: carry on, or say what's in the way with `clique task note`. If it stops again without finishing, if its last reply asked you something, or if no conversation is on the task any more, you get one line in the chat and a notification, and the card says **stalled**. Something it left running in the background (a build) gives it 30 minutes. Set `"stallMinutes"` in `config.json` to change the wait, or `0` to turn this off.
 
-4. **Review.** Finished tasks land in **Review**, and you get a notification. Click one (or the receipt in the view switch, or press `R`) to open **the review**: the tasks waiting for you, the one that has waited longest first, then the ones that landed. Each opens with its receipts:
+4. **Review.** Open a finished task or press `R` on the board. **Needs you** lists reports ready for review and questions you can answer. **Under way** lists work already handed off. **Landed** shows the last 12 completed tasks. Each row shows recorded working time when available. Edit a long title for the queue in **Details**.
 
-   - **Who was on it.** Several agents can be: its owner, a clone, a teammate it asked or handed a part to, the triage agent. Each has a row with its own time, on the same scale as the task.
-   - **Where the time went**, from the moment it was added: waiting to start, triage, in the queue, working, waiting on you, between turns, waiting for review. The time that waited on you is in Berry, because that's the part you can shorten. Under it are the longest steps: a test run, a helper, a question that sat.
-   - **What you asked for** beside **what came back**; **what changed** (the files, and how many lines); **how it was checked** (the agent's own words, from `clique task done … --checked "…"`, and the tests and builds CLIque saw run); and **what it took** (tokens, helpers, questions, times sent back).
+   - **Result** leads with the outcome and links to pull requests. Open a thumbnail to enlarge it, use the arrow keys to step through the gallery and press `Esc` to return. **Show details** reveals the rest of the report.
+   - **Checks** shows CI results, tests the agent ran and anything the agent left unchecked. Expand a test run to see failures first. When only a written report is available, it appears here.
+   - **Changes** lists files from linked GitHub pull requests in this workspace, including merged requests. If CLIque can't read those files, it shows the changes it recorded locally. A Git estimate can include other work in the same folder and is labeled as an estimate.
+   - **You asked** shows the request and its attachments. Open **Show full request** to read the rest.
+   - **Time** counts overlapping work once. **Queued** includes gaps between turns. **Waited for you** counts questions and review time while you're active on this computer or a connected one. A hatched break marks away time or a shortened wait. The numbers beside the bar show the actual durations. **Show time details** expands each agent's work, long steps and recorded costs.
 
-   **What changed, line by line.** A task that changed files has a second view beside its receipt: press `D`, switch to **What changed** under its title, or click a file in the receipt's list (it opens at that file). Each file shows as it was before the task first touched it against how the task left it: the lines that went in red, the lines that came in green, numbered both ways, with a few unchanged lines around each change. Click a file's header to fold it; a long diff opens with its later files folded. **Accept** and **Send back** work from there too, and `D` or `Esc` goes back to the receipt.
+   CLIque samples whether you're active once a minute. Locking the screen, sleeping or going five minutes without input counts as away. It stores merged presence intervals for 30 days in `~/.clique/presence.json`. Linked computers exchange a short-lived presence signal. For earlier reviews, CLIque estimates up to 30 minutes per review wait. A task with no recorded work says so.
 
-   It shows what the task did, not what git's history says: uncommitted, committed, on another branch or in a worktree the agent made, it's the same diff. CLIque knows a task's files two ways. An agent's file tools ask CLIque before they write, and the file is copied as it stands right then. For what an agent changes from the shell (a heredoc, `sed -i`, a formatter, a generator), CLIque writes down where the folder's git working tree stands as the task's first turn begins (its commit, and a copy of every file that already differs from it, so your own uncommitted work is never taken for the task's), and when a turn ends it asks git what differs now. Only git's read commands run, and nothing in your repository is touched. The first copy stays through every round of **Send back**, so a task sent back twice still shows everything it changed. While a task is under way it shows its files as they stand right now. The receipt's list says what came and went in each file (`+7 −1`) once a turn on the task has ended.
+   **What changed** (`D`) opens the diff. Click a file in the receipt to go straight to it. Click a file's header to fold it. Press `D` or `Esc` to return. A Git estimate can list a file without a saved patch.
 
-   **Accept** (`A`) lands it and brings up the next one. **Send back** (`S`, write what's missing, Enter) returns it with your note, into the same conversation, so the agent keeps everything it tried. `J` and `K` step through the list, **Details** opens the task's description, notes and history, and `Esc` goes back to the board. At the foot of the list, **Where the time goes** adds up the last tasks that landed: how long a task takes, and how much of that waited on you.
-
-   Time is kept from the version that has the review on: a task worked on before says so. An agent on a linked computer isn't timed yet: its task shows how long it was under way, not who did what.
+   **Accept** (`A`) lands the task. **Send back** (`S`, write what's missing, Enter) returns it with your note. **Answer** takes you to the agent's conversation when there's a question. `J` and `K` step through the queue, **Details** opens the description and history, and `Esc` returns to the board.
 
 **Board or list**, filtered by kind, by owner (their creatures above the board) or by search. **Done** folds into a slim column; click it to open. Open a task to change its status, priority, kind or owner from their menus, edit the title and description (Markdown), add attachments and notes, mark it the same as another task, and follow everything that happened to it. The chat shows each step as one line; click it to open the task. Tasks added on a linked computer show up too, marked with that computer.
 
@@ -318,11 +318,11 @@ Agents can use the board themselves:
 ```
 clique task list                    open tasks
 clique task show <n>                one task in full: details, screenshots, notes
-clique task done <n> "..."          what was done (or what was wrong), how it was checked
+clique task done <n> "outcome" --checked "what you tried" [--unchecked "what remains"]
 clique task note <n> "..."          a finding (unclear, can't reproduce, a clue)
 clique task decline <n> "..."       not mine: it goes to the next owner by area, or back to you
-clique task add "title" "..."       a new task (--kind bug|feature|task, --priority, --owner)
-clique task triage <n> --owner <name> --priority <urgent|high|medium|low> [--kind] [--title "..."] [--details "..."]
+clique task add "title" "..."       a new task (--kind bug|feature|task, --priority, --owner, --short, --summary)
+clique task triage <n> --owner <name> --priority <urgent|high|medium|low> [--kind] [--title "..."] [--short "..."] [--summary "..."] [--details "..."]
 clique task dup <n> <original>      the same as another task
 ```
 

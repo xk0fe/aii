@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import path from 'node:path'
-import { recordPresence } from '../core/presence.js'
+import os from 'node:os'
+import { EventEmitter } from 'node:events'
+import { monitorPresence, recordPresence } from '../core/presence.js'
 import { checkResult } from '../core/taskchecks.js'
 import { reviewTicket, readReviewPull } from '../core/taskreview.js'
 import { Forge } from '../core/repos.js'
@@ -15,6 +17,38 @@ test('presence merges adjacent samples, stops at lock, bounds gaps and prunes ol
   assert.deepEqual(h.intervals, [[0, 2 * minute], [5 * minute, 6 * minute]])
   recordPresence(h, 31 * 86400000, false)
   assert.deepEqual(h.intervals, [])
+})
+
+test('presence tracks idle, lock, suspend and linked activity without sharing interval history', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clique-presence-'))
+  const monitor = new EventEmitter()
+  let idle = 299
+  monitor.getSystemIdleTime = () => idle
+  const peer = { peer: {}, state: {} }
+  const clique = { links: new Map([['remote', peer]]), changed() {}, pushComputer() {} }
+  const file = path.join(dir, 'presence.json')
+  const timer = monitorPresence(clique, monitor, file)
+  t.after(() => { clearInterval(timer); fs.rmSync(dir, { recursive: true, force: true }) })
+  assert.equal(clique.presence.active, true)
+  monitor.emit('lock-screen')
+  assert.equal(clique.presentUntil, 0)
+  assert.equal(clique.presence.active, false)
+  monitor.emit('suspend')
+  monitor.emit('unlock-screen')
+  assert.equal(clique.presence.active, false)
+  monitor.emit('resume')
+  assert.equal(clique.presence.active, true)
+  idle = 300
+  monitor.emit('resume')
+  assert.equal(clique.presence.active, false)
+  peer.state.presentUntil = Date.now() + 90000
+  monitor.emit('lock-screen')
+  assert.equal(clique.presence.active, true)
+  assert.equal(clique.presentUntil, 0, 'a linked signal is never echoed back as our own')
+  peer.peer = null
+  monitor.emit('unlock-screen')
+  assert.equal(clique.presence.active, false)
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8'))), ['since', 'intervals'])
 })
 
 const parse = (command, stdout, extra) => checkResult({ tool_input: { command }, tool_response: { stdout, ...extra } })
@@ -37,7 +71,11 @@ test('runner formats and unknown outcomes do not turn failures into passes', () 
   }
   const go = parse('go test ./...', '--- PASS: Good (0.02s)\n--- FAIL: Bad (0.33s)\nFAIL')
   assert.deepEqual([go.status, go.tests[0].name, go.tests[0].ms], ['failed', 'Bad', 330])
-  assert.equal(parse('npm test', '').status, 'unknown')
+  for (const [out, status] of [
+    ['', 'unknown'], ['ok 1 - one test', 'unknown'], ['npm ERR! Test failed.', 'failed'],
+    ['Error: Cannot find module', 'failed'], ['12 passing (30ms)\n3 failing', 'failed'], ['12 passing (30ms)', 'passed'],
+  ]) assert.equal(parse('npm test', out, { interrupted: false }).status, status, out)
+  assert.equal(parse('go test ./...', 'ok  acme/menu  0.092s').status, 'passed')
   assert.equal(parse('npm test', '# pass 10', { exitCode: 1 }).status, 'failed')
 })
 
@@ -62,11 +100,16 @@ test('a merged GitHub PR supplies the patch and CI, while mutation checks still 
     if (args[3].includes('/files?')) return JSON.stringify([{ filename: 'menu.js', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-old\n+new' }])
     return JSON.stringify({ state: 'closed' })
   })
-  const pulls = { discover: async () => [repo], forge: () => forge }
+  let scans = 0
+  const pulls = { discover: async () => { scans++; return [repo] }, forge: () => forge }
   const t = { fix: `Menu opens. [PR #159](${url})`, log: [{ text: url }] }
   const p = await readReviewPull(pulls, t, url)
   assert.equal(p.files[0].hunks[0].lines[1][1], 'new')
   assert.equal(p.state, 'MERGED')
+  await readReviewPull(pulls, t, url)
+  assert.equal(scans, 1)
+  await readReviewPull(pulls, t, url, 'different')
+  assert.equal(scans, 2)
   assert.deepEqual(p.checks.map((c) => [c.status, c.ms]), [['passed', 3000], ['failed', null]])
   await assert.rejects(() => forge.verify({ number: 159 }), /changed/)
   await assert.rejects(() => readReviewPull(pulls, t, url + '2'), /link changed/)

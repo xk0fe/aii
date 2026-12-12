@@ -75,8 +75,9 @@ export function addFile(t, file) {
 // A check CLIque saw run on the task (a test run, a build, a lint): the last few, the latest run of each command.
 export function addCheck(t, who, text, ms, event) {
   const time = timeOf(t)
+  text = String(text).slice(0, 120)
   const checks = (time.checks ??= []).filter((c) => c.text !== text)
-  checks.push({ w: who, ms: Math.round(ms), text: String(text).slice(0, 120), at: Date.now(), ...(event && checkResult(event)) })
+  checks.push({ w: who, ms: Math.round(ms), text, at: Date.now(), ...(event && checkResult(event)) })
   time.checks = checks.slice(-CHECK_CAP)
 }
 
