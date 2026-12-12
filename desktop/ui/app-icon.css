@@ -1,0 +1,28 @@
+/* Native radio groups keep Tab and arrow-key navigation, including under a second sheet. */
+#app-icon { width: 614px; }
+#app-icon .ai-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: center; gap: 24px; padding: 20px 2px 4px; }
+#app-icon figure { margin: 0; text-align: center; }
+#app-icon figcaption { color: var(--fg2); font-size: var(--t-small); margin-top: 2px; }
+#app-icon img { display: block; object-fit: contain; pointer-events: none; }
+#app-icon .ai-preview { width: 180px; height: 180px; }
+#app-icon .ai-options { display: grid; gap: 18px; }
+#app-icon fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
+#app-icon legend { padding: 0; }
+#app-icon [data-color] { margin-left: 4px; }
+#app-icon fieldset > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+#app-icon label { cursor: pointer; position: relative; }
+#app-icon label > input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+#app-icon label > span { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px; padding: 6px 0; border-radius: var(--r-control); font-size: var(--t-small); font-weight: 500; color: var(--fg2); transition: background var(--t-quick), color var(--t-quick), box-shadow var(--t-quick); }
+#app-icon .ai-colors img { width: 38px; height: 38px; }
+#app-icon .ai-textures img { width: 58px; height: 58px; }
+#app-icon .ai-textures span { padding: 3px 0 8px; gap: 0; background: var(--surface-2); }
+#app-icon .ai-letters span { height: 34px; font: 600 16px/1 Fredoka, var(--ui); background: var(--surface-2); }
+#app-icon label:hover span { background: var(--fill-hover); color: var(--fg); }
+#app-icon input:checked + span { background: color-mix(in srgb, var(--accent) 7%, transparent); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+#app-icon input:focus-visible + span { outline: 3px solid var(--ring); outline-offset: 1px; }
+#app-icon .err:empty { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #app-icon label img { transition: transform var(--t-quick) var(--out); }
+  #app-icon label:hover img { transform: translateY(-2px); }
+  #app-icon label:active img { transform: scale(.94); }
+}

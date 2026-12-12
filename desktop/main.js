@@ -31,6 +31,7 @@ import { keeper, awakeState } from './core/awake.js'
 import { addProvider, removeProvider, checkProvider, keepProvidersInUse } from './core/providers.js'
 import { Updates, restartWords, keepsAgents, checkWords, menuItem, offReason, macSignature, feedFrom, feedConfig, electronUpdater, newer } from './core/updates.js'
 import { loginItem, LOGIN_ARG } from './core/login.js'
+import { DEFAULT_ICON, iconChoice, iconRenderer, sameIcon, saveIcon } from './core/app-icon.js'
 import { PROTOCOL } from './core/ptyhost.js'
 // The app's name and id (core/appid.js), which packaging uses too: on Windows notifications carry the id, and it must
 // match the installer's Start menu shortcut.
@@ -42,6 +43,10 @@ const MAC = process.platform === 'darwin'
 const WINDOWS = process.platform === 'win32'
 // Windows' own cut of the app icon (no Mac tile shadow), every size it asks for from 16 to 256px
 const WIN_ICON = path.join(dir, 'assets', 'icon.ico')
+const DEFAULT_PNG = path.join(dir, 'assets', 'icon.png')
+const renderIcon = iconRenderer(nativeImage, dir)
+let selectedIcon = DEFAULT_ICON
+let iconPath = DEFAULT_PNG
 const LOG = path.join(HOME, 'logs', 'clique.log') // ~/.clique/logs/clique.log (logLine)
 const LOG_MAX = 1024 * 1024
 
@@ -129,7 +134,6 @@ app.whenReady().then(() => primary && start().catch(failedToStart))
 
 async function start() {
   app.dock?.hide()
-  app.setAboutPanelOptions?.({ applicationName: PRODUCT_NAME, iconPath: path.join(dir, 'assets', 'icon.png'), credits: 'Your clique of AI agents, side by side.' })
 
   // The agents' terminals live in the terminal host (core/ptyhost.js), run by this same binary as Node, so they keep
   // working while CLIque quits or relaunches with new code.
@@ -158,6 +162,12 @@ async function start() {
   remote = new Remote(clique)
   await remote.start()
   nativeTheme.themeSource = clique.config.data.theme // every window + the popover's material
+  try {
+    applyIcon(iconChoice(clique.config.data.appIcon) ?? DEFAULT_ICON)
+  } catch (e) {
+    logLine('icon', e.message)
+    applyIcon(DEFAULT_ICON)
+  }
   if (MAC) {
     notches = (await readNotches()) ?? notches
     permissions = newPermissions()
@@ -172,6 +182,15 @@ async function start() {
   // (the minimised dock is the same window: the pages hear it in the state, config.json edited by hand included)
   let mini = clique.config.data.pillMini === true
   clique.config.on('change', () => {
+    const icon = iconChoice(clique.config.data.appIcon) ?? DEFAULT_ICON
+    if (!sameIcon(icon, selectedIcon)) {
+      try {
+        applyIcon(icon)
+        clique.changed()
+      } catch (e) {
+        logLine('icon', e.message)
+      }
+    }
     if ((clique.config.data.chatAt === 'mouse') !== Boolean(pill.follows)) remakeOverlay()
     else if ((clique.config.data.pillMini === true) !== mini) clique.changed()
     mini = clique.config.data.pillMini === true
@@ -368,7 +387,7 @@ const stateNow = (snapshot = clique.snapshot()) => ({
   awake: awakeState(awake.decision, { enabled: clique.config.data.keepAwake !== false, pc: MAC ? 'Mac' : 'PC', battery: onBattery }),
   // chat: where the floating chat lives ('sticky' | 'mouse'), the shortcuts that reach it, and whether the pill is the
   // minimised dock (an experiment, clique.setPillMini)
-  app: { version: app.getVersion(), update: updates?.view() ?? null, login: login?.supported ? { on: login.on } : null, chat: { at: pill?.follows ? 'mouse' : 'sticky', keys: keysOn, mini: clique.config.data.pillMini === true } },
+  app: { version: app.getVersion(), icon: selectedIcon, update: updates?.view() ?? null, login: login?.supported ? { on: login.on } : null, chat: { at: pill?.follows ? 'mouse' : 'sticky', keys: keysOn, mini: clique.config.data.pillMini === true } },
 })
 
 // ---- windows ---------------------------------------------------------------
@@ -685,7 +704,7 @@ function openDashboard(focus = '') {
     width: Math.min(1500, wa.width), height: Math.min(940, wa.height), minWidth: 980, minHeight: 560,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#222229' : '#FFFFFF', title: PRODUCT_NAME,
     // a Mac's traffic lights sit in the page's titlebar; Windows draws its window buttons over the titlebar's right end
-    ...(MAC ? { titleBarStyle: 'hiddenInset' } : { titleBarStyle: 'hidden', titleBarOverlay: captionColors(), icon: WINDOWS ? WIN_ICON : path.join(dir, 'assets', 'icon.png') }),
+    ...(MAC ? { titleBarStyle: 'hiddenInset' } : { titleBarStyle: 'hidden', titleBarOverlay: captionColors(), icon: windowIcon() }),
   }, { focus })
   dash.once('ready-to-show', () => (dash.show(), showNeedsBadge()))
   dash.on('show', () => overlay.hide())
@@ -717,9 +736,25 @@ function openDashboard(focus = '') {
 // the window buttons sit over the top of what's open, on its surface (ui/common.css --surface)
 const captionColors = () => ({ height: 45, ...(nativeTheme.shouldUseDarkColors ? { color: '#222229', symbolColor: '#F6F5FA' } : { color: '#FFFFFF', symbolColor: '#1D1C22' }) })
 
-// `npm run dev` runs Electron's generic app, so give the Dock our icon each time it appears (CLIque.app has it built in).
+// Keep the signed bundle intact. The running app owns its Dock tile and window icon.
+const windowIcon = (file = iconPath) => WINDOWS && file === DEFAULT_PNG ? WIN_ICON : file
+function applyIcon(choice) {
+  let file = DEFAULT_PNG
+  if (!sameIcon(choice, DEFAULT_ICON)) {
+    file = path.join(app.getPath('userData'), 'app-icon.png')
+    fs.writeFileSync(file, renderIcon(choice).toPNG())
+  }
+  if (app.dock?.isVisible()) app.dock.setIcon(file)
+  if (!MAC && dash && !dash.isDestroyed()) dash.setIcon(windowIcon(file))
+  app.setAboutPanelOptions?.({ applicationName: PRODUCT_NAME, iconPath: file, credits: 'Your clique of AI agents, side by side.' })
+  selectedIcon = choice
+  iconPath = file
+}
+
 function showDock() {
-  Promise.resolve(app.dock?.show()).then(() => app.isPackaged || app.dock?.setIcon(path.join(dir, 'assets', 'icon.png')))
+  Promise.resolve(app.dock?.show()).then(() => {
+    if (!app.isPackaged || iconPath !== DEFAULT_PNG) app.dock?.setIcon(iconPath)
+  })
 }
 
 // ---- wiring ------------------------------------------------------------------
@@ -962,6 +997,21 @@ const actions = {
   // What went wrong on a page, for CLIque's log (the page tells you in words).
   log: (text) => logLine('page', String(text).slice(0, 4000)),
   theme: (theme) => clique.setTheme(theme),
+  appIconPreview: (choice) => renderIcon(choice, 256).toDataURL(),
+  appIcon: (value) => {
+    const choice = iconChoice(value)
+    if (!choice) throw new Error('Choose one of the available app icons.')
+    const before = selectedIcon
+    try {
+      applyIcon(choice)
+      saveIcon(clique.config, choice)
+    } catch (e) {
+      applyIcon(before)
+      throw e
+    }
+    clique.changed()
+    return choice
+  },
   // Where the floating chat lives: chatAt('sticky'), the pill you put somewhere, or chatAt('mouse'), a buddy that follows
   // the pointer and opens where it is (core/follow.js). Its window is made again as the setting lands (start()).
   chatAt: (where) => clique.setChatAt(where),
@@ -1207,7 +1257,7 @@ function wire() {
   // Full Disk Access takes the app as a dragged file: an .app dropped on its list adds it.
   ipcMain.on('drag-app', (e) => {
     const file = appBundle(app.getPath('exe'))
-    if (file) e.sender.startDrag({ file, icon: nativeImage.createFromPath(path.join(dir, 'assets', 'icon.png')).resize({ width: 48, height: 48 }) })
+    if (file) e.sender.startDrag({ file, icon: nativeImage.createFromPath(iconPath).resize({ width: 48, height: 48 }) })
   })
 
   // Windows size themselves to their content; the overlay is placed so its pill stays put (core/pill.js).

@@ -276,10 +276,19 @@
       '-',
       { head: 'Theme' },
       ...[['system', `Match ${ON_WINDOWS ? 'Windows' : 'macOS'}`], ['light', 'Light'], ['dark', 'Dark']].map(([id, text]) => ({ label: text, act: `theme:${id}`, icon: id === theme ? ICONS.check : undefined })),
+      '-',
+      { label: 'App icon…', act: 'app-icon', icon: ICONS.palette },
       ...experimentItems(state),
       ...appItems(state),
       ...(clique.dev ? ['-', { label: 'Open config.json', icon: ICONS.braces, act: 'config', hint: 'developer' }] : []),
-    ], (act) => (act === 'config' ? clique.call('config') : act === 'awake' ? clique.call('keepAwake', !stay).catch((err) => oops('Couldn’t change that', err)) : act.startsWith('exp:') ? experimentPick(act, state) : act.startsWith('app:') ? appPick(act, state) : clique.call('theme', act.slice('theme:'.length)).catch((err) => oops('Couldn’t change the theme', err))))
+    ], (act) => {
+      if (act === 'app-icon') return clique.call('dashboard', ':app-icon')
+      if (act === 'config') return clique.call('config')
+      if (act === 'awake') return clique.call('keepAwake', !stay).catch((err) => oops('Couldn’t change that', err))
+      if (act.startsWith('exp:')) return experimentPick(act, state)
+      if (act.startsWith('app:')) return appPick(act, state)
+      return clique.call('theme', act.slice('theme:'.length)).catch((err) => oops('Couldn’t change the theme', err))
+    })
   }
 
   // Notifications: a click opens the pause menu (for an hour, until tomorrow morning, until you turn them back on, and

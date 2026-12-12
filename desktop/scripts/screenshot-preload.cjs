@@ -840,6 +840,7 @@ function workspaceAction(op, id, arg) {
   return { id, state }
 }
 const emit = () => setTimeout(() => window.__cliqueEmit('state', state), 30)
+let previewIcon
 // The app's own state (main.js stateNow): its version, an update, Open at login, where the floating chat lives (?at=mouse:
 // under the mouse), the shortcuts that reach it and the minimised dock (?mini=1). __cliqueUpdate(patch) is what
 // core/updates.js would report next (an update ready, say); __cliqueRestartAsk, when set, is the question Restart to
@@ -1303,6 +1304,15 @@ window.clique = {
     if (action === 'workspace') return workspaceAction(...args)
     if (action === 'memory') return memoryAction(...args)
     if (action === 'appUpdate') return updateAction(...args)
+    if (action === 'appIconPreview') {
+      previewIcon ??= require('../core/app-icon.js').iconRenderer(require('electron').nativeImage, require('path').join(__dirname, '..'))
+      return previewIcon(args[0], 256).toDataURL()
+    }
+    if (action === 'appIcon') {
+      state.app.icon = args[0]
+      emit()
+      return state.app.icon
+    }
     if (action === 'openAtLogin') {
       state.app.login.on = Boolean(args[0])
       emit()
