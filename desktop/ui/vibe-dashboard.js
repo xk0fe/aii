@@ -136,7 +136,7 @@ function mountVibeDashboard() {
     document.body.classList.add('vb-sheet')
     document.body.classList.toggle('vb-watch', action === 'watch')
     back.hidden = false
-    back.innerHTML = `<button class="btn" data-return>‹ Back</button><div class="vb-tabs"></div>${action === 'watch' ? '' : vibeSwitch('vibe')}`
+    back.innerHTML = `<button class="btn" data-return>‹ Back</button><div class="vb-tabs"></div>${vibeSwitch('vibe')}`
     back.querySelector('[data-return]').onclick = restore
     if (action === 'watch') watch(id)
     else {

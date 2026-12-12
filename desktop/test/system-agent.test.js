@@ -552,15 +552,22 @@ test('only Q receives the Vibe reminder, including when changing mode without re
 })
 
 test('workspace offers ask even under auto, then pass exactly the user request to the new Q once', async () => {
-  const { clique, hub } = cliqueWith(inChat)
+  const { clique, hub } = cliqueWith({ ...inChat, tools: 'auto' })
   await vibeAction(clique, hub.ws, 'send', 'Build this shop', { images: [] })
   const msg = hub.feed.at(-1)
   hub.systemAgent().current = msg.id
-  const plan = TOOLS['workspace add'].plan({ clique, hub, from: 'q' }, { name: 'Shop', flags: {} })
-  assert.equal(plan.risky, true)
-  assert.equal(plan.offer.name, 'Shop')
-  assert.match(plan.detail, /receive this request/)
-  await plan.run()
+  const make = () => clique.tool(hub, 'q', ['workspace', 'add', 'Shop'])
+  const once = make()
+  const offer = hub.feed.at(-1)
+  assert.equal(offer.ask.offer.name, 'Shop')
+  assert.match(offer.ask.detail, /receive this request/)
+  await vibeAction(clique, hub.ws, 'answer', offer.id, { allow: false, note: 'Just this once' })
+  assert.match(await once, /Just this once/)
+  assert.equal(clique.hubs.size, 1)
+  const again = make()
+  const pending = hub.feed.at(-1)
+  await vibeAction(clique, hub.ws, 'answer', pending.id, { allow: true })
+  assert.match(await again, /sent this request/)
   const target = clique.screen
   hubs.push(target)
   assert.notEqual(target, hub)
@@ -569,7 +576,7 @@ test('workspace offers ask even under auto, then pass exactly the user request t
   const state = vibeState(clique, clique.snapshot())
   assert.equal(state.projects.flatMap((p) => p.feed).filter((e) => e.text === msg.text).length, 1)
   await assert.rejects(vibeAction(clique, hub.ws, 'send', 'stale', {}), /project changed/)
-  assert.throws(() => plan.run(), /request changed/)
+  await assert.rejects(vibeAction(clique, hub.ws, 'answer', pending.id, { allow: true }), /already been answered/)
 })
 
 test('moving a request requires the active Vibe message and is scoped to the original project', async () => {

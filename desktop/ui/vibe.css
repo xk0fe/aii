@@ -4,6 +4,8 @@
 .mode-seg { gap: 0; padding: 2px; background: var(--fill); border-radius: 10px; -webkit-app-region: no-drag; }
 .mode-seg button { border: none; background: transparent; font: 500 12px var(--ui); color: var(--fg2); padding: 0 12px; height: 26px; border-radius: 8px; cursor: pointer; }
 .mode-seg [aria-checked=true] { background: var(--seg-on, var(--surface)); font-weight: 600; color: var(--fg); }
+/* These siblings of .center need the same clearance for native caption buttons. */
+html[data-os=win] :is(.vb-ide, body > .vibe, .vb-back) { --caption-w: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px))); }
 .vb-ide { position: fixed; top: 12px; right: calc(14px + var(--caption-w,0px)); z-index: 4; -webkit-app-region: no-drag; }
 .vb-enabled:not(.vibe-on) .page-head { padding-right: calc(175px + var(--caption-w,0px)); }
 .vb-tip { display: flex; align-items: center; position: absolute; top: 40px; right: 0; width: 275px; padding: 12px; background: var(--float); color: var(--fg); font-size: 13px; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--lift); }
@@ -118,7 +120,8 @@
 .vb-watch main, .vb-watch .vb-back { width: min(480px,100%); left: auto; right: 0; position: fixed; top: 0; bottom: 0; padding-left: 10px; }
 .vb-watch main { box-shadow: -8px 0 50px #0003; }
 .vb-watch .tile:not(.on) { display: none; }
-.vb-tabs { overflow: auto; }
+.vb-tabs { flex: 1; min-width: 0; overflow: auto; }
+.vb-tabs button { flex: none; }
 .vb-tabs [aria-pressed=true] { color: var(--needs-ink); }
 .vb-help { padding: 24px; max-width: 560px; }
 .vb-help button { float: right; }
@@ -133,6 +136,9 @@
 .quick .vibe.vb-float { overflow: visible; }
 .quick .vb-float > :not(.vb-box) { display: none !important; }
 .quick .vb-float .vb-box.compose { width: 100%; margin: 0; }
+html[data-os=win] body > .vibe .vb-bar .vb-project { max-width: max(100px, min(32%, 100vw - 680px)); }
+@media (max-width: 1130px) { html[data-os=win] .vb-people .vb-faces { display: none; } }
+@media (max-width: 920px) { html[data-os=win] .vb-people > span { display: none; } }
 @container (max-width: 950px) { .vb-people .vb-faces { display: none; } }
 @container (max-width: 780px) { .vb-people > span:not(.vb-faces) { display: none; } .vb-bar .vb-project { max-width: 25%; } }
 @container (max-width: 550px) {

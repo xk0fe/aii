@@ -55,6 +55,7 @@ async function run() {
       await check('no mode switch before opting in', '!q(".mode-seg")')
       await js(setup)
       await check('opt-in stays in IDE', '!q(".vb-ide").hidden && !document.body.classList.contains("vibe-on")')
+      if (platform === 'win32') await check('space for native buttons', 'innerWidth - q(".vb-ide").getBoundingClientRect().right >= 138')
       await click('.vb-ide [data-vmode=vibe]')
       await check('composer has focus', 'document.activeElement === q(".vb-box textarea")')
       await key('\\', cmd)
