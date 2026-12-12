@@ -370,6 +370,76 @@ const FILES_STATE = (feed) => `const s = window.__cliqueState; const t = (m) => 
   window.__cliqueEmit('state', s)`
 
 const SHOTS = {
+  // A PR-backed task was counted by the header but omitted from the review queue.
+  async reviewFlow(theme) {
+    const win = await dashboard(theme, 'tasks', { width: 1373, height: 1284 })
+    const demo = ['canvas-light', 'canvas-dark', 'review-dark'].map(name => fs.readFileSync(path.join(root, '..', 'docs/images', name + '.webp')).toString('base64'))
+    await js(win, `
+      const s = window.__cliqueState
+      s.tasks.tickets = s.tasks.tickets.filter(t => ['done','check'].includes(t.status))
+      const images = ${JSON.stringify(demo)}.map(data => 'data:image/webp;base64,' + data)
+      const repo = 'github.com/example/storefront'
+      const items = s.tasks.tickets.filter(t => t.status === 'check').map(t => {
+        const number = 40 + t.id
+        const url = 'https://' + repo + '/pull/' + number
+        const ref = { name: 'example/storefront', number, url }
+        t.repoRef = { ...ref, repo, sha:'abc', base:'main' }
+        t.shown = []; t.images = []
+        t.reviewPulls = [ref]
+        return { ...t.repoRef, title:t.title, project:ref.name, host:'github.com', ticket:t.id, key:repo+'#'+number, updated:t.updated, branch:'theme', images:['Light appearance','Dark appearance','From the discussion'].map((alt,i) => ({ alt, src:url+'#'+i })) }
+      }).sort((a,b) => a.updated-b.updated)
+      const call = clique.call
+      window.__ready = true
+      const pending = []
+      window.__finish = () => { window.__ready = true; for (const fn of pending) fn() }
+      clique.call = async (act, op, id, arg) => {
+        if (act === 'repository' && id === 'refresh') return { items, repos:[{id:repo,name:'example/storefront'}],issues:[] }
+        if (act === 'task' && op === 'reviewPull') {
+          const p = items.find(p => p.url === arg.url)
+          return {state:'OPEN', additions:32, deletions:4, files:[{file:'app/theme.ts',added:32,removed:4,hunks:[]}], checks:[], pictures:p.images}
+        }
+        if (act === 'task' && op === 'reviewPicture' || act === 'repository' && id === 'image') {
+          if (!window.__ready && arg.index === 0) throw new Error('The image is temporarily unavailable.')
+          if (!window.__ready) await new Promise(resolve => pending.push(resolve))
+          return images[arg.index]
+        }
+        return call(act, op, id, arg)
+      }
+      window.__cliqueEmit('state',s)`)
+    await sleep(300)
+    await js(win, click('.tk-views [data-mode=review]'))
+    await sleep(300)
+    await js(win, click('.rv-row[data-rv-open="3"]'))
+    await js(win, `const count = document.querySelector('.page-head[data-for=tasks] .ph-sub'); (count.querySelector('button') || count).click()`)
+    await sleep(500)
+    await save(win, `review-count-${theme}`)
+    const modern = await js(win, "return !!document.querySelector('.rv-tile')")
+    await js(win, 'window.__ready = false')
+    if (modern) {
+      await js(win, `const s = window.__cliqueState
+        for (const t of s.tasks.tickets) t.updated++
+        window.__cliqueEmit('state',s)`)
+      await until(win, '.rv-tile.failed')
+    } else {
+      await js(win, click('[data-pulls]'))
+      await js(win, click('[data-pr=refresh]'))
+      await until(win, '.pr-images figure')
+    }
+    await sleep(400)
+    await save(win, `review-skeleton-${theme}`)
+    await js(win, 'window.__finish()')
+    if (modern) {
+      await js(win, click('.rv-tile.failed'))
+      await until(win, '.rv-tile:nth-child(2) img')
+      await sleep(450)
+      await js(win, click('.rv-tile:nth-child(2)'))
+      await until(win, '.fxv')
+    }
+    await sleep(450)
+    await save(win, `review-fullscreen-${theme}`)
+    win.destroy()
+  },
+
   // The same inputs can be captured on a pre-redesign checkout. Public fixtures contain
   // only demo images and abbreviated request text, never a user's local task history.
   async reviewStates(theme) {

@@ -207,48 +207,33 @@ function mountPulls(root, { state, active, button, details, leave }) {
     footer(p)
   }
 
-  function article(m, comment = '') {
-    const images = (m.images ?? []).map((x, index) => {
-      const title = esc(x.alt || `Evidence ${index + 1}`)
-      const url = /^https:\/\//i.test(x.src) ? x.src : loaded.url
-      return `<figure><figcaption>${title}</figcaption><a href="${esc(url)}" title="Open original" data-index="${index}" data-comment="${comment}">Loading image…</a></figure>`
+  function article(m, item, comment) {
+    const id = `pr-${item.key}`
+    const images = (m.images ?? []).map((image, index) => {
+      const read = (thumbnail) => call('image', item, { index, comment, thumbnail })
+      const f = fxEvidence(image, item.url, read)
+      f.cacheKey = JSON.stringify([ws, item.key, item.sha, image.src])
+      const i = item.gallery.push(f) - 1
+      const at = `data-id="${esc(id)}" data-i="${i}"`
+      return `<figure><figcaption>${esc(image.alt || `Evidence ${index + 1}`)}</figcaption>${fxTile(f, at, 140)}</figure>`
     })
+    if (images.length) fxRemember(id, item.gallery)
     const body = m.body || m.text
     return (images.length ? `<div class="pr-images">${images.join('')}</div>` : '') +
       (body ? `<div class="bubble pr-md">${md(body)}</div>` : '')
   }
 
-  // Fetch in order, stopping as soon as the reviewer switches away.
-  async function showImages(item) {
-    for (const a of content.querySelectorAll('figure a[data-index]')) {
-      if (loaded !== item) return
-      if (!active()) {
-        loaded = signature = null
-        return
-      }
-      const src = await call('image', item, { index: Number(a.dataset.index), comment: a.dataset.comment || null }).catch(() => null)
-      if (loaded !== item) return
-      if (!src) {
-        a.textContent = 'Open attachment ↗'
-        continue
-      }
-      const img = new Image()
-      img.alt = a.previousElementSibling.textContent
-      img.src = src
-      a.replaceChildren(img)
-    }
-  }
-
   async function show(item) {
     const p = item
+    item.gallery = []
     if (!p.number) {
       content.innerHTML = `<section class="rv-sec"><h5 class="section-label">Latest commit</h5><p>${esc(p.title)}</p>
         <p class="rv-none">Track this branch as a task. When a request opens for it in this repository, the same task moves to review.</p></section>`
       return
     }
     if (item.tab === 'overview') {
-      content.innerHTML = article(p) || '<p class="rv-none">No description or evidence was attached.</p>'
-      return showImages(item)
+      content.innerHTML = article(p, item) || '<p class="rv-none">No description or evidence was attached.</p>'
+      return fxLoadTiles(content)
     }
     content.innerHTML = '<p class="rv-none">Loading…</p>'
     try {
@@ -259,8 +244,8 @@ function mountPulls(root, { state, active, button, details, leave }) {
         content.innerHTML = result.files.map((f, i) => rvFileHTML(f, i, i === 0)).join('') || '<p>No file changes available.</p>'
         if (result.more) content.insertAdjacentHTML('beforeend', `<p>Open the request for ${result.more} more files.</p>`)
       } else {
-        content.innerHTML = result.map((m, i) => `<article><div class="rv-crumb"><b>@${esc(m.author)}</b> ${esc(m.file)} · ${esc(ago(m.at))}</div>${article(m, i)}</article>`).join('') || '<p class="rv-none">No comments yet.</p>'
-        await showImages(item)
+        content.innerHTML = result.map((m, i) => `<article><div class="rv-crumb"><b>@${esc(m.author)}</b> ${esc(m.file)} · ${esc(ago(m.at))}</div>${article(m, item, i)}</article>`).join('') || '<p class="rv-none">No comments yet.</p>'
+        fxLoadTiles(content)
       }
     } catch (err) {
       if (loaded === item) content.innerHTML = `<p class="rv-none">${esc(errorLine(err))}</p><button class="btn" data-pr="retry">Try again</button>`
@@ -437,7 +422,8 @@ function mountPulls(root, { state, active, button, details, leave }) {
         draw()
         $('.pr-row[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
       }
-      if (!data && !pending) sync()
+      // A newly tracked request can arrive before the next scheduled inbox refresh.
+      if ((!data || wanted) && !pending) sync()
     },
   }
 }

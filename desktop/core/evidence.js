@@ -1,10 +1,12 @@
 // PR descriptions are untrusted Markdown. Extract image references, never embed the supplied HTML or send
 // credentials to arbitrary URLs. Private repository images use the same signed-in CLI as the PR itself.
-export function evidence(text) {
+import { remoteThumbnail } from './thumbnails.js'
+
+export function evidence(text, limit = 24) {
   const images = []
   const pattern = /!\[([^\]\n]*)\]\(<?([^\s)>]+)>?(?:\s+"[^"]*")?\)|<img\b[^>]*>|https:\/\/github\.com\/user-attachments\/assets\/[\da-f-]+/gi
   const body = String(text).replace(pattern, (tag, alt, src) => {
-    if (images.length >= 24) return tag
+    if (images.length >= limit) return tag
     if (!src) {
       src = tag.startsWith('<') ? /\bsrc=["']([^"']+)["']/i.exec(tag)?.[1] : tag
       alt = /\balt=["']([^"']+)["']/i.exec(tag)?.[1]
@@ -41,10 +43,11 @@ async function attachment(url, redirects = 3) {
   return Buffer.concat(chunks)
 }
 
-export async function preview(forge, pull, src) {
+export async function preview(forge, pull, src, thumbnail = false) {
   const repo = forge.repo
   const url = new URL(src, `https://${repo.host}/${repo.name}/blob/${pull.sha}/`)
   if (url.protocol !== 'https:' || url.username || url.password) return null
+  if (thumbnail) return remoteThumbnail(JSON.stringify([repo.host, repo.name, pull.sha, url.href]), () => preview(forge, pull, src))
   let bytes
   if ((url.host === 'github.com' && url.pathname.startsWith('/user-attachments/assets/')) || url.host === 'user-images.githubusercontent.com') {
     bytes = await attachment(url)

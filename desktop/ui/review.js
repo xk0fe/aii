@@ -30,7 +30,7 @@ function rvWhoHTML(t, x, agentOf) {
   ].filter(Boolean).join(' · ')}</span></div>`
 }
 
-function rvListHTML({ review, underway, landed, current, agentOf }) {
+function rvListHTML({ review, underway, landed, current, agentOf, tracked }) {
   const row = ({ t, x }) => {
     const who = x?.question?.name ?? t.fixer ?? t.owner
     const a = who && agentOf({ name: who, base: who, known: true }, t)
@@ -48,7 +48,7 @@ function rvListHTML({ review, underway, landed, current, agentOf }) {
     ${group('Under way', underway)}${group('Landed', landed)}
     ${work.length >= 3 ? `<p class="rv-none">Typical task: ${tookText(median)} of work</p>` : ''}</div>
     <div class="rv-keys"><span>${rvKey('J')}${rvKey('K')} next</span><span>${rvKey('D')} changes</span>
-    <span>${rvKey('A')} accept</span><span>${rvKey('S')} send back</span><span>${rvKey('Esc')} board</span></div>`
+    ${tracked ? `<span>${rvKey('Esc')} board</span><span>${rvKey('A')} review request</span>` : `<span>${rvKey('A')} accept</span><span>${rvKey('S')} send back</span><span>${rvKey('Esc')} board</span>`}</div>`
 }
 
 function rvTimeHTML(t, x, agentOf, open) {
@@ -177,8 +177,8 @@ function rvDiffHTML(t, x, got, { agentOf, at = null, shut = new Set() } = {}) {
 
 function rvGallery(t, files, request = false) {
   if (!files.length) return ''
-  const id = `rv-${request ? 'asked' : 'result'}-${t.key}`
-  return `<div class="rv-gallery">${filesHTML({ id, files, tiles: request ? 96 : 140 })}</div>`
+  const id = `rv-${t.key}`
+  return `<div class="rv-gallery">${filesHTML({ id, files, gallery: t.gallery, offset: request ? t.gallery.length - files.length : 0, tiles: request ? 96 : 140 })}</div>`
 }
 
 function rvReport(text) {
@@ -195,7 +195,7 @@ function rvChangesCount(a, d) {
 function rvChip(p) {
   const state = { MERGED: 'Merged', OPEN: 'Open', CLOSED: 'Closed' }[p.state]
   const n = (p.files?.length ?? 0) + (p.more || 0)
-  const details = state ? ` · ${state} · ${rvPlural(n, 'file')} ${rvChangesCount(p.additions, p.deletions)}` : ''
+  const details = p.loading ? '<i class="rv-chip-placeholder shimmer" aria-hidden="true"></i>' : state ? ` · ${state} · ${rvPlural(n, 'file')} ${rvChangesCount(p.additions, p.deletions)}` : ''
   return `<a class="rv-pr ${state || ''}" href="${esc(p.url)}">PR #${p.number}${details} ↗</a>`
 }
 
@@ -274,7 +274,7 @@ function rvChanges(t, x, open) {
   const loading = pulls.filter((p) => p.loading)
   return `<section class="rv-sec"><h5 class="section-label">Changes${files.length ? ` <small>${rvPlural(files.length + more, 'file')} ${rvChangesCount(sum('additions', 0), sum('deletions', 1))}</small><small class="rv-source">${esc(from)}</small>` : ''}</h5>
     ${pulls.filter((p) => p.error).map((p) => `<p class="rv-none">Couldn't read PR #${p.number}: ${esc(p.error)}</p>`).join('')}
-    ${loading.length ? `<div class="rv-loading" role="status">Reading PR #${loading[0].number}…<i></i><i></i><i></i></div>` : ''}
+    ${loading.length ? `<div class="rv-loading" role="status">Reading PR #${loading[0].number}…<i class="shimmer"></i><i class="shimmer"></i><i class="shimmer"></i></div>` : ''}
     <div class="rv-files" id="rv-files">${files.slice(0, open ? files.length : 5).map(row).join('')}</div>
     ${files.length > 5 ? rvToggle('files', open, `Show ${files.length - 5} more`) : ''}
     ${more ? `<p class="rv-none">${more} more in the pull request.</p>` : ''}
@@ -288,11 +288,14 @@ function rvReceiptHTML(t, x, { agentOf, at, open, expanded }) {
   const request = unique([...(t.images || []).map((path) => ({ path, kind: /\.(mov|mp4)$/i.test(path) ? 'video' : isPicture(path) ? 'image' : 'file', name: attachedName(path) })),
     ...(t.reviewFiles ?? []).filter((f) => f.request)])
   const result = unique([...(t.shown ?? []), ...(t.reviewFiles ?? []).filter((f) => !f.request), ...x.pulls.flatMap((p) => p.images ?? [])])
+  clean.gallery = [...result, ...request]
   return rvHeadHTML(t, x, { agentOf, at }) + rvResult(clean, x, open.report, result) + rvChecks(clean, x, open.checked, expanded)
     + rvChanges(t, x, open.files) + rvRequest(clean, request, open.request) + rvTimeHTML(t, x, agentOf, open.time)
 }
 // Under the receipt: what's missing goes back with Send back; Accept lands it. A landed one can be reopened.
-function rvBarHTML(t, x) {
+function rvBarHTML(t, x, tracked) {
+  if (tracked && t.status === 'check') return `<span class="rv-none grow">This PR is accepted or sent back from Pull requests, where the merge checks run.</span>
+    <button class="btn brand-btn lg" data-rv="pull">Review request${rvKey('A')}</button>`
   if (x.question) return `<span class="grow"></span><button class="btn brand-btn lg" data-rv="answer">Answer ${esc(x.question.name)}</button>`
   if (t.status === 'check') {
     return `<textarea class="field rv-note" rows="1" data-rv-note placeholder="What's ${t.kind === 'bug' ? 'still broken' : 'missing'}? It goes back to ${t.fixer ? `@${esc(t.fixer)}, in the same conversation` : 'To do'}."></textarea>

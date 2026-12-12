@@ -1290,6 +1290,10 @@ window.clique = {
       }
       setTimeout(() => window.__cliqueEmit('state', state), 30)
     }
+    if (action === 'reviewThumbnail') {
+      const img = await require('electron').nativeImage.createThumbnailFromPath(args[0], { width: 480, height: 480 })
+      return img.toDataURL()
+    }
     if (action === 'task') return taskAction(...args)
     if (action === 'link') return linkAction(...args)
     // phones: a code to pair one, and unpairing one

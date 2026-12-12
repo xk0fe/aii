@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-generator'
+import { installThumbnails, localThumbnail } from './core/thumbnails.js'
 import { monitorPresence } from './core/presence.js'
 import { CONFIG, ATTACHMENTS, HOME } from './core/hub.js'
 import { Clique, CACHE } from './core/clique.js'
@@ -141,6 +142,7 @@ async function start() {
   // bin/ goes on the agents' PATH, so it has to be a real folder: in an installed CLIque, the one next to app.asar.
   const bin = path.join(dir, 'bin').replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked')
   clique = new Clique({ bin, computerName: computerName(), host: { file: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } } })
+  installThumbnails(nativeImage, HOME)
   monitorPresence(clique, powerMonitor, path.join(HOME, 'presence.json'))
   // A page an agent attached runs in a sandbox of its own, never in the chat's page (core/sandbox.js). One on a linked
   // computer is brought here first.
@@ -823,6 +825,12 @@ const actions = {
   // A new conversation for an agent (after its current task, if it's busy).
   freshStart: (name) => clique.at(name, 'freshStart'),
   // The Tasks board: task('file', null, { text, images, kind }), task('dispatch', '12'), task('accept', '12@laptop')…
+  reviewThumbnail: async (file) => {
+    file = movedPath(file)
+    if (!ownFile(file) || !/\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(file)) throw new Error('Not an image attachment.')
+    await brought(file)
+    return localThumbnail(file)
+  },
   task: (op, key, arg) => clique.ticket(op, key, arg),
   repository: (ws, op, arg) => clique.here.repository(ws, op, arg),
   trackMessage: (ws, id, key) => clique.here.trackMessage(ws, id, key),

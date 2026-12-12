@@ -143,7 +143,7 @@ export class Pulls {
     if (op === 'image') {
       const images = arg.comment == null ? p.images : p.discussion?.[arg.comment]?.images
       const image = images?.[arg.index]
-      return image ? preview(p.forge, p, image.src) : null
+      return image ? preview(p.forge, p, image.src, arg.thumbnail) : null
     }
     if (op === 'comments') {
       const comments = await p.forge.comments(n)

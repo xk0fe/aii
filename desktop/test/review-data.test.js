@@ -146,3 +146,31 @@ test('ordinary task reports render without markup or redundant PR text, check de
   assert.doesNotMatch(html, /is open for review|No file changes/)
   assert.match(ctx.rvResult({ ...t, status: 'fixing' }, { ...blank, question: { text: 'Can I continue?' } }, false, []), /Has a question/)
 })
+
+test('the report collects description and comment images in order, using the repository CLI only on demand', async () => {
+  const repo = { name: 'acme/project', host: 'github.com' }
+  const reads = []
+  const forge = {
+    repo, root: 'repos/acme/project',
+    reviewInfo: async () => ({ headRefOid: 'abc', body: '![First](first.png)\n![Again](https://raw.githubusercontent.com/acme/project/abc/first.png#duplicate)' }),
+    readFiles: async () => ({ files: [] }),
+    comments: async (n) => {
+      assert.equal(n, 159)
+      return [{ text: '<img alt="Second" src="second.png">' }, { text: '![Again](second.png) ![Third](third.png) ![Rejected](file:///private)' }]
+    },
+    api: async (endpoint) => {
+      reads.push(endpoint)
+      return { encoding: 'base64', content: 'iVBORw0KGgo=' }
+    },
+  }
+  const pulls = { discover: async () => [repo], forge: () => forge }
+  const review = () => readReviewPull(pulls, { fix: url }, url)
+  const p = await review()
+  assert.deepEqual(p.pictures.map((f) => f.alt), ['First', 'Second', 'Third'])
+  assert.deepEqual(reads, [])
+  assert.equal(await p.picture(0, false, p.pictures[1].id), 'data:image/png;base64,iVBORw0KGgo=')
+  assert.equal(await p.picture(0, false, 'unknown'), undefined)
+  assert.deepEqual(reads, ['repos/acme/project/contents/second.png?ref=abc'])
+  forge.comments = async () => { throw new Error('comments permission denied') }
+  assert.deepEqual((await review()).pictures.map((f) => f.alt), ['First'])
+})

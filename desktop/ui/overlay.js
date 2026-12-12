@@ -146,11 +146,16 @@ function setOpen(open, focus = open, { quick = false } = {}) {
   if (focus) composer.focus()
 }
 
-$('.home').addEventListener('click', () => setOpen(!document.body.classList.contains('open')))
+const reviewsWaiting = () => state?.tasks?.tickets?.filter((t) => t.status === 'check').length ?? 0
+function openPill() {
+  if (!isOpen() && state && (needsYou(state).length || reviewsWaiting())) return clique.call('dashboard', ':needs')
+  setOpen(!isOpen())
+}
+$('.home').addEventListener('click', openPill)
 // in the hatch the whole band is a button: the mark and the creatures are small, up by the edge of the screen. The
 // minimised dock is one button too.
 $('.pill').addEventListener('click', (e) => {
-  if ((inHatch() || isMini()) && !justDragged && !e.target.closest('button, .face')) setOpen(!document.body.classList.contains('open'))
+  if ((inHatch() || isMini()) && !justDragged && !e.target.closest('button, .face')) openPill()
 })
 $('[data-act=close]').addEventListener('click', () => setOpen(false))
 $('[data-act=dashboard]').addEventListener('click', () => clique.call('dashboard'))
@@ -305,6 +310,8 @@ function drawHatch() {
     const what = needs.length > 1 ? `${needs.length} need you` : type === 'question' ? `${displayName(n.agent)} asks` : type === 'plan' ? `${displayName(n.agent)} has a plan` : `${displayName(n.agent)} needs your OK`
     who = avatarHTML(n.agent, { size: 28, mood: 'waiting', pose: type === 'question' ? 'question' : 'sign', poseMin: 20 })
     fact = `<span class="hatch-fact needs" title="${esc(needs.map((x) => `${displayName(x.agent)}: ${needText(x)}`).join('\n'))}">${esc(what)}</span>`
+  } else if (!isOpen() && reviewsWaiting()) {
+    fact = `<span class="hatch-fact needs">${reviewsWaiting()} to review</span>`
   } else if (!isOpen() && away) {
     fact = `<span class="hatch-fact needs">${esc(`${plural(away, 'agent')} in another workspace need${away > 1 ? '' : 's'} you`)}</span>`
   } else if (!isOpen() && unread) {
@@ -322,7 +329,7 @@ live((next) => {
   const working = on.filter((a) => a.status === 'working').length
   document.body.classList.toggle('busy', working > 0)
   // anyone waiting on you, in this workspace or another open one
-  document.body.classList.toggle('alert', state.agents.some((a) => a.status === 'waiting') || elsewhere(state).waiting > 0)
+  document.body.classList.toggle('alert', state.agents.some((a) => a.status === 'waiting') || elsewhere(state).waiting > 0 || reviewsWaiting() > 0)
   // while notifications are held (paused, or outside your hours) the warm edge stays, but still: it doesn't breathe
   document.body.classList.toggle('quiet', Boolean(state.notify?.quiet))
   // the minimised dock (an experiment, from settings): the pill's look, so not under the mouse

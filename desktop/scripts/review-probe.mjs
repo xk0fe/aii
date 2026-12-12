@@ -4,7 +4,8 @@
 // row; a task nothing was timed for says so.
 // Prints ok / FAIL lines and exits 1 when one failed. Run: npm run probe:review
 // (electron scripts/review-probe.mjs [another desktop folder]: the same checks against another checkout's UI.)
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { installThumbnails, remoteThumbnail, localThumbnail } from '../core/thumbnails.js'
+import { app, BrowserWindow, ipcMain, nativeImage } from 'electron'
 import './quiet.mjs' // no beeps from the keys it presses, no sound from its pages
 import fs from 'node:fs'
 import os from 'node:os'
@@ -71,6 +72,19 @@ async function open({ width = 1280, height = 820 } = {}) {
 app.whenReady().then(async () => {
   ipcMain.handle('changes', (_e, key) => sampleChanges(key)) // what a demo task changed (the hub's task('changes'))
   try {
+    installThumbnails(nativeImage, tmp)
+    const icon = path.join(root, 'assets/icon.png')
+    const read = async () => {
+      reads++
+      return 'data:image/png;base64,' + fs.readFileSync(icon).toString('base64')
+    }
+    let reads = 0
+    const [first, same] = await Promise.all([remoteThumbnail('icon', read), remoteThumbnail('icon', read)])
+    const saved = await remoteThumbnail('icon', read)
+    check('the main process coalesces thumbnail requests and reuses its disk cache',
+      [reads, first === same, first === saved, nativeImage.createFromDataURL(saved).getSize()], [1, true, true, { width:480, height:480 }])
+    const local = await localThumbnail(icon)
+    check('local thumbnails use the same size cap', nativeImage.createFromDataURL(local).getSize(), { width:480, height:480 })
     const { js, key } = await open()
 
     // ---- getting there ----
@@ -104,6 +118,8 @@ app.whenReady().then(async () => {
     check('Enter opens the viewer on image five', await js(`return q('.fxv .fx-name')?.textContent`), 'image 4')
     await key('Right')
     check('the right arrow advances in the viewer', await js(`return q('.fxv .fx-name')?.textContent`), 'image 5')
+    await key('Right')
+    check('the request comes next in the same viewer with local actions', await js(`return [q('.fxv-count').textContent, q('[data-fxv=open]').title, q('[data-fxv=show]').hidden]`), ['7 of 7','Opens in your default app',false])
     await key('Escape')
     check('closing the viewer restores focus and keeps the receipt', await js(`return [document.activeElement === q('.rv-more'), mode(), current()]`), [true, 'review', '5'])
     await js(`const s = window.__cliqueState, t = s.tasks.tickets.find((x) => x.id === 5)
@@ -228,6 +244,70 @@ app.whenReady().then(async () => {
     const n = await open({ width: 760, height: 700 })
     await n.js(`q('.tk-views [data-mode=review]').click(); await wait(250)`)
     check('in a narrow window the list steps aside and the receipt is one column', await n.js(`return [getComputedStyle(q('.rv-list')).display, getComputedStyle(q('.rv-scroll')).flexDirection, q('.rv-scroll').scrollWidth <= q('.rv-scroll').clientWidth]`), ['none', 'column', true])
+
+    // The waiting counts include tracked PRs. Returning from the PR must keep the same task.
+    const flow = await open()
+    await flow.js(`const s = window.__cliqueState
+      const t = s.tasks.tickets.find(t => t.id === 5)
+      const repo = 'github.com/example/shop'
+      const url = 'https://' + repo + '/pull/45'
+      t.shown = []; t.images = []
+      t.repoRef = {repo, number:45, url, sha:'abc', base:'main'}
+      t.reviewPulls = [{name:'example/shop', number:45, url}]
+      const p = { ...t.repoRef, title:t.title, project:'example/shop', host:'github.com', ticket:t.id, key:repo+'#45', updated:t.updated, branch:'theme' }
+      const call = clique.call
+      const src = '${saved}'
+      window.originals = []
+      let fail = true
+      clique.call = async (act, op, id, arg) => {
+        if (act === 'repository' && id === 'refresh') return { items:[p], repos:[{id:repo,name:'example/shop'}], issues:[] }
+        if (act === 'task' && op === 'reviewPull') return { state:'OPEN', files:[], checks:[],
+          pictures:['One','Two','Three'].map((alt,i) => ({ alt, src:url+'#'+i })) }
+        if (act === 'task' && op === 'reviewPicture') {
+          if (!arg.thumbnail) originals.push(arg.index)
+          if (arg.thumbnail && !arg.index && fail) { fail = false; throw new Error('Offline') }
+          if (arg.thumbnail && arg.index === 1 && !window.ready) await new Promise(r => window.finish = r)
+          return src
+        }
+        return call(act, op, id, arg)
+      }
+      window.__cliqueEmit('state',s); await wait()
+      q('.tk-views [data-mode=review]').click(); await wait(200)
+      q('.rv-row[data-rv-open="3"]').click(); await wait()
+      q('.tk-waiting').click(); await wait(200)`)
+    check('from Landed the open count selects the oldest review including tracked requests', await flow.js(`return [q('.tk-waiting').textContent.trim(), current(), !!q('[data-rv=pull]'), !!q('[data-rv=accept]')]`), ['2 open','5',true,false])
+    check('skeletons and errors have the same height, without loading text or original requests', await flow.js(`
+      const a = q('.rv-tile.failed'), b = q('.rv-tile.shimmer')
+      return [a?.offsetHeight, b?.offsetHeight, b?.textContent, a?.title.includes('Offline'), originals]`), [140,140,'',true,[]])
+    await flow.js(`window.ready = true; finish(); q('.rv-tile.failed').click(); await wait(300)`)
+    check('Retry replaces the error in place, no thumbnail is a link', await flow.js(`return [document.querySelectorAll('.rv-result .rv-tile img').length, !!q('.rv-result a .rv-tile'), originals]`), [3,false,[]])
+    await flow.js(`q('.rv-tile:nth-child(2)').focus()`)
+    await flow.key('Enter', { text:'\r' })
+    check('the viewer reads only this original and the next, and never launches a browser on entry', await flow.js(`return [q('.fxv')?.getAttribute('aria-label'), originals, opened, q('[data-fxv=show]')?.hidden]`), ['2 of 3, Two',[1,2],[],true])
+    await flow.key('Tab')
+    await flow.key('Right')
+    check('focus stays inside and advancing reuses the preload', await flow.js(`return [q('.fxv').contains(document.activeElement), q('.fxv-count').textContent, originals]`), [true,'3 of 3',[1,2]])
+    await flow.js(`q('[data-fxv=open]').click(); q('.fxv-stage').click(); await wait()`)
+    check('only explicit Open in browser opens a URL, backdrop restores focus', await flow.js(`return [opened, !!q('.fxv'), document.activeElement === q('.rv-tile:nth-child(2)')]`), [['https://github.com/example/shop/pull/45#2'],false,true])
+    await flow.key('j')
+    check('J reaches the newer review', await flow.js(`return current()`), '4')
+    await flow.js(`q('.nav-needs .need-badge').click(); await wait(200)`)
+    check('Needs You handles a blocking question first', await flow.js(`return !q('.tasks-view').offsetWidth`), true)
+    await flow.js(`const s = window.__cliqueState
+      s.feed = s.feed.filter(e => e.kind !== 'ask')
+      for (const a of s.agents) if (a.status === 'waiting') a.status = 'idle'
+      window.__cliqueEmit('state',s); await wait()
+      q('.nav-needs .need-badge').click(); await wait(180)`)
+    check('after questions, Needs You opens the oldest task', await flow.js(`return [!!q('.tasks-view').offsetWidth, current()]`), [true,'5'])
+    await flow.key('a')
+    await sleep(300)
+    check('A opens the tracked PR with merge checks', await flow.js(`return [q('.tasks-view').classList.contains('mode-pulls'), !!q('.pr-row[aria-current=true]'), status(5)]`), [true,true,'check'])
+    await flow.key('Escape')
+    check('Escape returns from Pull requests to the review', await flow.js(`return [mode(), current()]`), ['review','5'])
+    await flow.js(`window.__cliqueEmit('focus','task:4'); await wait(160)`)
+    check('a notification opens its own task', await flow.js(`return current()`), '4')
+    await flow.js(`window.__cliqueEmit('focus',':needs'); await wait(160)`)
+    check('the waiting pill uses the same queue', await flow.js(`return current()`), '5')
 
     check('no errors in the page', errors, [])
   } catch (e) {
