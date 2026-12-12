@@ -370,6 +370,101 @@ const FILES_STATE = (feed) => `const s = window.__cliqueState; const t = (m) => 
   window.__cliqueEmit('state', s)`
 
 const SHOTS = {
+  // The same inputs can be captured on a pre-redesign checkout. Public fixtures contain
+  // only demo images and abbreviated request text, never a user's local task history.
+  async reviewStates(theme) {
+    const win = await dashboard(theme, 'tasks', { width: 1373, height: 1284 })
+    const snap = async (name, selector) => {
+      if (selector) await until(win, selector)
+      await sleep(350)
+      await save(win, `review-${name}-${theme}`)
+    }
+    const image = (name) => path.join(root, '..', 'docs', 'images', name + '.webp')
+    const demo = { light: image('canvas-light'), dark: image('canvas-dark'), request: image('review-dark') }
+    await js(win, `
+      const s = window.__cliqueState, pics = ${JSON.stringify(demo)}
+      const ticket = (id) => s.tasks.tickets.find(t => t.id === id)
+      const example = ticket(5)
+      const now = Date.now(), ago = m => now - m * 60000
+      const url = 'https://github.com/xk0fe/aii/pull/159'
+      const ref = { name: 'xk0fe/aii', number: 159, url }
+      const file = (path) => ({ path, kind: 'image', name: path.split('/').at(-1) })
+      const body = "User: 'these responses make no sense and they miss attachments. fix it, PR into main'. Screenshots: ~/.clique/attachments/task-8.png and ~/.clique/attachments/task-4.png. Problems seen: (1) Reports use internal jargon. A reviewer needs a plain outcome. (2) Screenshots the agent produced or the user attached are missing. (3) The list of changed files misses edits in other folders. (4) How it was checked is a raw shell command."
+      const title = "Task review cards: plain-language reports, show attachments, correct 'What changed'"
+      const t = Object.assign(ticket(9), {
+        kind: 'bug', status: 'done', by: 'q', owner: 'dex', fixer: 'dex', title, body, report: title + '\\n\\n' + body,
+        fix: 'Task reviews now show what changed, what was checked and which files went with the work. Leaving a note on someone else’s task keeps your own work separate. You can name a tool or quote a button label in a report. [PR #159](' + url + ') is open for review.',
+        checked: 'All 79 tests for tasks and change tracking passed. I checked that a separate work folder keeps unrelated edits out of the card. The full desktop run had failures in the sandbox. I couldn’t verify the desktop window again or test linked computers.',
+        timed: true, created: ago(796), updated: ago(2), moves: [{to:'check',at:ago(786)}, {to:'done',at:ago(2)}], time: {},
+        reviewText: { body: body.replace(/Screenshots: .*?png\\. /, '') },
+        reviewFiles: [pics.request, pics.light].map(path => ({ ...file(path), request: true })), reviewPulls: [ref]
+      })
+      const all = s.tasks.tickets
+      s.tasks.tickets = all.filter(t => t.status === 'done')
+      const call = clique.call
+      clique.call = (action, op, key, arg) => {
+        if (action !== 'task' || op !== 'reviewPull') return call(action, op, key, arg)
+        if (key === '5') return new Promise((_, reject) => window.__rejectRead = () => reject(new Error('Check your connection and try again.')))
+        return Promise.resolve({ ...ref, state:'MERGED', additions:408, deletions:14, more:0, checks:[], files:[
+          ['core/changes.js', 40, 0], ['core/hub.js', 96, 10], ['core/tasktime.js', 8, 0], ['core/tickets.js', 20, 2], ['scripts/screenshot-preload.cjs', 3, 0],
+          ['scripts/screenshots.mjs', 5, 0], ['test/task-review.test.js', 231, 0], ['ui/review.js', 3, 2], ['ui/tasks.css', 2, 0]
+        ].map(([file, added, removed]) => ({file:'desktop/' + file, added, removed, hunks:[]})) })
+      }
+      window.__showDemo = () => {
+        s.tasks.tickets = all
+        example.images = [pics.request]
+        example.shown = [file(pics.light), file(pics.dark)]
+        example.unchecked = 'High contrast mode.'
+        example.time.checks = [
+          { name:'Settings tests', status:'passed', passed:79, ms:4200, text:'npm test -- settings' },
+          { name:'Desktop test run', status:'failed', passed:2, failed:1, ms:38000, text:'npm test', tests:[
+            { name:'Order history follows the selected theme', ok:false, ms:345, output:['Expected dark background', 'Received light background'] },
+            { name:'Appearance is remembered', ok:true, ms:41 }, { name:'Switching back restores the system theme', ok:true, ms:206 }
+          ] }
+        ]
+        ticket(7).title = 'Systematic: Coupon codes should apply only once when an order is edited'
+        ticket(6).title = 'Verify the claim: Checkout keeps the selected shipping method'
+        window.__cliqueEmit('state', s)
+      }
+      window.__cliqueEmit('state', s)
+    `)
+    await sleep(250)
+    await js(win, click('.tk-views [data-mode=review]'))
+    await until(win, '.rv-row[data-rv-open="9"]')
+    await js(win, click('.rv-row[data-rv-open="9"]'))
+    await snap('landed-9')
+    const modern = await js(win, "return !!document.querySelector('.rv-result')")
+    await js(win, 'window.__showDemo()')
+    await until(win, '.rv-row[data-rv-open="5"]')
+    await js(win, click('.rv-row[data-rv-open="5"]'))
+    await snap('images')
+    if (modern) {
+      await js(win, click('.rv-result .rv-tile'))
+      await snap('viewer', '.fxv')
+      await js(win, click('[data-fxv=close]'))
+      await js(win, click('[data-check="1"] summary'))
+      await snap('failure', '[data-check="1"][open]')
+      await js(win, click('[data-check="1"] summary'))
+      await js(win, `const s = window.__cliqueState, t = s.tasks.tickets.find(t => t.id === 5)
+        t.reviewPulls = [{ number: 42, name: 'example/shop', url: 'https://github.com/example/shop/pull/42' }]
+        window.__cliqueEmit('state', s)`)
+      await snap('loading', '.rv-loading')
+      await js(win, 'window.__rejectRead()')
+      await snap('fallback', '.rv-file')
+    }
+    await js(win, `const s = window.__cliqueState, t = s.tasks.tickets.find(t => t.id === 5)
+      const now = Date.now(), ago = m => now - m * 60000
+      delete t.reviewPulls
+      t.created = ago(811)
+      t.moves = [{to:'fixing',at:ago(808)}, {to:'check',at:ago(766)}]
+      t.time.spans = [{w:'Milo',k:'work',at:ago(808),ms:42*60000}]
+      s.tasks.presence = { since:ago(820), intervals:[[ago(6),now]] }
+      window.__cliqueEmit('state', s)
+      document.querySelector('.rv-scroll').scrollTop = 1e5`)
+    await snap('away')
+    win.destroy()
+  },
+
   // CLIque updating itself (core/updates.js): the note in the corner when a new version is ready, the question it asks
   // before restarting while agents work (they keep working; or, when the update replaces the terminal host, they don't),
   // restarting, and the rows in the ⋯ menu and the popover's gear: Open at login, Check for updates…, Restart to update.

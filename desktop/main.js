@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-generator'
+import { monitorPresence } from './core/presence.js'
 import { CONFIG, ATTACHMENTS, HOME } from './core/hub.js'
 import { Clique, CACHE } from './core/clique.js'
 import { opens } from './core/attachments.js'
@@ -140,6 +141,7 @@ async function start() {
   // bin/ goes on the agents' PATH, so it has to be a real folder: in an installed CLIque, the one next to app.asar.
   const bin = path.join(dir, 'bin').replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked')
   clique = new Clique({ bin, computerName: computerName(), host: { file: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } } })
+  monitorPresence(clique, powerMonitor, path.join(HOME, 'presence.json'))
   // A page an agent attached runs in a sandbox of its own, never in the chat's page (core/sandbox.js). One on a linked
   // computer is brought here first.
   serveSandbox(protocol, [ATTACHMENTS, CACHE], (file) => (clique.files.theirs.has(file) ? clique.files.whole(file) : null))

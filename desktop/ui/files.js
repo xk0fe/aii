@@ -102,6 +102,7 @@ function filesHTML(e) {
   if (!files.length) return ''
   fxRemember(e.id, files)
   const at = (i) => `data-id="${esc(e.id)}" data-i="${i}"`
+  if (e.tiles) return fxTiles(e, at)
   const pics = files.map((f, i) => ({ f, i })).filter(({ f }) => f.kind === 'image' && f.path)
   const one = pics.length === 1
   const gallery = pics.length
@@ -115,6 +116,20 @@ function filesHTML(e) {
     : ''
   const cards = files.map((f, i) => (f.kind === 'image' && f.path ? '' : fxCard(e.id, f, i, at(i)))).join('')
   return `<div class="files">${gallery}${cards}</div>`
+}
+
+// Review tiles keep the same viewer registration and keyboard controls as chat. PR previews
+// are validated raster data supplied by the review reader, with no local file to reveal.
+function fxTiles(e, at) {
+  const media = e.files.map((f, i) => ({ f, i })).filter(({ f }) => f.path && ['video', 'image'].includes(f.kind))
+  const tiles = media.slice(0, 4).map(({ f, i }) => {
+    const src = f.preview ? esc(f.preview) : fileURL(f.path)
+    const tile = f.kind === 'video' ? `<video muted preload="metadata" src="${src}#t=0.01"></video>${FX_ICONS.play}` : `<img src="${src}" loading="lazy" alt="${esc(f.name)}">`
+    return `<button class="rv-tile" type="button" data-fx="view" ${at(i)} aria-label="${esc(f.name)}" title="${esc(f.name)}">${tile}</button>`
+  })
+  if (media.length > 4) tiles.push(`<button class="rv-tile rv-more" data-fx="view" ${at(media[4].i)} aria-label="Show ${media.length - 4} more">+${media.length - 4}</button>`)
+  const cards = e.files.map((f, i) => f.path && ['image', 'video'].includes(f.kind) ? '' : fxCard(e.id, f, i, at(i))).join('')
+  return `<div class="files">${tiles.length ? `<div class="rv-tiles" style="--tile:${e.tiles}px">${tiles.join('')}</div>` : ''}${cards}</div>`
 }
 
 function fxCard(id, f, i, at) {
@@ -926,6 +941,7 @@ function fxView(id, i, opener, from = null) {
     stage.className = `fxv-stage ${f.kind}`
     img = natural = zoom = null
     el.setAttribute('aria-label', f.name)
+    for (const b of el.querySelectorAll('[data-fxv=open], [data-fxv=show]')) b.hidden = Boolean(f.preview)
     el.querySelector('.fx-icon').innerHTML = FX_ICONS[f.kind]
     el.querySelector('.fx-name').textContent = f.name
     el.querySelector('.fxv-count').textContent = views.length > 1 ? `${at + 1} of ${views.length}` : ''
@@ -937,7 +953,7 @@ function fxView(id, i, opener, from = null) {
       if (f.w && f.h) natural = { w: f.w, h: f.h }
       img.addEventListener('load', () => ((natural ??= { w: img.naturalWidth || 300, h: img.naturalHeight || 150 }), size()))
       img.addEventListener('error', () => fxWhy(f).then((why) => img?.isConnected && stage.replaceChildren(fxGone(f, why.words))))
-      img.src = fileURL(f.path)
+      img.src = f.preview || fileURL(f.path)
       stage.append(img)
       size()
     } else if (f.kind === 'video') {

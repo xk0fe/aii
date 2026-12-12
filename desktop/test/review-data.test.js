@@ -1,0 +1,105 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import vm from 'node:vm'
+import path from 'node:path'
+import { recordPresence } from '../core/presence.js'
+import { checkResult } from '../core/taskchecks.js'
+import { reviewTicket, readReviewPull } from '../core/taskreview.js'
+import { Forge } from '../core/repos.js'
+
+const minute = 60000
+test('presence merges adjacent samples, stops at lock, bounds gaps and prunes old activity', () => {
+  const h = { intervals: [] }
+  for (const [at, active] of [[0, true], [1, true], [2, false], [5, true], [30, false]]) recordPresence(h, at * minute, active)
+  assert.deepEqual(h.intervals, [[0, 2 * minute], [5 * minute, 6 * minute]])
+  recordPresence(h, 31 * 86400000, false)
+  assert.deepEqual(h.intervals, [])
+})
+
+const parse = (command, stdout, extra) => checkResult({ tool_input: { command }, tool_response: { stdout, ...extra } })
+test('TAP summaries, failure output, duration, failed test first and bounded rows', () => {
+  const log = Array.from({ length: 204 }, (_, i) => `ok ${i + 1} - check ${i}`)
+  const c = parse('node --test', [...log, 'not ok 205 - shows the menu', 'duration_ms: 12', ...Array(10).fill('error details'), '# pass 204', '# fail 1', '# duration_ms 4142'].join('\n'))
+  assert.deepEqual([c.name, c.status, c.passed, c.failed, c.ms, c.tests.length, c.more], ['Tests', 'failed', 204, 1, 4142, 200, 5])
+  assert.deepEqual([c.tests[0].name, c.tests[0].output.length, c.tests[0].ms], ['shows the menu', 6, 12])
+})
+
+test('runner formats and unknown outcomes do not turn failures into passes', () => {
+  for (const [cmd, log] of [
+    ['npm test', 'ℹ pass 9\nℹ fail 1'],
+    ['jest', 'Tests: 1 failed, 9 passed, 10 total'],
+    ['vitest', ' Tests  1 failed | 9 passed (10)'],
+    ['pytest', '=== 1 failed, 9 passed in 1s ==='],
+  ]) {
+    const c = parse(cmd, log)
+    assert.deepEqual([c.ok, c.passed, c.failed], [false, 9, 1])
+  }
+  const go = parse('go test ./...', '--- PASS: Good (0.02s)\n--- FAIL: Bad (0.33s)\nFAIL')
+  assert.deepEqual([go.status, go.tests[0].name, go.tests[0].ms], ['failed', 'Bad', 330])
+  assert.equal(parse('npm test', '').status, 'unknown')
+  assert.equal(parse('npm test', '# pass 10', { exitCode: 1 }).status, 'failed')
+})
+
+const url = 'https://github.com/acme/project/pull/159'
+test('attachment references are scoped to the local store, deduplicated and removed from review prose only', () => {
+  const body = 'User: Fix it. Screenshots: /Users/demo/.clique/attachments/a.png (task #8 card) and ~/.clique/attachments/b.jpg (task #4 card).'
+  const t = reviewTicket({ body, report: body, fix: 'Done. C:\\Users\\demo\\.clique\\attachments\\done.mov', log: [{ text: url }] }, 'store')
+  assert.equal(t.body, body)
+  assert.equal(t.reviewText.body, 'User: Fix it.')
+  assert.deepEqual(t.reviewFiles.map((f) => [f.path, f.request]), [['a.png', true], ['b.jpg', true], ['done.mov', false]].map(([f, q]) => [path.join('store', f), q]))
+  assert.equal(t.reviewPulls[0].number, 159)
+  assert.equal(reviewTicket({ body: '~/.clique/attachments/../../secret.png' }, 'store').reviewFiles, undefined)
+})
+
+test('a merged GitHub PR supplies the patch and CI, while mutation checks still require an open head', async () => {
+  const repo = { name: 'acme/project', host: 'github.com' }
+  const forge = new Forge(repo, async (bin, args) => {
+    if (args[0] === 'pr') return JSON.stringify({ state: 'MERGED', headRefOid: 'abc', additions: 1, deletions: 1, statusCheckRollup: [
+      { name: 'Mac', conclusion: 'SUCCESS', startedAt: '2026-01-01T00:00:00Z', completedAt: '2026-01-01T00:00:03Z' },
+      { name: 'Windows', conclusion: 'FAILURE' },
+    ] })
+    if (args[3].includes('/files?')) return JSON.stringify([{ filename: 'menu.js', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-old\n+new' }])
+    return JSON.stringify({ state: 'closed' })
+  })
+  const pulls = { discover: async () => [repo], forge: () => forge }
+  const t = { fix: `Menu opens. [PR #159](${url})`, log: [{ text: url }] }
+  const p = await readReviewPull(pulls, t, url)
+  assert.equal(p.files[0].hunks[0].lines[1][1], 'new')
+  assert.equal(p.state, 'MERGED')
+  assert.deepEqual(p.checks.map((c) => [c.status, c.ms]), [['passed', 3000], ['failed', null]])
+  await assert.rejects(() => forge.verify({ number: 159 }), /changed/)
+  await assert.rejects(() => readReviewPull(pulls, t, url + '2'), /link changed/)
+  await assert.rejects(() => readReviewPull({ discover: async () => [] }, t, url), /outside/)
+})
+
+const ctx = vm.createContext({
+  esc: String, md: String, avatarHTML: () => '', nameHTML: (a) => a.name, KIND_ICON: {}, KIND_LABEL: {}, ICONS: {},
+  keys: String, filesHTML: (e) => e.files.map((f) => `[${f.name}]`).join(''), activityWords: String,
+})
+for (const name of ['tasktime', 'review']) vm.runInContext(fs.readFileSync(new URL(`../ui/${name}.js`, import.meta.url), 'utf8'), ctx)
+const options = { agentOf: (a) => a, open: {}, expanded: new Set() }
+const blank = { pulls: [], checks: [], agents: [], steps: [], files: [] }
+test('a legacy review leads with the outcome and has a single cleaned request and no invented time', () => {
+  const t = reviewTicket({ id: 1, status: 'done', title: 'Menu', by: 'you', updated: 100, fix: 'Menu opens. More details.',
+    body: 'Redundant text', report: 'Menu\n\nUser: “Fix it.” Screenshots: ~/.clique/attachments/menu.png.' }, 'store')
+  const html = ctx.rvReceiptHTML(t, blank, options)
+  assert.match(html, /Done:<\/strong> menu opens\./)
+  assert.match(html, /Fix it\./)
+  assert.match(html, /\[menu.png\]/)
+  assert.doesNotMatch(html, /Redundant text|User:|\.clique\/attachments|no questions asked/)
+  assert.match(html, /Working time wasn't recorded/)
+  const labels = ['Result', 'Checks', 'Changes', 'You asked', 'Time'].map((s) => html.indexOf('>' + s))
+  assert.ok(labels.every((n, i) => n >= 0 && (!i || labels[i - 1] < n)))
+})
+
+test('ordinary task reports render without markup or redundant PR text, check details are collapsible', () => {
+  const t = { id: 2, key: '2', title: 'Menu', status: 'check', updated: 100, fix: `**Settings** are saved. [PR #159](${url}) is open for review.` }
+  const x = { ...blank, checks: [parse('npm test', 'not ok 1 - unsaved\n# fail 1')], pulls: [{ url, number: 159, loading: true }] }
+  const html = ctx.rvReceiptHTML(t, x, options)
+  assert.match(html, /settings are saved/)
+  assert.match(html, /Reading PR #159/)
+  assert.match(html, /<details class="rv-check"/)
+  assert.doesNotMatch(html, /is open for review|No file changes/)
+  assert.match(ctx.rvResult({ ...t, status: 'fixing' }, { ...blank, question: { text: 'Can I continue?' } }, false, []), /Has a question/)
+})

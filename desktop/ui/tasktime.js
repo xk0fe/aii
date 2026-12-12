@@ -31,10 +31,10 @@ function tookText(ms) {
 // { start, end, total, done, partial (it was added before the time was kept: this is what's known), reportedAt, toReport, phases: { wait, triage, queue, under, work, you, idle, review },
 //   segments: [{ k, at, ms }], agents: [{ name, base, clone, role, work, you, triage, tokens, added, removed, spans }],
 //   rounds, asks, steps, files, checks, helpers }
-function taskTiming(t, { now = Date.now(), agents = [] } = {}) {
+function taskTiming(t, { now = Date.now(), agents = [], presence } = {}) {
   const moves = [...(t.moves ?? [])].sort((x, y) => x.at - y.at)
   const stored = t.time?.spans ?? []
-  if (!moves.length && !stored.length) return null
+  if (!moves.length && !stored.length && !t.timed) return null
   // A task added before the time was kept (it has no `timed`): only what was written down since is known, so its
   // time starts with the first of that, and it was under way already if the first thing it did was report.
   const partial = !t.timed
@@ -45,7 +45,7 @@ function taskTiming(t, { now = Date.now(), agents = [] } = {}) {
   const end = Math.max(start, closed ?? now)
   // a turn that's still going: its agent is on this task right now
   const live = closed ? [] : agents
-    .filter((a) => (a.status === 'working' || a.status === 'waiting') && !t.home && (a.onTask === t.id || (t.status === 'fixing' && a.ticket != null && String(a.ticket) === String(t.key ?? t.id))))
+    .filter((a) => (a.status === 'working' || a.status === 'waiting') && String(a.onTask ?? (t.status === 'fixing' ? a.ticket : null)) === String(t.key ?? t.id))
     .map((a) => ({ w: a.name, k: a.status === 'waiting' ? 'you' : 'work', at: a.since, ms: now - a.since, live: true }))
   const spans = [...stored, ...live]
     .map((s) => ({ ...s, at: Math.max(start, s.at), to: Math.min(end, s.at + s.ms) }))
@@ -59,11 +59,10 @@ function taskTiming(t, { now = Date.now(), agents = [] } = {}) {
   const handedAt = (at) => moves.findLast((m) => m.at <= at && m.to === 'fixing')?.at ?? start
   const kindAt = (at) => {
     const on = spans.filter((s) => s.at <= at && s.to > at)
-    // an agent held up on you comes first, whoever else is at work meanwhile: that wait is the one you can shorten,
-    // and it's the same number its own row shows
-    if (on.some((s) => s.k === 'you')) return 'you'
+    // Count overlapping turns only once. Work still happening takes precedence over a question.
     if (on.some((s) => s.k === 'work')) return 'work'
     if (on.some((s) => s.k === 'triage')) return 'triage'
+    if (on.some((s) => s.k === 'you')) return 'you'
     const status = statusAt(at)
     if (status === 'done') return 'closed' // landed, and reopened later: the time it was closed is nobody's
     if (status === 'check') return 'review'
@@ -81,7 +80,7 @@ function taskTiming(t, { now = Date.now(), agents = [] } = {}) {
     if (k === 'closed') continue
     phases[k] += to - from
     const last = segments.at(-1)
-    if (last?.k === k) last.ms += to - from
+    if (last?.k === k && last.at + last.ms === from) last.ms += to - from
     else segments.push({ k, at: from, ms: to - from })
   }
 
@@ -108,7 +107,7 @@ function taskTiming(t, { now = Date.now(), agents = [] } = {}) {
   const shut = end - start - total
   return {
     start, end, total, done: Boolean(closed), partial, reportedAt, toReport: reportedAt ? Math.max(0, reportedAt - start - shut) : null,
-    phases, segments,
+    phases, segments, ...reviewTime(segments, presence, now),
     agents: [...rows.values()].sort((x, y) => order[x.role] - order[y.role] || y.work - x.work || x.name.localeCompare(y.name)),
     rounds, asks: spans.filter((s) => s.k === 'you').length,
     steps: t.time?.steps ?? [], checks: t.time?.checks ?? [], helpers: t.time?.helpers ?? 0,
@@ -132,4 +131,28 @@ function timingSummary(list) {
   const top = TIME_PHASES.reduce((best, p) => (phases[p.id] > phases[best.id] ? p : best), TIME_PHASES[0])
   const yours = total ? TIME_PHASES.filter((p) => p.you).reduce((n, p) => n + phases[p.id], 0) / total : 0
   return { n: done.length, total, median, phases, top: top.id, yours, slowest: list.indexOf(done.reduce((x, y) => (y.total > x.total ? y : x))) }
+}
+
+// Timeline positions are wall-clock times. Review totals count the union of turns and exclude absence.
+function reviewTime(segments, presence, now) {
+  const since = presence?.since ?? Infinity
+  const intervals = [...(presence?.intervals ?? [])]
+  if (presence?.active) intervals.push([presence.at, Math.min(now, presence.at + 60000)])
+  let worked = 0, queued = 0, waited = 0, away = 0, estimated = false
+  for (const { k, at, ms } of segments) {
+    if (k === 'work' || k === 'triage') worked += ms
+    else if (k === 'you' || k === 'review') {
+      const end = at + ms
+      const old = Math.max(0, Math.min(since, end) - at)
+      if (old) estimated = true
+      let active = k === 'review' ? Math.min(old, 30 * 60000) : old
+      for (const [a, b] of intervals) {
+        if (a >= end) break
+        active += Math.max(0, Math.min(b, end) - Math.max(since, a, at))
+      }
+      waited += Math.min(ms, active)
+      away += Math.max(0, ms - active)
+    } else queued += ms
+  }
+  return { worked, queued, waited, away, estimated, counted: worked + queued + waited }
 }

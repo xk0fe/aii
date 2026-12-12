@@ -150,10 +150,20 @@ export class Forge {
     })).sort((a, b) => a.at - b.at)
   }
 
+  async reviewInfo(number) {
+    const fields = 'state,headRefOid,body,additions,deletions,statusCheckRollup'
+    return JSON.parse(await this.exec('gh', ['pr', 'view', String(number), '--repo', this.repo.name, '--json', fields]))
+  }
+
+  async readFiles(number, count = 0) {
+    const rows = await this.pages(`${this.pulls}/${number}/${this.lab ? 'diffs' : 'files'}`)
+    return { files: rows.slice(0, 200).map(patchFile), more: Math.max(rows.length, count) - Math.min(rows.length, 200) }
+  }
+
   async changes(p) {
-    const rows = await this.pages(`${this.pulls}/${p.number}/${this.lab ? 'diffs' : 'files'}`)
+    const diff = await this.readFiles(p.number, p.files || 0)
     await this.verify(p)
-    return { files: rows.slice(0, 200).map(patchFile), more: Math.max(rows.length, p.files || 0) - Math.min(rows.length, 200) }
+    return diff
   }
 
   async verify(p) {

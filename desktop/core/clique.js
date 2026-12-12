@@ -974,7 +974,7 @@ export class Clique extends EventEmitter {
   // its roster. A computer on an older CLIque reads this as the clique of its default workspace: an empty one.
   computerState() {
     const hub = this.screen ?? this.hubs.values().next().value
-    return { agents: [], feed: [], tasks: { tickets: [] }, providers: {}, usage: hub?.usageNow() ?? {}, roster: this.sharedNames() }
+    return { agents: [], feed: [], tasks: { tickets: [] }, providers: {}, usage: hub?.usageNow() ?? {}, presentUntil: this.presentUntil, roster: this.sharedNames() }
   }
 
   pushComputer() {
@@ -1190,6 +1190,8 @@ export class Clique extends EventEmitter {
         tickets.push({
           ...t, key: `${t.id}@${l.slug}`, home: l.slug, homeName: l.name, owner: q(t.owner), fixer: q(t.fixer), by: q(t.by),
           ...(t.contributors && { contributors: t.contributors.map(q) }), ...(t.messages && { messages: t.messages.map(q) }),
+          ...(t.shown && { shown: t.shown.map((f) => this.linkedFile(l, f)) }),
+          ...(t.reviewFiles && { reviewFiles: t.reviewFiles.map((f) => ({ ...this.linkedFile(l, f), request: f.request })) }),
           images: t.images.map((p) => this.fetchImage(l, p)), log: t.log.map((x) => ({ ...x, by: q(x.by) })),
         })
       }
@@ -1203,7 +1205,7 @@ export class Clique extends EventEmitter {
     const workspaces = this.workspaces()
     return {
       ...s, providers: { ...providers, ...s.providers }, agents: agents.filter((a) => !hidden.has(a.cloneOf ?? a.name)), feed: [...open, ...recent], computers: this.computers(),
-      tasks: { ...s.tasks, tickets }, workspace: workspaces.find((w) => w.id === here?.ws) ?? null, workspaces,
+      tasks: { ...s.tasks, tickets, presence: this.presence }, workspace: workspaces.find((w) => w.id === here?.ws) ?? null, workspaces,
       // linked computers' workspaces you can join (workspaceAction('join', key)), greyed while their computer is off
       remoteWorkspaces: this.remoteWorkspaces().map(({ channels, ...w }) => w),
       savers: this.saversState(),
@@ -1619,7 +1621,7 @@ export class Clique extends EventEmitter {
     const waits = (list) => list?.map((w) => ({ ...w, name: q(w.name), id: w.id && q(w.id) }))
     return {
       ...a, name: q(a.name), seed: a.name, home: l.slug, homeName: l.name, status: l.peer ? a.status : 'away', ...(!l.peer && a.status === 'resting' && { rested: true }), ...(!l.peer && { canStop: undefined }), images: a.images?.map((p) => this.fetchImage(l, p)),
-      ticket: a.ticket == null ? null : q(String(a.ticket)), ...(a.cloneOf && { cloneOf: q(a.cloneOf) }), ...(a.thread && { thread: q(a.thread) }), waitingOn: waits(a.waitingOn), owes: waits(a.owes),
+      ticket: a.ticket == null ? null : q(String(a.ticket)), ...(a.onTask != null && { onTask: q(String(a.onTask)) }), ...(a.cloneOf && { cloneOf: q(a.cloneOf) }), ...(a.thread && { thread: q(a.thread) }), waitingOn: waits(a.waitingOn), owes: waits(a.owes),
     }
   }
 

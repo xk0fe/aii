@@ -30,6 +30,13 @@ export function splitReport(text) {
   return { title: title.replace(/[.]$/, ''), body }
 }
 
+function reviewCopy(short, summary) {
+  return {
+    short: String(short ?? '').trim().replace(/^(?:(?:bug|task|feature)\s*)?(?:#\d+\s*)?[:–-]\s*/i, '').replace(/\s+/g, ' ').slice(0, 60) || undefined,
+    summary: String(summary ?? '').trim().slice(0, 400) || undefined,
+  }
+}
+
 export class Tickets {
   constructor(file) {
     this.file = file
@@ -73,14 +80,14 @@ export class Tickets {
   }
 
   // text: what you typed, split into title + body. Or title/body as given (an agent adding one).
-  add({ text, title, body, images = [], by = 'you', owner, severity, kind = 'task' }) {
+  add({ text, title, body, short, summary, images = [], by = 'you', owner, severity, kind = 'task' }) {
     const report = text !== undefined ? splitReport(text) : { title: String(title ?? '').trim(), body: String(body ?? '').trim() }
     if (!report.title) throw new Error('describe the task')
     // What was reported, word for word: triage rewrites title and details, but paths and repro steps must survive.
     report.report = text !== undefined ? String(text).trim() : [report.title, report.body].filter(Boolean).join('\n\n')
     const now = Date.now()
     const t = {
-      id: this.next++, ...report, kind: KINDS.includes(kind) ? kind : 'task', severity: SEVERITIES.includes(severity) ? severity : 'normal', status: 'new',
+      id: this.next++, ...report, ...reviewCopy(short, summary), kind: KINDS.includes(kind) ? kind : 'task', severity: SEVERITIES.includes(severity) ? severity : 'normal', status: 'new',
       owner: owner || null, by, images, created: now, updated: now, seen: 1, triaged: false,
       timed: true, // its time is kept from the moment it's added (core/tasktime.js): the review can account for all of it
       log: [{ ts: now, by, text: kind === 'bug' ? 'reported it' : 'added it' }],
@@ -94,6 +101,13 @@ export class Tickets {
   edit(id, patch, by) {
     const t = this.get(id)
     const changes = []
+    const copy = reviewCopy(patch.short, patch.summary)
+    for (const field of ['short', 'summary']) {
+      if (patch[field] !== undefined && copy[field] !== t[field]) {
+        t[field] = copy[field]
+        changes.push(field === 'short' ? 'updated the short title' : 'updated the summary')
+      }
+    }
     if (patch.title !== undefined && String(patch.title).trim() && patch.title.trim() !== t.title) (t.title = patch.title.trim()), changes.push('retitled it')
     if (patch.body !== undefined && String(patch.body).trim() !== t.body) (t.body = String(patch.body).trim()), changes.push('updated the details')
     if (patch.severity !== undefined && patch.severity !== t.severity) {
@@ -228,7 +242,7 @@ export const triagePrompt = (t, ref) =>
     `1. If it's the same as an open task (clique task list), run: clique task dup ${ref} <that task's number>`,
     '2. Otherwise make it clear and give it to the agent whose area it is and who is on (clique who).',
     '   Keep every concrete detail from what the user wrote: file paths, commands, steps, numbers, devices.',
-    `   clique task triage ${ref} --owner <name> --priority <urgent|high|medium|low> --kind <bug|feature|task> --title "short title" --details "${t.kind === 'bug' ? 'steps to reproduce, expected, actual' : 'what is wanted, how to tell it is done'}, where to look"`,
+    `   clique task triage ${ref} --owner <name> --priority <urgent|high|medium|low> --kind <bug|feature|task> --title "title" --short "plain title up to 60 characters, no ticket prefix" --summary "one or two sentences for the reviewer" --details "${t.kind === 'bug' ? 'steps to reproduce, expected, actual' : 'what is wanted, how to tell it is done'}, where to look"`,
     'Keep it short. Urgent means it blocks the user right now.',
   ].join('\n')
 
@@ -250,7 +264,7 @@ export function quickTriagePrompt(t, open, clique) {
     clique.length ? clique.map((a) => `${a.name}  ${a.status}  ${a.area || 'general'}`).join('\n') : '(none)',
     '',
     'If it is the same as one of the open tasks: {"dup": <that task\'s number>}',
-    `Otherwise: {"owner": "<the agent whose area it is, or null>", "priority": "urgent|high|medium|low", "kind": "bug|feature|task", "title": "<short title>", "details": "<${bug ? 'steps to reproduce, expected, actual' : 'what is wanted, how to tell it is done'}, where to look>"}`,
+    `Otherwise: {"owner": "<the agent whose area it is, or null>", "priority": "urgent|high|medium|low", "kind": "bug|feature|task", "title": "<title>", "short": "<plain title, 60 characters or fewer, no ticket prefix>", "summary": "<one or two sentences>", "details": "<${bug ? 'steps to reproduce, expected, actual' : 'what is wanted, how to tell it is done'}, where to look>"}`,
     'Keep every concrete detail the user wrote: file paths, commands, steps, numbers, devices. Urgent means it blocks the user right now.',
   ].join('\n').replace(/\n{3,}/g, '\n\n')
 }
@@ -269,6 +283,7 @@ export function readTriage(text) {
   const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
   const owner = str(d.owner, 60).replace(/^@/, '')
   const out = { owner: owner && owner !== 'null' ? owner : null, priority: String(d.priority ?? '').toLowerCase(), kind: String(d.kind ?? '').toLowerCase(), title: str(d.title, 120), details: str(d.details, 4000) }
+  if (d.short || d.summary) Object.assign(out, reviewCopy(d.short, d.summary))
   return priorityOf(out.priority) && KINDS.includes(out.kind) && out.title ? out : null
 }
 
@@ -296,7 +311,8 @@ clique task done <n> "..." --checked "..." [--unchecked "..."]   you did it: wha
 clique task note <n> "..."          add what you found (unclear, can't reproduce, a clue)
 clique task decline <n> "why"       it isn't yours (not your area, can't take it): CLIque gives it to the next owner by area
 clique task add "title" "..."       add a task (--kind bug|feature|task, --priority, --owner)
-clique task triage <n> --owner <name> --priority <urgent|high|medium|low> [--kind] [--title "..."] [--details "..."]
+                                    --short "plain title up to 60 characters" --summary "one or two sentences"
+clique task triage <n> --owner <name> --priority <urgent|high|medium|low> [--kind] [--title "..."] [--short "..."] [--summary "..."] [--details "..."]
 clique task dup <n> <original>      it's the same as another task
 (clique bug ... works too)
 `
