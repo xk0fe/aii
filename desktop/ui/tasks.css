@@ -380,6 +380,8 @@
 .bubble.rv-md { background: transparent; padding: 0; max-height: none; overflow: visible; font-size: 13px; user-select: text; -webkit-mask-image: none; cursor: auto; }
 .bubble.rv-md.rv-say { padding: 10px 12px; border-radius: var(--r-card); background: var(--fill); }
 .rv-files { display: flex; flex-direction: column; }
+.rv-git { margin-top: 6px; }
+.rv-shown .files { margin-top: 2px; }
 .rv-file { display: flex; align-items: baseline; gap: 12px; width: 100%; margin: 0; padding: 5px 0; border: 0; border-radius: 0; background: none; color: inherit; font: 12px var(--mono); text-align: left; cursor: pointer; }
 .rv-file + .rv-file { box-shadow: inset 0 1px 0 var(--line); }
 .rv-file span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }

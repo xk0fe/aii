@@ -2702,6 +2702,11 @@ const SHOTS = {
     await js(win, click('.rv-row[data-rv-open="5"]'))
     await sleep(500)
     await save(win, `review-${theme}`)
+    // further down: what it showed, how it was checked and what wasn't
+    await js(win, "document.querySelector('.rv-scroll').scrollTop = 1e5")
+    await sleep(400)
+    await save(win, `review-report-${theme}`)
+    await js(win, "document.querySelector('.rv-scroll').scrollTop = 0")
     // what it changed, line by line: D, or a click on a file in the receipt's list
     await js(win, click('[data-rv=diff]'))
     await sleep(500)

@@ -170,6 +170,9 @@ const TICKETS = [
     fixer: 'Milo', fix: 'Settings follow the system theme now, with a switch under Appearance to pick one. Colours come from the tokens, so charts and code blocks follow too.\n\nThe choice is saved per account, not per device: per device needs a local store. Say if you want that.',
     body: 'Settings should follow the system theme, with a switch under Appearance to pick System, Light or Dark. Remember the choice.',
     checked: 'Ran the settings tests (142 passed) and opened every settings page in light and in dark.',
+    unchecked: 'Not tried with a high-contrast theme.',
+    // what Milo attached while on it (the docs' own pictures stand in for its screenshots)
+    shown: ['light', 'dark'].map((theme) => ({ path: require('path').join(__dirname, '..', '..', 'docs', 'images', `canvas-${theme}.webp`), kind: 'image', name: `settings-${theme}.png`, w: 1440, h: 900 })),
     log: log([112, 'you', 'added it'], [109, 'you', 'sent it to @Milo, in a new conversation'], [38, 'Milo', 'finished it: Settings follow the system theme'], [38, 'Milo', 'The order history page needed its own colors too.', 'note']),
     spent: { cost: 2.84, tokens: 70400, added: 69, removed: 5 },
     // Milo did it, Ada added the preference to the API when Milo asked, June triaged it; 21 minutes of it waited on you

@@ -84,6 +84,7 @@ export class Changes {
   constructor(dir) {
     this.dir = dir
     this.tops = new Map() // a folder -> { at, top: Promise of its working tree's top folder (null: no repository) }
+    this.taskTops = new Map() // task -> top lookups, including those still in flight when the report arrives
     this.rooting = new Map() // "task\0top" -> the Promise of that working tree being taken up for the task
   }
 
@@ -171,11 +172,24 @@ export class Changes {
     return entry.top
   }
 
+  // watchTree always watches the configured folder, even when every step ran elsewhere. Prefer the
+  // other trees, including ones recorded before a restart. An empty worktree must not pull in the default.
+  async reviewTrees(id, cwd) {
+    const [home, seen] = await Promise.all([this.top(cwd), Promise.all(this.taskTops.get(id) ?? [])])
+    const trees = new Set([...Object.keys(this.index(id).roots ?? {}), ...seen])
+    trees.delete(null)
+    trees.delete(home)
+    return trees.size ? [...trees] : home ? [home] : []
+  }
+
   // Task `id` works in `dir`: the working tree it's in is one of the task's from now, as it stands at this moment (its
   // commit, and a copy of every file that already differs from it). Asked again for a tree the task has, it's nothing.
   // -> the tree's top folder, or null when `dir` is in no repository
   async root(id, dir) {
-    const top = await this.top(dir)
+    const lookup = this.top(dir)
+    if (!this.taskTops.has(id)) this.taskTops.set(id, new Set())
+    this.taskTops.get(id).add(lookup)
+    const top = await lookup
     if (!top) return null
     const key = `${id}\0${top}`
     if (!this.rooting.has(key)) this.rooting.set(key, this.takeUp(id, top).catch(() => {}))
@@ -202,6 +216,29 @@ export class Changes {
     }
     ;(index.roots ??= {})[top] = { head: text(head) || null, common: common.ok ? path.resolve(top, text(common)) : null, at: Date.now(), ...(all.length > DIRTY_MAX && { loose: true }) }
     this.save(id, index)
+  }
+
+  // The files in `dir`'s working tree that git says differ from its commit (changed, staged or untracked) and
+  // that were written after `since`, newest first: what a task changed there when none of its turns was seen to be on
+  // it (it was done from a conversation that wasn't the task's). A teammate working in the same tree at the same time
+  // shows up too, so the review says where the list came from. -> { top, files: absolute paths } or null (no repository)
+  async changed(dir, since, max = FILES_MAX) {
+    const top = await this.top(dir)
+    if (!top) return null
+    const status = await git(top, ['status', '--porcelain=v1', '-z', '-uall', '--no-renames'])
+    if (!status.ok) return null
+    const files = []
+    for (const rel of names(status).map((line) => line.slice(3)).filter(Boolean)) {
+      const file = absOf(top, rel)
+      let at
+      try {
+        at = fs.statSync(file).mtimeMs
+      } catch {
+        continue // a missing file has no reliable deletion time
+      }
+      if (at >= since) files.push({ file, at })
+    }
+    return { top, files: files.sort((a, b) => b.at - a.at).slice(0, max).map((f) => f.file) }
   }
 
   // A shell command of the task's just ran in `dir`: the commit its working tree is on, in case the tree is gone by the
@@ -403,6 +440,7 @@ export class Changes {
   // The task is gone from the board: so is what was kept for it.
   drop(id) {
     fs.rmSync(this.at(id), { recursive: true, force: true })
+    this.taskTops.delete(id)
     for (const key of this.rooting.keys()) if (key.startsWith(`${id}\0`)) this.rooting.delete(key)
   }
 

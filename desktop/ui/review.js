@@ -192,14 +192,17 @@ function rvReceiptHTML(t, x, { agentOf, at = null } = {}) {
           ${reworded ? `<h6 class="rv-sub">As you wrote it</h6><blockquote class="tp-orig">${esc(t.report)}</blockquote>` : ''}</section>
         <section class="rv-sec"><h5 class="section-label">What ${doer ? nameHTML(doer) : 'came back'}${doer ? ' says' : ''}</h5>
           ${t.fix ? `<div class="bubble rv-md rv-say">${md(t.fix)}</div>` : '<p class="rv-none">Nothing was written about it.</p>'}</section>
+        ${t.shown?.length ? `<section class="rv-sec rv-shown"><h5 class="section-label">What it showed <small>${rvPlural(t.shown.length, 'file')}</small></h5>${filesHTML({ id: `rv-shown-${t.key ?? t.id}`, files: t.shown })}</section>` : ''}
       </div>
       <div class="rv-stack">
         <section class="rv-sec"><h5 class="section-label">What changed <small>${[files.length && rvPlural(files.length, 'file'), lines].filter(Boolean).join(' · ')}</small></h5>
-          ${files.length ? `<div class="rv-files">${files.map((f) => `<button class="rv-file" data-rv-file="${esc(f.file)}" title="${esc(`See what changed in ${f.file}`)}"><span>${esc(f.file)}</span>${f.lines?.[0] || f.lines?.[1] ? `<small>${rvLines(f.lines)}</small>` : f.n > 1 ? `<small>${f.n} edits</small>` : ''}</button>`).join('')}</div>` : `<p class="rv-none">${lines ? 'The files it touched weren’t seen, only the line count.' : `${esc(PRODUCT_NAME)} saw no files change.`}</p>`}</section>
+          ${files.length ? `<div class="rv-files">${files.map((f) => `<button class="rv-file" data-rv-file="${esc(f.file)}" title="${esc(`See what changed in ${f.file}`)}"><span>${esc(f.file)}</span>${f.lines?.[0] || f.lines?.[1] ? `<small>${rvLines(f.lines)}</small>` : f.n > 1 ? `<small>${f.n} edits</small>` : ''}</button>`).join('')}</div>` : `<p class="rv-none">${lines ? 'The files it touched weren’t seen, only the line count.' : `${esc(PRODUCT_NAME)} saw no files change.`}</p>`}
+          ${files.length && t.time?.fromGit ? `<p class="rv-none rv-git">Found by git in its folder: files changed there since this was added. A teammate working in the same folder may have changed some of them.</p>` : ''}</section>
         <section class="rv-sec"><h5 class="section-label">How it was checked</h5>
           ${t.checked ? `<div class="bubble rv-md">${md(t.checked)}</div>` : ''}
           ${checks.length ? `<h6 class="rv-sub">${esc(PRODUCT_NAME)} saw it run</h6><ul class="rv-checks">${checks.map((c) => { const { words, raw } = rvStepWords(c.text); return `<li>${ICONS.check}<span title="${esc(c.text)}">${esc(words)}${raw ? `<small>${esc(raw)}</small>` : ''}</span><b>${tookText(c.ms)}</b></li>` }).join('')}</ul>` : ''}
           ${!t.checked && !checks.length ? '<p class="rv-none">Nothing says how it was checked, and no test or build was seen running.</p>' : ''}</section>
+        ${t.unchecked ? `<section class="rv-sec"><h5 class="section-label">What wasn’t checked</h5><div class="bubble rv-md">${md(t.unchecked)}</div></section>` : ''}
         ${took.length ? `<section class="rv-sec"><h5 class="section-label">What it took</h5><div class="rv-took">${took.map((w) => `<span>${w}</span>`).join('')}</div></section>` : ''}
       </div>
     </div>`

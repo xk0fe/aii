@@ -54,9 +54,17 @@ export function addStep(t, who, text, ms) {
   steps.length = Math.min(steps.length, STEP_CAP)
 }
 
+// The git estimate is only useful until the first observed edit, including after a send-back.
+export function clearGitFiles(t) {
+  if (!t.time?.fromGit) return
+  delete t.time.files
+  delete t.time.fromGit
+}
+
 // A file a step changed, as its agent's folder names it (how many times it was changed).
 export function addFile(t, file) {
   if (!file) return
+  clearGitFiles(t)
   const time = timeOf(t)
   const files = (time.files ??= {})
   if (!(file in files) && Object.keys(files).length >= FILE_CAP) return
