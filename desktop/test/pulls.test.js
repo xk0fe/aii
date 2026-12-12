@@ -67,6 +67,7 @@ test('100+ requests are stable independent tasks, with no auto-start or feed flo
   requests = Array.from({ length: 120 }, (_, i) => ({ ...pull, number: i + 1 }))
   await on('refresh')
   const data = await on('refresh')
+  assert.equal(data.incomplete, false)
   assert.equal(data.items.length, 121)
   assert.equal(hub.feed.length, 0)
   assert.equal(hub.tickets.all.length, 121)
@@ -74,7 +75,9 @@ test('100+ requests are stable independent tasks, with no auto-start or feed flo
   assert.equal(hub.tickets.get(121).repoRef.url, 'https://gitlab.com/org/sub/app/-/merge_requests/17')
   assert.equal(new Tickets(hub.tickets.file).get(17).repoRef.number, 17)
   requests = null
-  assert.match((await on('refresh')).issues[0], /offline/)
+  const partial = await on('refresh')
+  assert.equal(partial.incomplete, true)
+  assert.match(partial.issues[0], /offline/)
   assert.equal(hub.tickets.open().length, 121)
   requests = []
   await on('refresh')

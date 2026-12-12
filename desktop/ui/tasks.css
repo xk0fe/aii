@@ -5,6 +5,7 @@
 /* The tabs stay named at every width. The view buttons belong to Tasks alone. */
 .page-head[data-for=tasks] {
   container-name: task-head; height: auto; min-height: 52px; padding: 0; gap: 0 8px; flex-wrap: wrap;
+  border-bottom: none; box-shadow: inset 0 -1px var(--line);
 }
 [data-for=tasks] .ph-title { flex: 1 0 auto; overflow: visible; padding-left: calc(20px + var(--lights-w, 0px)); }
 [data-for=tasks] .ph-tools { margin-left: auto; padding-right: calc(16px + var(--caption-w, 0px)); gap: 8px; min-height: 44px; }

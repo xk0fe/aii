@@ -194,7 +194,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     group.addEventListener('keydown', (e) => {
       if (e.altKey || e.metaKey || e.ctrlKey) return
       const buttons = [...group.children]
-      const step = { ArrowRight: 1, ArrowLeft: -1, ...(select && { ArrowDown: 1, ArrowUp: -1 }) }[e.key]
+      const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: select ? 1 : 0, ArrowUp: select ? -1 : 0 }[e.key]
       if (!step) return
       e.preventDefault()
       e.stopPropagation()
@@ -523,7 +523,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   })
 
   views.addEventListener('click', (e) => {
-    if (e.target.closest('.tk-waiting')) return openWaiting()
+    if (e.target.closest('.tk-waiting') || (mode === 'review' && e.target.closest('[data-mode=review]'))) return openWaiting()
     switchView(e.target.closest('[data-mode]')?.dataset.mode)
   })
   function switchView(m) {
@@ -764,19 +764,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     root.classList.toggle('mode-list', mode === 'list')
     root.classList.toggle('mode-review', mode === 'review')
     root.classList.toggle('mode-pulls', mode === 'pulls')
-    const inPulls = mode === 'pulls'
-    head.classList.toggle('in-pulls', inPulls)
-    more.title = inPulls ? 'More' : 'Workflow, and acting on many tasks at once'
-    for (const tab of tabs.children) {
-      const active = tab.hasAttribute('data-pulls') === inPulls
-      tab.setAttribute('aria-selected', String(active))
-      tab.tabIndex = active ? 0 : -1
-    }
-    for (const view of views.children) {
-      const active = view.dataset.mode === mode
-      view.setAttribute('aria-checked', String(active))
-      view.tabIndex = active ? 0 : -1
-    }
+    syncViewControls()
     if (mode === 'pulls') {
       root.classList.remove('picking')
       return pulls.draw()
@@ -819,12 +807,33 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     first = false
   }
 
+  // State pushes (including chat) do not change the active tab or keyboard focus.
+  let displayedMode
+  function syncViewControls() {
+    if (displayedMode === mode) return
+    displayedMode = mode
+    const inPulls = mode === 'pulls'
+    head.classList.toggle('in-pulls', inPulls)
+    more.title = inPulls ? 'More' : 'Workflow, and acting on many tasks at once'
+    for (const tab of tabs.children) {
+      const active = tab.hasAttribute('data-pulls') === inPulls
+      tab.setAttribute('aria-selected', String(active))
+      tab.tabIndex = active ? 0 : -1
+    }
+    for (const view of views.children) {
+      const active = view.dataset.mode === mode
+      view.setAttribute('aria-checked', String(active))
+      view.tabIndex = active ? 0 : -1
+    }
+  }
+
   function drawHead() {
     const review = reports().length
     const open = tickets.filter((t) => t.status !== 'done').length
     morph($('#tasks-tab b'), String(open || ''))
-    morph($('.tk-waiting'), String(review || ''))
-    views.querySelector('[data-mode=review]').setAttribute('aria-label', review ? `Review, ${review} waiting` : 'Review')
+    if (morph($('.tk-waiting'), String(review || ''))) {
+      views.querySelector('[data-mode=review]').setAttribute('aria-label', review ? `Review, ${review} waiting` : 'Review')
+    }
   }
 
   // ---- picking several tasks, and the bar that acts on them all at once ----------------------------
