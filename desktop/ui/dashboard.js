@@ -644,7 +644,13 @@ $('.feed').addEventListener('click', (e) => {
 // that.
 function answerOldest() {
   const n = needsYou(state)[0]
-  if (!n) return
+  if (!n) {
+    if (tasks.reviewCount()) {
+      goPlace('tasks')
+      tasks.openWaiting()
+    }
+    return
+  }
   if (!n.ask) return select(n.agent.name)
   const channel = channelOf(n.ask, channelsNow())
   if (place !== 'chat' || chan !== channel) setChannel(channel)
@@ -1471,6 +1477,7 @@ function drawShow() {
 $('.side-nav').addEventListener('click', (e) => {
   const b = e.target.closest('[data-place]')
   if (b) goPlace(b.dataset.place)
+  if (b?.dataset.place === 'tasks' && e.target.closest('.nv-n') && tasks.reviewCount()) tasks.openWaiting()
 })
 $('[data-layout]').addEventListener('click', (e) => {
   const b = e.target.closest('[data-layout]')
@@ -2000,6 +2007,7 @@ function addAgent() {
 
 function handleFocus(arg) {
   if (arg === ':add') addAgent()
+  else if (arg === ':needs') answerOldest()
   else if (arg === ':app-icon') appIconPicker.open(state.app?.icon)
   else if (arg === ':notifications') openNotify()
   else if (arg === ':workspace') workspaces.create()
@@ -2087,18 +2095,19 @@ const ready = live((next) => {
   celebrate($('.roster'), state.agents) // after the rows, so a visible one gets the confetti
 })
 
-// The places' counts: Tasks waiting for your review (berry), or else how many are open.
+// Tasks counts reports. Needs You also includes questions and permissions.
 function drawNav() {
-  const waiting = needsYou(state).length
+  const reviews = tasks.reviewCount()
+  const questions = needsYou(state).length
+  const waiting = questions + reviews
   const needs = $('.nav-needs')
   needs.disabled = !waiting
-  needs.title = waiting ? 'Go to the oldest question or permission request' : 'All caught up'
+  needs.title = questions ? 'Go to the oldest question or permission request' : waiting ? 'Open the oldest review' : 'All caught up'
   needs.querySelector('.need-badge').textContent = waiting ? String(waiting) : ''
-  const badge = tasks.badge(state)
   const el = $('.nv[data-place=tasks] .nv-n')
-  const html = badge.review ? `<span class="need-badge">${badge.review}</span>` : badge.open ? String(badge.open) : ''
+  const html = reviews ? `<span class="need-badge">${reviews}</span>` : ''
   morph(el, html)
-  el.title = badge.review ? `${badge.review} waiting for your review` : badge.open ? `${badge.open} open` : ''
+  el.title = reviews ? `${reviews} waiting for your review` : ''
   // Memory: how many things the workspace keeps (none for a linked computer's: its memory is there)
   const m = state.memory
   const kept = m && !m.hosted && !state.workspace?.ownerName ? m.count : 0

@@ -5676,6 +5676,7 @@ export class Hub extends EventEmitter {
     }
     switch (op) {
       case 'reviewPull': {
+        this.pulls ??= new Pulls(this)
         const { picture, ...result } = await readReviewPull(this.pulls, t, arg.url, this.space.folder && expand(this.space.folder), this.space.agents.filter((a) => !a.system && a.cwd).map((a) => expand(a.cwd)))
         this.reviewPictures ??= new Map()
         this.reviewPictures.set(t.id + ':' + result.url, picture)
@@ -5683,7 +5684,7 @@ export class Hub extends EventEmitter {
         return result
       }
       case 'reviewPicture':
-        return this.reviewPictures?.get(t.id + ':' + arg.url)?.(Number(arg.index))
+        return this.reviewPictures?.get(t.id + ':' + arg.url)?.(Number(arg.index), arg.thumbnail, arg.id)
       case 'edit':
         if (arg.owner) arg = { ...arg, owner: this.agentName(arg.owner) }
         if (arg.images) arg = { ...arg, images: arg.images.map((p) => movedPath(p)).filter((p) => typeof p === 'string' && p.startsWith(ATTACHMENTS + path.sep)) }

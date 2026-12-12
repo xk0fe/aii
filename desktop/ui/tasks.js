@@ -148,6 +148,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   }
 
   const livePull = (t) => !t?.home && t?.repoRef?.number && !t.repoRef.closed
+  let pullReturn = null
   const pulls = mountPulls($('.prs'), {
     state: () => state, active: () => mode === 'pulls', button: $('[data-pulls]'),
     details: (id) => open(String(id), { panel: true }), leave: leaveReview,
@@ -158,6 +159,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     closePop()
     if (selected) close()
     picked.clear()
+    pullReturn = mode === 'review' && t ? t.key : null
     mode = 'pulls'
     pulls.select(t)
     draw()
@@ -484,7 +486,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     const m = e.target.closest('[data-mode]')?.dataset.mode
     if (!m || m === mode) return
     if (m === 'review') return openReview()
-    if (mode === 'review') reviewing = null
+    if (mode === 'review') reviewing = clearedFor = null
     // the composer follows you across (a column on the board, a popover in the list) if you'd written something
     const lane = composeAt
     const keep = lane && drafted()
@@ -748,12 +750,14 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   }
 
   function drawHead() {
-    const open = tickets.filter((t) => t.status !== 'done').length
-    const review = tickets.filter((t) => t.status === 'check').length
+    const review = reports().length
     const urgent = tickets.filter((t) => t.status !== 'done' && t.severity === 'blocker').length
-    head.querySelector('[data-mode=review]').classList.toggle('has', tickets.some((t) => (t.status === 'check' || hasQuestion(t)) && !livePull(t))) // a dot on Review while some wait
-    morph(head.querySelector('.ph-sub'), [open ? `${open} open` : 'Nothing open', urgent && `<span class="strong">${urgent} urgent</span>`, review && `<span class="needs">${review} to review</span>`].filter(Boolean).join(' · '))
+    head.querySelector('[data-mode=review]').classList.toggle('has', Boolean(review))
+    morph(head.querySelector('.ph-sub'), [review && `<button class="tk-waiting" title="Open the oldest task that needs you">${review} to review</button>`, urgent && `<span class="strong">${urgent} urgent</span>`].filter(Boolean).join(' · '))
   }
+  head.querySelector('.ph-sub').addEventListener('click', (e) => {
+    if (e.target.closest('.tk-waiting')) openWaiting()
+  })
 
   // ---- picking several tasks, and the bar that acts on them all at once ----------------------------
 
@@ -953,7 +957,27 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   const rv = $('.rv')
   // (the one that has waited longest for you first: the board's Review lane has the latest on top)
   const hasQuestion = (t) => t.status === 'fixing' && state.agents.find((a) => a.status === 'waiting' && String(a.onTask ?? a.ticket) === t.key)
-  const reviewQueue = () => tickets.filter((t) => (t.status === 'check' || hasQuestion(t)) && !livePull(t) && matches(t)).sort((x, y) => x.updated - y.updated)
+  const waitingSince = (t) => hasQuestion(t)?.since ?? t.moves?.findLast((m) => m.to === 'check')?.at ?? t.updated
+  const reports = () => tickets.filter((t) => t.status === 'check')
+  const byWait = (x, y) => waitingSince(x) - waitingSince(y) || x.id - y.id
+  const reviewQueue = () => tickets.filter((t) => (t.status === 'check' || hasQuestion(t)) && matches(t))
+    .sort(byWait)
+  let clearedFor = null
+  function revealReview(t) {
+    clearedFor = null
+    if (matches(t)) return
+    clearFilters(true)
+    clearedFor = t.key
+  }
+  function openWaiting() {
+    const first = reports().sort(byWait)[0]
+    if (!first) return
+    revealReview(first)
+    rvView = 'receipt'
+    openReview(first.key)
+    rv.querySelector('.rv-groups').scrollTop = 0
+    rv.querySelector('.rv-scroll').scrollTop = 0
+  }
   const underwayList = () => tickets.filter((t) => t.status === 'fixing' && !livePull(t) && !hasQuestion(t) && matches(t)).sort((a, b) => b.updated - a.updated)
   const landedList = () => tickets.filter((t) => t.status === 'done' && !t.dupOf && matches(t)).sort(order.done).slice(0, RV_LANDED)
   function timingOf(t) {
@@ -971,24 +995,20 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   const expanded = new Set()
   function reviewData(t) {
     const refs = t.reviewPulls ?? []
-    const stamp = JSON.stringify([t.key, t.updated, refs])
+    const stamp = JSON.stringify([state.workspace?.id, t.key, t.updated, t.repoRef?.sha, refs])
     if (receipt?.stamp !== stamp) {
       const mine = receipt = { stamp, pulls: refs.map((p) => ({ ...p, loading: true })) }
       for (const pull of mine.pulls) {
         const { url } = pull
-        clique.call('task', 'reviewPull', t.key, { url }).then(async (data) => {
+        clique.call('task', 'reviewPull', t.key, { url }).then((data) => {
           if (receipt !== mine) return
-          Object.assign(pull, data, { loading: false, images: [] })
+          const images = (data.pictures ?? []).map((image, index) => {
+            const read = (thumbnail) => clique.call('task', 'reviewPicture', t.key, { url, index, id: image.id, thumbnail })
+            return { ...fxEvidence(image, pull, read), cacheKey: JSON.stringify([stamp, url, image.id || image.src, index]) }
+          })
+          Object.assign(pull, data, { loading: false, images })
           rvDiff = null
           draw()
-          for (const [index, name] of (pull.pictures ?? []).entries()) {
-            if (receipt !== mine) return
-            const src = await clique.call('task', 'reviewPicture', t.key, { url, index }).catch(() => null)
-            if (receipt !== mine) return
-            if (!/^data:image\/(?:jpeg|png|gif|webp);base64,[a-z0-9+/=]+$/i.test(src)) continue
-            pull.images.push({ path: `${url}#picture-${index}`, kind: 'image', name, preview: src })
-            draw()
-          }
         }, (e) => {
           if (receipt !== mine) return
           Object.assign(pull, { loading: false, error: errorLine(e) })
@@ -1021,6 +1041,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     closePop()
     picked.clear()
     if (selected) (selected = panelFor = null), tp.classList.remove('open'), root.classList.remove('panel-open')
+    pullReturn = null
     if (mode !== 'review') rvView = 'receipt'
     if (mode === 'board' || mode === 'list') back = mode
     mode = 'review'
@@ -1030,9 +1051,10 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (sendBack) setTimeout(() => rv.querySelector('[data-rv-note]')?.focus({ preventScroll: true }), 60)
   }
   function leaveReview() {
+    if (mode === 'pulls' && pullReturn && ticket(pullReturn)) return openReview(pullReturn)
     receipt = null
     mode = back
-    reviewing = null
+    reviewing = clearedFor = null
     first = true
     draw()
   }
@@ -1043,10 +1065,11 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     const underway = underwayList()
     const all = [...review, ...underway, ...landed]
     if (!all.some((t) => t.key === reviewing)) reviewing = all[0]?.key ?? null
+    if (reviewing !== clearedFor || filter.kind || filter.owner || filter.q) clearedFor = null
     const items = (list) => list.map((t) => ({ t, x: timingOf(t) }))
     const landedItems = items(landed)
     if (!rv.firstElementChild) rv.innerHTML = '<nav class="rv-list" aria-label="Tasks by review status"></nav><div class="rv-main"><div class="rv-scroll"></div><footer class="rv-bar"></footer></div>'
-    morph(rv.querySelector('.rv-list'), rvListHTML({ review: items(review), underway: items(underway), landed: landedItems, current: reviewing, agentOf: rowAgent }))
+    morph(rv.querySelector('.rv-list'), rvListHTML({ review: items(review), underway: items(underway), landed: landedItems, current: reviewing, agentOf: rowAgent, clearedFor, tracked: livePull(ticket(reviewing)) }))
     const t = reviewing ? ticket(reviewing) : null
     const scroll = rv.querySelector('.rv-scroll')
     const bar = rv.querySelector('.rv-bar')
@@ -1068,9 +1091,10 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (rvView === 'diff') readChanges(t, x.patch)
     scroll.classList.toggle('diffing', rvView === 'diff')
     morph(scroll, rvView === 'diff' ? rvDiffHTML(t, x, rvDiff?.key === t.key ? rvDiff.got : null, { agentOf: rowAgent, at, shut: rvDiff?.shut }) : rvReceiptHTML(t, x, { agentOf: rowAgent, at, open: openParts, expanded }))
+    fxLoadTiles(scroll)
     // what you were writing stays through a redraw; another task starts with an empty box, at its top
     const typed = rvFor === t.key ? (bar.querySelector('[data-rv-note]')?.value ?? '') : ''
-    morph(bar, rvBarHTML(t, x))
+    morph(bar, rvBarHTML(t, x, livePull(t)))
     const box = bar.querySelector('[data-rv-note]')
     if (box && box.value !== typed) (box.value = typed), fit(box)
     if (rvFor !== t.key) scroll.scrollTop = 0
@@ -1169,6 +1193,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (k === 'd' && t && reviewData(t).files.length) return void (e.preventDefault(), rvView === 'diff' ? showReceipt() : showDiff())
     if (k === 'j' || e.key === 'ArrowDown') return void (e.preventDefault(), stepReview(1))
     if (k === 'k' || e.key === 'ArrowUp') return void (e.preventDefault(), stepReview(-1))
+    if ((k === 'a' || k === 's') && livePull(t) && t.status === 'check') return void (e.preventDefault(), openPulls(t))
     if (k === 'a' && t?.status === 'check') return void (e.preventDefault(), acceptReview(t, rv.querySelector('[data-rv=accept]')))
     if (k === 's' && t?.status === 'check') return void (e.preventDefault(), rv.querySelector('[data-rv-note]')?.focus())
   }
@@ -1190,6 +1215,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     const b = e.target.closest('[data-rv]')
     if (!t || !b) return
     const op = b.dataset.rv
+    if (op === 'pull') return openPulls(t)
     if (op === 'diff') return showDiff()
     if (op === 'receipt') return showReceipt()
     if (op === 'details') return open(t.key, { panel: true })
@@ -1227,7 +1253,13 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   // A task that came back (to review, or landed) opens in the review, with its receipts; any other in the panel.
   // panel: the panel all the same (the review's Details: its description, notes and history).
   function open(key, { sendBack = false, panel = false } = {}) {
-    if (!panel && livePull(ticket(String(key)))) return openPulls(ticket(String(key)))
+    const t = ticket(String(key))
+    if (!panel && t && (t.status === 'check' || hasQuestion(t))) {
+      revealReview(t)
+      rvView = 'receipt'
+      return openReview(key, { sendBack })
+    }
+    if (!panel && livePull(t)) return openPulls(t)
     // (one the review doesn't list, an older landed task, a duplicate, one the filters leave out, opens in the panel too)
     if (!panel && [...reviewQueue(), ...landedList()].some((t) => t.key === String(key))) return openReview(key, { sendBack })
     selected = key
@@ -1501,6 +1533,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (e.key === 'Escape' && filtersOpen()) return void (closeFilters(), fbtn.focus({ preventScroll: true }))
     if (e.key === 'Escape' && selected && !e.target.matches?.('.tp-details')) return close()
     if (selected) return
+    if (fxViewer) return
     if (mode === 'pulls') return pulls.key(e)
     if (mode === 'review') return reviewKey(e)
     if (e.key === 'p' && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return openPulls()
@@ -1531,11 +1564,11 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   return {
     render(next) {
       if (state && state.workspace?.id !== next.workspace?.id) {
-        selected = panelFor = reviewing = null
+        selected = panelFor = reviewing = clearedFor = null
         tp.classList.remove('open')
         root.classList.remove('panel-open')
         picked.clear()
-        receipt = null
+        receipt = pullReturn = null
         rvDiff = rvFor = null
       }
       state = next
@@ -1562,13 +1595,11 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
       syncAdd()
     },
     open: (key) => (state ? open(String(key)) : setTimeout(() => open(String(key)), 300)),
+    openWaiting,
     focus: () => openComposer('new'),
     search: () => mode === 'pulls' ? pulls.search() : search.open(),
     close: () => selected && close(),
-    // the titlebar tab's count: tasks waiting on your review first
-    badge: (next) => {
-      const list = next.tasks?.tickets ?? []
-      return { review: list.filter((t) => t.status === 'check').length, open: list.filter((t) => t.status === 'new' || t.status === 'fixing').length }
-    },
+    // Needs You already counts blocking questions. Only add completed reports there.
+    reviewCount: () => reports().length,
   }
 }

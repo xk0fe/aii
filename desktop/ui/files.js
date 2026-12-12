@@ -100,8 +100,8 @@ function fxPics(e) {
 function filesHTML(e) {
   const files = e.files ?? []
   if (!files.length) return ''
-  fxRemember(e.id, files)
-  const at = (i) => `data-id="${esc(e.id)}" data-i="${i}"`
+  fxRemember(e.id, e.gallery ?? files)
+  const at = (i) => `data-id="${esc(e.id)}" data-i="${i + (e.offset || 0)}"`
   if (e.tiles) return fxTiles(e, at)
   const pics = files.map((f, i) => ({ f, i })).filter(({ f }) => f.kind === 'image' && f.path)
   const one = pics.length === 1
@@ -118,15 +118,65 @@ function filesHTML(e) {
   return `<div class="files">${gallery}${cards}</div>`
 }
 
-// Review tiles keep the same viewer registration and keyboard controls as chat. PR previews
-// are validated raster data supplied by the review reader, with no local file to reveal.
+// Only the visible tiles ask main for a thumbnail. The viewer asks for an original on demand.
+// Keep the last few thumbnails across clock redraws. The disk cache lives in main.
+const fxThumbs = new Map()
+const fxRaster = (src) => typeof src === 'string' && /^data:image\/(?:jpeg|png|gif|webp);base64,[a-z0-9+/=]+$/i.test(src)
+function fxEvidence(image, pull, read) {
+  const url = /^https:\/\//i.test(image.src) ? image.src : pull.url
+  const source = image.author ? `${image.author}'s comment on PR #${pull.number}` : `PR #${pull.number} description`
+  return { kind: 'image', path: image.id || url, name: image.alt || source, source, url, read }
+}
+const fxThumbKey = (f) => f?.cacheKey || f?.path
+function fxTile(f, at, height) {
+  const thumb = fxThumbs.get(fxThumbKey(f))
+  const width = Math.round(height * (f.w && f.h ? fxClamp(f.w / f.h, 0.5, 2) : 4 / 3))
+  const video = f.kind === 'video'
+  const tile = video ? `<video muted preload="metadata" src="${fileURL(f.path)}#t=0.01"></video>${FX_ICONS.play}`
+    : thumb?.src ? `<img src="${thumb.src}" alt="${esc(f.name)}" draggable="false">`
+    : thumb?.error ? `${FX_ICONS.image}<span>Couldn't load</span><small>Retry</small>` : ''
+  const label = thumb?.error ? `Retry ${f.name}: ${thumb.error}` : f.name
+  return `<button class="rv-tile${thumb?.error ? ' failed' : !tile ? ' shimmer' : ''}" type="button" data-fx="${thumb?.error ? 'retry' : 'view'}" ${at} style="--tile:${height}px;--tile-w:${width}px" aria-label="${esc(label)}" title="${esc(label)}">${tile}</button>`
+}
+
+function fxLoadTile(el, retry = false) {
+  const hit = fxFile(el)
+  if (!hit?.f) return
+  const { f } = hit
+  const key = fxThumbKey(f)
+  if (retry) fxThumbs.delete(key)
+  const paint = () => {
+    if (!el.isConnected || fxThumbKey(fxFile(el)?.f) !== key) return
+    const wrapper = document.createElement('template')
+    wrapper.innerHTML = fxTile(f, '', parseInt(el.style.getPropertyValue('--tile')))
+    const fresh = wrapper.content.firstChild
+    for (const attr of ['class','title','aria-label','data-fx']) el.setAttribute(attr, fresh.getAttribute(attr))
+    el.replaceChildren(...fresh.childNodes)
+  }
+  if (retry) paint()
+  let thumb = fxThumbs.get(key)
+  if (!thumb) {
+    if (fxThumbs.size >= 96) fxThumbs.delete(fxThumbs.keys().next().value)
+    fxThumbs.set(key, thumb = {})
+    thumb.pending = (async () => {
+      try {
+        const src = f.read ? await f.read(true) : await clique.call('reviewThumbnail', f.path)
+        if (!fxRaster(src)) throw new Error('This image is unavailable.')
+        thumb.src = src
+      } catch (err) {
+        thumb.error = err.message || 'This image is unavailable.'
+      }
+    })()
+  }
+  if (thumb.pending) thumb.pending.then(paint)
+}
+function fxLoadTiles(root) {
+  for (const tile of root.querySelectorAll('.rv-tile.shimmer')) fxLoadTile(tile)
+}
+
 function fxTiles(e, at) {
   const media = e.files.map((f, i) => ({ f, i })).filter(({ f }) => f.path && ['video', 'image'].includes(f.kind))
-  const tiles = media.slice(0, 4).map(({ f, i }) => {
-    const src = f.preview ? esc(f.preview) : fileURL(f.path)
-    const tile = f.kind === 'video' ? `<video muted preload="metadata" src="${src}#t=0.01"></video>${FX_ICONS.play}` : `<img src="${src}" loading="lazy" alt="${esc(f.name)}">`
-    return `<button class="rv-tile" type="button" data-fx="view" ${at(i)} aria-label="${esc(f.name)}" title="${esc(f.name)}">${tile}</button>`
-  })
+  const tiles = media.slice(0, 4).map(({ f, i }) => fxTile(f, at(i), e.tiles))
   if (media.length > 4) tiles.push(`<button class="rv-tile rv-more" data-fx="view" ${at(media[4].i)} aria-label="Show ${media.length - 4} more">+${media.length - 4}</button>`)
   const cards = e.files.map((f, i) => f.path && ['image', 'video'].includes(f.kind) ? '' : fxCard(e.id, f, i, at(i))).join('')
   return `<div class="files">${tiles.length ? `<div class="rv-tiles" style="--tile:${e.tiles}px">${tiles.join('')}</div>` : ''}${cards}</div>`
@@ -863,7 +913,12 @@ function fxView(id, i, opener, from = null) {
     return clique.call('dashboard', `file:${JSON.stringify({ files, i, ...(at && { from: at }) })}`)
   }
   const el = document.createElement('div')
-  el.className = 'fxv'
+  const review = Boolean(opener?.classList.contains('rv-tile'))
+  el.className = review ? 'fxv review-viewer' : 'fxv'
+  if (review) {
+    const box = opener.getBoundingClientRect()
+    el.style.transformOrigin = `${box.x + box.width / 2}px ${box.y + box.height / 2}px`
+  }
   el.setAttribute('role', 'dialog')
   el.setAttribute('aria-modal', 'true')
   const btn = (act, icon, title, cls = 'btn square') => `<button type="button" class="${cls}" data-fxv="${act}" title="${esc(title)}" aria-label="${esc(title)}">${icon}</button>`
@@ -877,7 +932,8 @@ function fxView(id, i, opener, from = null) {
   let img = null
   let natural = null
   let lent = null // the message's player, while it's here: { player, live }
-  const fit = () => (natural ? Math.min(1, (stage.clientWidth - 48) / natural.w, (stage.clientHeight - 48) / natural.h) : 1)
+  const pad = review ? 96 : 48
+  const fit = () => (natural ? Math.min(1, (stage.clientWidth - pad) / natural.w, (stage.clientHeight - pad) / natural.h) : 1)
   const size = () => {
     if (!img || !natural) return
     const z = zoom ?? fit()
@@ -904,7 +960,7 @@ function fxView(id, i, opener, from = null) {
   const fitAll = () => (size(), fitPlayer())
   const said = () => {
     const { f } = views[at]
-    el.querySelector('.fx-what small').textContent = fxMeta(f, { dims: true })
+    el.querySelector('.fx-what small').textContent = review && f.read ? (f.name === f.source ? '' : f.source) : fxMeta(f, { dims: true })
     for (const b of el.querySelectorAll('[data-fxv=open], [data-fxv=show]')) b.disabled = fxGetting.has(f.path)
   }
   // What was showing ends: a recording stops and goes back to its message as it is, a page's frame goes.
@@ -935,25 +991,69 @@ function fxView(id, i, opener, from = null) {
     }
     stage.replaceChildren()
   }
+  // Keep only the current picture and one look-ahead. Loading a slow original must never
+  // blank the thumbnail or replace a different picture after a keypress.
+  let nextImage
+  let generation = 0
+  async function original(f) {
+    const src = f.read ? await f.read(false) : fileURL(f.path)
+    if (f.read && !fxRaster(src)) throw new Error('Full image unavailable.')
+    const full = Object.assign(new Image(), { src, alt: f.name, draggable: false })
+    await full.decode()
+    return full
+  }
+  function showReviewImage(f) {
+    const mine = generation
+    const thumb = fxThumbs.get(fxThumbKey(f))?.src
+    if (thumb) {
+      img = Object.assign(new Image(), { src: thumb, alt: f.name, draggable: false, className: 'preview' })
+      stage.append(img)
+    }
+    const full = nextImage?.f === f ? nextImage.promise : original(f)
+    const next = views[at + 1]?.f
+    nextImage = next?.kind === 'image' ? { f: next, promise: original(next).catch(() => null) } : null
+    full.catch(() => null).then((picture) => {
+      if (generation !== mine || !el.isConnected) return
+      if (!picture) {
+        const error = fxGone(f, 'Couldn’t load the full image.', true)
+        if (thumb) stage.append(error)
+        else stage.replaceChildren(error)
+        return
+      }
+      img = picture
+      natural = { w: img.naturalWidth, h: img.naturalHeight }
+      size()
+      stage.replaceChildren(img)
+    })
+  }
   const show = (first = false) => {
     const { f, i: fi } = views[at]
+    generation++
     leave()
+    stage.scrollTop = stage.scrollLeft = 0
     stage.className = `fxv-stage ${f.kind}`
     img = natural = zoom = null
-    el.setAttribute('aria-label', f.name)
-    for (const b of el.querySelectorAll('[data-fxv=open], [data-fxv=show]')) b.hidden = Boolean(f.preview)
+    const counter = `${at + 1} of ${views.length}`
+    el.setAttribute('aria-label', review ? [f.name, f.source !== f.name && f.source, counter].filter(Boolean).join(', ') : f.name)
+    const remote = review && Boolean(f.read)
+    const reveal = el.querySelector('[data-fxv=show]')
+    if (remote && document.activeElement === reveal) el.querySelector('[data-fxv=close]').focus()
+    reveal.hidden = remote
+    el.querySelector('[data-fxv=open]').title = remote ? 'Open in browser' : 'Opens in your default app'
     el.querySelector('.fx-icon').innerHTML = FX_ICONS[f.kind]
     el.querySelector('.fx-name').textContent = f.name
-    el.querySelector('.fxv-count').textContent = views.length > 1 ? `${at + 1} of ${views.length}` : ''
+    el.querySelector('.fxv-count').textContent = review || views.length > 1 ? counter : ''
     el.classList.toggle('alone', views.length < 2)
-    el.querySelector('[data-fxv=open] span').textContent = f.kind === 'html' ? 'Open in your browser' : 'Open'
+    el.querySelector('[data-fxv=open] span').textContent = remote ? 'Open in browser' : f.kind === 'html' ? 'Open in your browser' : 'Open'
     said()
-    if (f.kind === 'image') {
+    if (f.kind === 'image' && review) {
+      showReviewImage(f)
+    } else if (f.kind === 'image') {
       img = Object.assign(document.createElement('img'), { alt: f.name, draggable: false })
       if (f.w && f.h) natural = { w: f.w, h: f.h }
       img.addEventListener('load', () => ((natural ??= { w: img.naturalWidth || 300, h: img.naturalHeight || 150 }), size()))
       img.addEventListener('error', () => fxWhy(f).then((why) => img?.isConnected && stage.replaceChildren(fxGone(f, why.words))))
-      img.src = f.preview || fileURL(f.path)
+      img.src = fileURL(f.path)
       stage.append(img)
       size()
     } else if (f.kind === 'video') {
@@ -1006,6 +1106,20 @@ function fxView(id, i, opener, from = null) {
     const back = opener?.isConnected ? opener : opener?.dataset?.id ? (home?.isConnected ? home : document).querySelector(`[data-fx="${opener.dataset.fx}"][data-id="${CSS.escape(opener.dataset.id)}"][data-i="${opener.dataset.i}"]`) : null
     back?.focus({ preventScroll: true })
   }
+  const zoomBy = (factor) => zoomTo(review ? (zoom === null ? 1 : null) : (zoom ?? fit()) * factor)
+  if (review) {
+    let drag
+    stage.addEventListener('dblclick', (e) => { if (e.target === img) zoomBy(1) })
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.target !== img || !zoom || e.button !== 0) return
+      drag = { x: e.clientX + stage.scrollLeft, y: e.clientY + stage.scrollTop }
+      img.setPointerCapture(e.pointerId)
+    })
+    stage.addEventListener('pointermove', (e) => {
+      if (drag) stage.scrollTo(drag.x - e.clientX, drag.y - e.clientY)
+    })
+    stage.addEventListener('lostpointercapture', () => { drag = null })
+  }
   const keys = (ev) => {
     if (ev.isComposing) return
     const k = ev.key
@@ -1027,8 +1141,8 @@ function fxView(id, i, opener, from = null) {
     } else if (player?.contains(ev.target)) return // the recording has the keyboard: its keys are its own
     else if (k === 'ArrowLeft' && (views.length > 1 || !player)) go(-1)
     else if (k === 'ArrowRight' && (views.length > 1 || !player)) go(1)
-    else if ((k === '+' || k === '=') && img) zoomTo((zoom ?? fit()) * 1.25)
-    else if (k === '-' && img) zoomTo((zoom ?? fit()) / 1.25)
+    else if ((k === '+' || k === '=') && img) zoomBy(1.25)
+    else if (k === '-' && img) zoomBy(0.8)
     else if (k === '0' && img) zoomTo(null)
     // a recording's keys work wherever the keyboard is in the viewer (Space plays it even with Close in hand)
     else if (player && !ev.target.closest?.('.fxv-bar input') && fxPlayer(player).key(ev)) {}
@@ -1042,14 +1156,15 @@ function fxView(id, i, opener, from = null) {
     if (act === 'close') close()
     else if (act === 'prev') go(-1)
     else if (act === 'next') go(1)
-    else if (act === 'in') zoomTo((zoom ?? fit()) * 1.25)
-    else if (act === 'out') zoomTo((zoom ?? fit()) / 1.25)
+    else if (act === 'in') zoomBy(1.25)
+    else if (act === 'out') zoomBy(0.8)
     else if (act === 'fit') zoomTo(null)
+    else if (act === 'open' && review && f.read) clique.call('openUrl', f.url).catch((err) => oops('Couldn’t open that link', err))
     else if (act === 'open') fxOpen(f)
     else if (act === 'show') fxOpen(f, 'showFile')
     else if (act === 'again') show()
     // a click on the picture: its real size, and back; beside it: closed
-    else if (ev.target === img) zoomTo(zoom === null ? (fit() < 1 ? 1 : 2) : null)
+    else if (!review && ev.target === img) zoomTo(zoom === null ? (fit() < 1 ? 1 : 2) : null)
     else if (ev.target === stage) close()
   })
   addEventListener('keydown', keys, true)
@@ -1101,7 +1216,8 @@ if (typeof document !== 'undefined' && typeof clique !== 'undefined') {
     const { f, i, id } = hit
     const card = el.closest('.fx-card')
     const act = el.dataset.fx
-    if (act === 'view') fxView(id, i, el)
+    if (act === 'retry') fxLoadTile(el, true)
+    else if (act === 'view') fxView(id, i, el)
     else if (act === 'run') fxRun(card, f)
     else if (act === 'stop') fxStop(card, f)
     else if (act === 'more') fxMenu(el, f)

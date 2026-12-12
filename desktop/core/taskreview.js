@@ -60,8 +60,28 @@ export async function readReviewPull(pulls, t, url, folder, others) {
   const repo = (await reviewRepos(pulls, folder, others)).find((r) => r.host === 'github.com' && r.name.toLowerCase() === ref.name.toLowerCase())
   if (!repo) throw new Error('This repository is outside the workspace.')
   const forge = pulls.forge(repo)
-  const [info, diff] = await Promise.all([forge.reviewInfo(ref.number), forge.readFiles(ref.number)])
-  const images = evidence(info.body ?? '').images
+  const [info, diff, comments] = await Promise.all([
+    forge.reviewInfo(ref.number), forge.readFiles(ref.number), forge.comments(ref.number).catch(() => []),
+  ])
+  const images = new Map()
+  const base = `https://${repo.host}/${repo.name}/blob/${info.headRefOid}/`
+  const limit = 64
+  for (const { text, author } of [{ text: info.body }, ...comments]) {
+    if (images.size >= limit) break
+    for (const image of evidence(text ?? '', limit).images) {
+      if (images.size >= limit) break
+      try {
+        const url = new URL(image.src, base)
+        if (url.protocol !== 'https:' || url.username || url.password) continue
+        url.hash = ''
+        // A raw link and the equivalent blob link are the same file.
+        const id = url.href.replace('https://raw.githubusercontent.com/' + repo.name + '/', 'https://github.com/' + repo.name + '/blob/')
+          .replace('https://github.com/' + repo.name + '/raw/', 'https://github.com/' + repo.name + '/blob/').replace(/\?raw=(?:true|1)$/, '')
+        if (!images.has(id)) images.set(id, { id, alt: image.alt, src: url.href, author })
+      } catch {} // ignore a malformed link without losing the patch
+    }
+  }
+  const pictures = [...images.values()]
   const checks = (info.statusCheckRollup ?? []).map((row) => {
     const result = row.conclusion || row.state
     const ms = Date.parse(row.completedAt) - Date.parse(row.startedAt)
@@ -70,6 +90,9 @@ export async function readReviewPull(pulls, t, url, folder, others) {
     return { name: row.name || row.context || 'CI', status, ms: ms > 0 ? ms : null }
   })
   return { ...ref, ...diff, state: info.state, additions: info.additions, deletions: info.deletions, checks,
-    pictures: images.map((image) => image.alt || 'PR screenshot'),
-    picture: (i) => images[i] && preview(forge, { sha: info.headRefOid }, images[i].src) }
+    pictures,
+    picture: (i, thumbnail, id) => {
+      const image = id ? images.get(id) : pictures[i]
+      return image && preview(forge, { sha: info.headRefOid }, image.src, thumbnail)
+    } }
 }
