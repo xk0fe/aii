@@ -15,7 +15,7 @@ import { pathKey, resolveCommand, which, withTools } from './launch.js'
 import { Tickets, ticketLine, ticketText, fixPrompt, triagePrompt, quickTriagePrompt, readTriage, TASK_HELP, KINDS, priorityOf, PRIORITY_NAME, doneLine, jargonIn, REPORT_MAX } from './tickets.js'
 import { Schedules, inRepo } from './schedules.js'
 import { Memory, memoryPrompt, memoryNews, textsOf, keptBy } from './memory.js'
-import { addSpan, addStep, addFile, addCheck, addShare, addHelper, renameWho, inFolder, isCheck } from './tasktime.js'
+import { addSpan, addStep, addFile, clearGitFiles, addCheck, addShare, addHelper, renameWho, inFolder, isCheck } from './tasktime.js'
 import { Pulls } from './pulls.js'
 import { Changes } from './changes.js'
 import { SOURCES, NAME as SKILL_NAME, listSkills, resolveSkills, pluginFor, skillsIndex, sourceDirs, addSkill, removeSkill } from './skills.js'
@@ -4612,6 +4612,7 @@ export class Hub extends EventEmitter {
       await this.findChanges(t)
       const lines = this.changes.after(id)
       if (!lines || JSON.stringify(t.time?.lines ?? {}) === JSON.stringify(lines)) return
+      if (Object.keys(lines).length) clearGitFiles(t)
       ;(t.time ??= { spans: [] }).lines = lines
       this.saveTicketsSoon()
       this.changed()
@@ -5528,11 +5529,11 @@ export class Hub extends EventEmitter {
         if (unchecked) t.unchecked = unchecked.slice(0, 2000)
         else delete t.unchecked
         // what it showed (pictures, recordings, pages), from the task, its messages and the agent's replies
-        const shown = this.shownFor(t, by)
+        const shown = this.shownFor(t)
         if (shown.length) t.shown = shown
         else delete t.shown
-        this.foundByGit(t, from).catch(() => {})
         this.tickets.move(t.id, 'check', by, `${bug ? 'fixed' : 'did'} it: ${text}`)
+        this.foundByGit(t, from).catch(() => {})
         this.postTask(t, from, 'fixed', text)
         this.emit('notice', { title: `@${by} ${bug ? 'fixed' : 'finished'} #${t.id}`, body: `${t.title}. Review it`, focus: `task:${t.id}` })
         return `#${t.id} is waiting for the user to review it\n`
@@ -5559,34 +5560,35 @@ export class Hub extends EventEmitter {
   // One full of paths, function names or command lines (the review lists the files and the checks CLIque saw run) is
   // turned away with what to take out, so the agent writes it again.
   plainWords(id, parts) {
-    const all = Object.values(parts).join('\n')
-    const what = jargonIn(all)
+    // The checks may name the command or file that was tried.
+    const what = jargonIn(parts.text)
     const long = Object.values(parts).some((p) => p.length > REPORT_MAX)
     if (!what && !long) return
     throw new Error(`not saved: the user reads this on #${id}'s review, so write it for them in plain words${what ? `, without ${what}` : ''}${long ? `, a few sentences each (under ${REPORT_MAX} characters)` : ''}. Say what's different for them now, what you tried and saw (--checked), and what you didn't check (--unchecked). The review already lists the files you changed and the checks CLIque saw run.`)
   }
 
-  // An agent writing on a task is working on it. A turn of its that's for no task becomes that task's from here (its
-  // time, its steps, what it changes: core/changes.js takes up its folder now), and so do the rest of its conversation's
-  // turns while the task is in progress (taskFor). So a task handed over in a message that doesn't link it still gets
-  // what was done for it, once the agent says which it is. Q, who works on none, never.
+  // An owner or fixer handed a task in an ordinary message can link their turn by noting it. Other
+  // teammates can leave notes without assigning their conversation, time and changes to someone else's task.
   claimTask(from, t) {
     const a = this.agents.get(from)
     if (!a || a.system || t.status === 'done' || t.status === 'check' || a.taskNow?.kind === 'work') return
+    const by = this.baseOf(from)
+    const unassigned = t.status === 'new' && !t.owner && !t.fixer
+    if (!unassigned && by !== t.owner && by !== t.fixer) return
     a.taskNow = { kind: 'work', id: t.id }
     this.convoOf(a).ticket = t.id
     this.saveConvos()
-    if (t.status === 'new' && (!t.owner || t.owner === this.baseOf(from))) {
-      t.fixer = this.baseOf(from)
-      this.tickets.move(t.id, 'fixing', this.baseOf(from), 'started on it')
+    if (t.status === 'new') {
+      t.fixer = by
+      this.tickets.move(t.id, 'fixing', by, 'started on it')
     }
-    this.changes.root(t.id, expand(a.cwd)).catch(() => {})
+    this.watchTree(a)
   }
 
   // What a task showed, for its review: the files attached to it, to the messages linked to it and to the replies to
-  // those, and what its agent attached while it was on it (Hub.attach) or since it was added. Kept on CLIque's side
+  // those, and what its agent attached while it was on it (Hub.attach). Kept on CLIque's side
   // (attachments only), newest last, a dozen at most. -> [{ path, kind, name, w?, h?, size?, dur? }]
-  shownFor(t, by) {
+  shownFor(t) {
     const linked = new Set(t.messages ?? [])
     const out = new Map()
     const add = (f) => {
@@ -5597,7 +5599,6 @@ export class Hub extends EventEmitter {
     for (const e of this.feed) {
       if (!e.images?.length && !e.files?.length) continue
       const theirs = e.ticket === t.id || e.forTask === t.id || linked.has(e.id) || (e.re && linked.has(e.re))
-        || (e.kind === 'reply' && this.baseOf(e.from) === by && e.ts >= t.created)
       if (!theirs) continue
       for (const p of e.images ?? []) add(own(p))
       for (const f of e.files ?? []) add({ ...f })
@@ -5605,21 +5606,23 @@ export class Hub extends EventEmitter {
     return [...out.values()].slice(-12)
   }
 
-  // What changed, when none of it was seen (the task was done from a conversation that wasn't on it): what git says
-  // differs in its agent's folder and was written since the task was added. The review says it came from git, since a
-  // teammate working in that folder meanwhile shows up too.
+  // When no changes were recorded, use recent edits in the trees the task worked in. A real edit or
+  // a send-back while git is running takes precedence over this estimate.
   async foundByGit(t, from) {
-    if (Object.keys(t.time?.files ?? {}).length || Object.keys(this.changes.index(t.id).files ?? {}).length) return
     const a = this.agents.get(from)
-    if (!a?.cwd) return
+    const moves = t.moves
+    const recorded = () => Object.keys(t.time?.files ?? {}).length || Object.keys(t.time?.lines ?? {}).length || Object.keys(this.changes.index(t.id).files).length
+    if (!a?.cwd || recorded()) return
     const cwd = expand(a.cwd)
-    const got = await this.changes.changed(cwd, t.created)
-    if (!got?.files.length || Object.keys(t.time?.files ?? {}).length) return
-    let real = cwd // (git names files by the folder's real path: /private/var for /var on a Mac)
+    const trees = await this.changes.reviewTrees(t.id, cwd)
+    const results = await Promise.all(trees.map((dir) => this.changes.changed(dir, t.created)))
+    const files = results.flatMap((got) => got?.files ?? [])
+    if (!files.length || t.moves !== moves || recorded()) return
+    let real = cwd // git uses the real path, e.g. /private/var for /var on a Mac
     try {
       real = fs.realpathSync(cwd)
     } catch {}
-    for (const file of got.files) addFile(t, inFolder(file, real))
+    for (const file of files) addFile(t, inFolder(file, real))
     t.time.fromGit = true
     this.tickets.save()
     this.changed()
