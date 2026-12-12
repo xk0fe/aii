@@ -102,6 +102,15 @@ for (const platform of ['win32', 'darwin']) {
     const check = (target = repo) => checkRelease(mac ? 'mac' : 'win', target, dir)
     write(manifest, yaml.dump(info))
     await check()
+    if (!mac) {
+      await checkRelease('win', repo, dir, { SIGN_WIN: 'unsigned' })
+      await assert.rejects(checkRelease('win', repo, dir, { SIGN_WIN: 'pfx' }), /missing update publisher/)
+      for (const folder of ['win-unpacked', 'win-arm64-unpacked']) {
+        write(`${folder}/resources/app-update.yml`, baked + 'publisherName: [Example]\n')
+      }
+      await checkRelease('win', repo, dir, { SIGN_WIN: 'azure', AZURE_SIGN_PUBLISHER: 'Example' })
+      await assert.rejects(checkRelease('win', repo, dir, { SIGN_WIN: 'azure', AZURE_SIGN_PUBLISHER: 'Wrong' }), /resources/)
+    }
     await assert.rejects(check('other/repo'), /resources/i)
     write(manifest, yaml.dump({ ...info, files: files.slice(0, 1) }))
     await assert.rejects(check(), /missing update assets/)

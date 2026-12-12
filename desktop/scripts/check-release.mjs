@@ -12,7 +12,7 @@ import { hostProtocol } from './update-info.mjs'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const { version, productName } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 
-export async function checkRelease(platform, repo, dir = path.join(root, 'release')) {
+export async function checkRelease(platform, repo, dir = path.join(root, 'release'), signing = {}) {
   assert.ok(platform === 'mac' || platform === 'win', 'expected mac or win')
   assert.ok(repo, 'missing RELEASE_REPO')
   const mac = platform === 'mac'
@@ -30,6 +30,12 @@ export async function checkRelease(platform, repo, dir = path.join(root, 'releas
     const config = yaml.load(baked)
     assert.ok(!config.private && !config.token && !config.host, 'expected a public GitHub feed')
     assert.equal(config.channel ?? 'latest', 'latest')
+    if (!mac && signing.SIGN_WIN) {
+      const names = [config.publisherName].flat().filter(Boolean)
+      if (signing.SIGN_WIN === 'unsigned') assert.equal(names.length, 0, resources)
+      else assert.ok(names.length, `missing update publisher in ${resources}`)
+      if (signing.SIGN_WIN === 'azure') assert.ok(names.includes(signing.AZURE_SIGN_PUBLISHER), resources)
+    }
     expected.add(mac ? `${productName}-${version}-mac-${arch}.zip` : `${productName}-Setup-${version}-${arch}.exe`)
     if (mac) assert.ok(fs.statSync(path.join(dir, `${productName}-${version}-mac-${arch}.dmg`)).size)
   }
@@ -47,6 +53,6 @@ export async function checkRelease(platform, repo, dir = path.join(root, 'releas
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await checkRelease(process.argv[2], process.env.RELEASE_REPO)
+  await checkRelease(process.argv[2], process.env.RELEASE_REPO, undefined, process.env)
   console.log(`Verified ${process.env.RELEASE_REPO} v${version} update feed for ${process.argv[2]} x64 and arm64`)
 }
