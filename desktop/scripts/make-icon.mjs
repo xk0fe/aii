@@ -1,13 +1,7 @@
-// Draws the app icon: the C mark. A white C (for CLIque) with a pink prompt inside it, on a near-black tile. One
-// precise mark and nothing else, the way the tools it sits beside in a Dock are drawn. The creatures stay in the app.
-// macOS and Windows show an app's icon as drawn instead of masking it, so what ships for them is the artwork cut to
-// Apple's continuous-corner tile, with the lit rim a Dock tile has:
-//   assets/icon.png  1024px canvas on Apple's grid: the 824px tile at a 100px inset (corner r 185) with a soft drop
-//                    shadow, transparent around it
-//   assets/icon.icns the same at 16 to 1024px; at 16 and 32px the mark is drawn a size larger, so the prompt inside
-//                    the C is still a shape there
-// make-ico.mjs writes assets/icon.ico from drawIcon('windows'), the same tile filling ~92% of the square with no
-// shadow, and the larger mark up to 32px, so it holds up at 16 to 48px (npm run icon runs both scripts).
+// npm run icon renders the default from ui/app-icons for the desktop app (PNG, ICNS, ICO).
+// Keep the Mac silhouette precisely on the 824px grid, even at small sizes. Otherwise macOS
+// puts another rounded tile behind the artwork and shrinks it in the Dock.
+// The site and phone still use the C mark with the flags below.
 // --bleed <file>  also writes the full-bleed square artwork (no corners, no rim, no shadow), for what cuts its own
 //                 mask: the site (site/tools/icons.mjs --icon <file>).
 // --phone <dir>   also writes the phone app's pictures into <dir> (mobile/assets/images): icon.png (full bleed, no
@@ -22,6 +16,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
+import { DEFAULT_ICON, iconTile } from '../core/app-icon.js'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const assets = path.join(root, 'assets')
@@ -67,37 +62,47 @@ function continuousSquare(s, r) {
   }).join('') + 'Z'
 }
 
-// The artwork as one SVG, 1024 square. `ground`: the tile's colour behind the mark. `zoom`: the mark's size about the
-// centre. `rim`: the lit edge a cut tile has (light from above, a trace of it at the bottom), drawn along the cut.
-function artwork({ ground = true, ink = INK, prompt = PINK, zoom = 1, rim = false }) {
+// Keep the wool flush with the Mac mask. Only the smallest sizes get a tighter crop.
+function plush(zoom = 1) {
+  const edge = SIDE * zoom
+  const inset = (SIDE - edge) / 2
+  return `<svg width="${SIDE}" height="${SIDE}" viewBox="0 0 ${SIDE} ${SIDE}">
+    <defs>
+      <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset=".3" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
+    </defs>
+    <image href="plush.png" x="${inset}" y="${inset}" width="${edge}" height="${edge}"/>
+    <path d="${continuousSquare(SIDE, (CORNER * SIDE) / TILE)}" fill="none" stroke="url(#rim)" stroke-width="12"/>
+  </svg>`
+}
+
+// The site and phone use the full-bleed C mark and supply their own masks.
+function artwork({ ground = true, ink = INK, prompt = PINK, zoom = 1 }) {
   const half = SIDE / 2
   return `<svg width="${SIDE}" height="${SIDE}" viewBox="0 0 ${SIDE} ${SIDE}">
     <defs>
       <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${GROUND[0]}"/><stop offset="1" stop-color="${GROUND[1]}"/></linearGradient>
-      <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset=".3" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
     </defs>
     ${ground ? `<rect width="${SIDE}" height="${SIDE}" fill="url(#ground)"/>` : ''}
     ${ink ? `<g transform="translate(${half} ${half}) scale(${zoom}) translate(${-half} ${-half}) scale(${U})">${mark(ink, prompt)}</g>` : ''}
-    ${rim ? `<path d="${continuousSquare(SIDE, (CORNER * SIDE) / TILE)}" fill="none" stroke="url(#rim)" stroke-width="12"/>` : ''}
   </svg>`
 }
 
 // Android's adaptive icon shows the middle 72 of its 108dp layers: the mark at that scale lands where iOS has it
 const ADAPTIVE = 72 / 108
 
-const SMALL_ZOOM = 1.18
+const SMALL_ZOOM = 1.035
 export const SMALL = 32 // px: up to here the larger mark is used
 
 // What each output is: the artwork, and how it sits on the 1024 canvas (`size` of the tile, its `corner`, a `shadow`).
 const LOOKS = {
   bleed: {},
-  mac: { rim: true, size: TILE, corner: CORNER, shadow: 'drop-shadow(0 18px 36px rgba(0, 0, 0, .3))' },
+  mac: { size: TILE, corner: CORNER, shadow: 'drop-shadow(0 18px 36px rgba(0, 0, 0, .3))' },
   // Windows shows icons at 16 to 48px next to icons that use the whole square: the same tile, filling ~92% of the
   // canvas and without the shadow, which at those sizes only smudges the bottom edge
-  windows: { rim: true, size: 944, corner: (CORNER * 944) / TILE },
+  windows: { size: 944, corner: (CORNER * 944) / TILE },
   // 32px and under (a Finder list, the taskbar, a window's corner): the same tiles with the mark a size larger
-  macSmall: { rim: true, size: TILE, corner: CORNER, zoom: SMALL_ZOOM, shadow: 'drop-shadow(0 18px 36px rgba(0, 0, 0, .3))' },
-  windowsSmall: { rim: true, size: 944, corner: (CORNER * 944) / TILE, zoom: SMALL_ZOOM },
+  macSmall: { size: TILE, corner: CORNER, zoom: SMALL_ZOOM, shadow: 'drop-shadow(0 18px 36px rgba(0, 0, 0, .3))' },
+  windowsSmall: { size: 944, corner: (CORNER * 944) / TILE, zoom: SMALL_ZOOM },
   foreground: { ground: false, zoom: ADAPTIVE },
   background: { ink: null },
   monochrome: { ground: false, zoom: ADAPTIVE, ink: '#fff', prompt: '#fff' },
@@ -115,8 +120,9 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
   .art svg { display: block; }
 </style></head><body><div class="canvas"><div class="lift"><div class="tile"><div class="art"></div></div></div></div>
 <script>
-  window.look = ({ svg, size = ${SIDE}, clip = 'none', shadow = 'none' }) => {
+  window.look = async ({ svg, size = ${SIDE}, clip = 'none', shadow = 'none' }) => {
     document.querySelector('.art').innerHTML = svg
+    await document.querySelector('.art image')?.decode()
     const lift = document.querySelector('.lift')
     Object.assign(lift.style, { left: (${SIDE} - size) / 2 + 'px', top: (${SIDE} - size) / 2 + 'px', width: size + 'px', height: size + 'px', filter: shadow })
     document.querySelector('.tile').style.clipPath = clip
@@ -126,6 +132,8 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
 
 // Draws the artwork in a hidden window and captures it once per named look: a 1024px PNG for each.
 export async function drawIcon(...names) {
+  const sheet = nativeImage.createFromPath(path.join(root, 'ui', 'app-icons', DEFAULT_ICON.texture + '.jpg'))
+  fs.writeFileSync(path.join(tmp, 'plush.png'), iconTile(sheet, DEFAULT_ICON.letters).toPNG())
   const page = path.join(tmp, 'icon.html')
   fs.writeFileSync(page, html)
   const win = new BrowserWindow({ width: SIDE, height: SIDE, show: false, transparent: true, frame: false, paintWhenInitiallyHidden: true, useContentSize: true, webPreferences: { backgroundThrottling: false } })
@@ -133,7 +141,7 @@ export async function drawIcon(...names) {
   const pngs = []
   for (const name of names) {
     const { size, corner, shadow, ...art } = LOOKS[name]
-    await win.webContents.executeJavaScript(`look(${JSON.stringify({ svg: artwork(art), size, shadow, clip: corner ? `path('${continuousSquare(size, corner)}')` : undefined })})`)
+    await win.webContents.executeJavaScript(`look(${JSON.stringify({ svg: size ? plush(art.zoom) : artwork(art), size, shadow, clip: corner ? `path('${continuousSquare(size, corner)}')` : undefined })})`)
     await new Promise((r) => setTimeout(r, 400))
     pngs.push((await win.webContents.capturePage({ x: 0, y: 0, width: SIDE, height: SIDE })).resize({ width: SIDE, height: SIDE, quality: 'best' }).toPNG())
   }

@@ -728,6 +728,8 @@ $('.dock-rest').addEventListener('click', (e) => {
 // a switch or the choices sit in the row, and a row with more to it shows its value and opens its own sheet (over this
 // one: Done there comes back here). (Running from source, config.json too.)
 const settingsDialog = $('#settings')
+/* global mountAppIcon */
+const appIconPicker = mountAppIcon($('#app-icon'))
 settingsDialog.querySelector('.h-icon').outerHTML = ICONS.gear
 const THEME_CHOICES = [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]
 // When a model runs out (core/standin.js): a model with a limit of its own, like Fable's weekly one
@@ -774,6 +776,7 @@ function drawSettings() {
     ]),
     group(`This ${machine}`, [
       stRow({ icon: theme === 'dark' ? 'moon' : theme === 'light' ? 'sun' : 'auto', name: 'Theme', control: seg('theme', THEME_CHOICES, theme) }),
+      stRow({ act: 'app-icon', icon: 'palette', name: 'App icon', value: appIconPicker.label(app.icon) }),
       app.login && stRow({ icon: 'power', name: 'Open at login', control: toggle('login', app.login.on) }),
       !ON_WINDOWS && stRow({ act: 'permissions', icon: 'shield', name: 'Permissions' }),
       update,
@@ -818,6 +821,7 @@ settingsDialog.addEventListener('click', (e) => {
   const act = e.target.closest('[data-st]')?.dataset.st
   if (!act) return
   if (act === 'tour') return (settingsDialog.close(), startTour())
+  if (act === 'app-icon') return appIconPicker.open(state.app?.icon)
   if (act === 'checkin') openCheckIn()
   if (act === 'savers') openSavers()
   if (act === 'tools') openTools()
@@ -1996,6 +2000,7 @@ function addAgent() {
 
 function handleFocus(arg) {
   if (arg === ':add') addAgent()
+  else if (arg === ':app-icon') appIconPicker.open(state.app?.icon)
   else if (arg === ':notifications') openNotify()
   else if (arg === ':workspace') workspaces.create()
   else if (arg === ':workspace-settings') workspaces.settings()

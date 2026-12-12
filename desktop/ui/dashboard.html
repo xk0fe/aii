@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="memory.css">
   <link rel="stylesheet" href="workspaces.css">
   <link rel="stylesheet" href="setup.css">
+  <link rel="stylesheet" href="app-icon.css">
   <style>
     html, body { height: 100%; background: var(--surface); overflow: hidden; }
     /* Two columns, like a group chat: the sidebar (the workspace, its places, and a direct conversation with each agent)
@@ -934,6 +935,7 @@
     <div class="sheet-body st-body"></div>
     <div class="sheet-foot"><button class="btn" data-st="tour" hidden>Take the tour</button><span class="grow"></span><button class="btn" data-close autofocus>Done</button></div>
   </dialog>
+  <dialog id="app-icon" class="sheet" aria-labelledby="app-icon-title"></dialog>
 
   <!-- Scheduled messages (ui/schedules.js): Send later, and the list of what's set up -->
   <dialog id="later" class="sheet later-sheet"></dialog>
@@ -969,6 +971,7 @@
   <script src="tour.js"></script>
   <script src="schedules.js"></script>
   <script src="accounts.js"></script>
+  <script src="app-icon.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>
