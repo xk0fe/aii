@@ -1,6 +1,8 @@
 // The receipt is a decision first, with evidence and the original request below it.
 // tasks.js owns the selection and disclosures. No network requests during HTML generation.
 const RV_LANDED = 12
+// A linked computer owns its own repository inbox.
+const livePull = (t) => !t?.home && t?.repoRef?.number && !t.repoRef.closed
 const rvClock = (ts, far) => new Date(ts).toLocaleString([], { ...(far && { month: 'short', day: 'numeric' }), hour: '2-digit', minute: '2-digit' })
 const rvPlural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const rvKey = (k) => `<kbd class="rv-kbd">${k}</kbd>`

@@ -6,8 +6,10 @@
 .mode-seg [aria-checked=true] { background: var(--seg-on, var(--surface)); font-weight: 600; color: var(--fg); }
 /* These siblings of .center need the same clearance for native caption buttons. */
 html[data-os=win] :is(.vb-ide, body > .vibe, .vb-back) { --caption-w: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px))); }
-.vb-ide { position: fixed; top: 12px; right: calc(14px + var(--caption-w,0px)); z-index: 4; -webkit-app-region: no-drag; }
-.vb-enabled:not(.vibe-on) .page-head { padding-right: calc(175px + var(--caption-w,0px)); }
+.vb-ide { position: relative; -webkit-app-region: no-drag; }
+body > .vb-ide { position: fixed; top: 12px; right: calc(14px + var(--caption-w,0px)); z-index: 4; -webkit-app-region: no-drag; }
+.ph-tools:has(.vb-ide) :is([data-head=channel],[data-head=menu],[data-board-menu],[data-act=more]) { order: 1; }
+.ph-tools .vb-ide { margin-inline: 4px; }
 .vb-tip { display: flex; align-items: center; position: absolute; top: 40px; right: 0; width: 275px; padding: 12px; background: var(--float); color: var(--fg); font-size: 13px; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--lift); }
 .vibe { display: flex; flex-direction: column; position: fixed; inset: 0; background: var(--bg); color: var(--fg); font: 400 14px/1.55 var(--ui); z-index: 5; min-width: 0; container-type: inline-size; --width: min(720px, 100% - 40px); --muted: color-mix(in srgb,var(--fg3) 65%,var(--fg2)); }
 .vibe button:not(.btn,.icon,.ask-option,.attach,.mic,.send,.rv-tile,[role=radio],.chip) { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }

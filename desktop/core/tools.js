@@ -510,10 +510,19 @@ export const TOOLS = {
         run: () => {
           const show = Boolean(offer && inVibe(clique.config.data) && hub === clique.screen)
           if (request && (!show || currentRequest(hub, from) !== request)) throw new Error('The request changed. Ask again in the current project.')
-          const { id } = clique.workspaceAction('create', null, { name, folder, members, icon: flags.icon, color: flags.color, show })
+          // Keep the source current until delivery succeeds. If delivery fails,
+          // Q can offer to move the same request to the workspace we just made.
+          const { id } = clique.workspaceAction('create', null, { name, folder, members, icon: flags.icon, color: flags.color, show: show && !request })
           if (offer) clique.hubs.get(id).post({ kind: 'event', from: 'clique', vibe: true, madeWorkspace: id, text: `Made the ${name} workspace.${members.length ? ' ' + members.join(', ') + ' joined it.' : ''}` })
-          if (request) return sendVibe(clique, clique.hubs.get(id), request.text, request.images ?? [], { forwarded:true })
-            .then(() => `made ${name} and sent this request to Q there. Do not send it again or start it here`)
+          if (request) return sendVibe(clique, clique.hubs.get(id), request.text, request.images ?? [], { forwarded: true }).then(
+            () => {
+              if (hub === clique.screen && inVibe(clique.config.data)) clique.workspaceAction('switch', id)
+              return `made ${name} and sent this request to Q there. Do not send it again or start it here`
+            },
+            (err) => {
+              throw new Error(`Made ${name}, but could not pass the request to Q there. ${err.message} Retry by moving the request to ${name} with workspace use. Do not create it again.`)
+            },
+          )
           return `made the workspace ${name} (id ${id})${members.length ? `: ${members.map((n) => `@${n}`).join(', ')} work${members.length === 1 ? 's' : ''} there` : ''}`
         },
       }

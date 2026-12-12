@@ -639,3 +639,55 @@ test('first Vibe message creates the default workspace only when none exists', a
   assert.equal(clique.screen.feed.at(-1).to, 'q')
   assert.equal(clique.screen.feed.at(-1).text, 'First request')
 })
+
+test('a failed handoff keeps the new workspace and can retry through workspace use with fresh approval', async () => {
+  const { clique, hub } = cliqueWith({ ...inChat, tools: 'auto' })
+  await vibeAction(clique, hub.ws, 'send', 'Build the shop', { images: [] })
+  hub.systemAgent().current = hub.feed.at(-1).id
+  const offer = clique.tool(hub, 'q', ['workspace', 'add', 'Shop'])
+  const send = clique.send
+  clique.send = async () => { throw new Error('Delivery failed.') }
+  await vibeAction(clique, hub.ws, 'answer', hub.feed.at(-1).id, { allow: true })
+  clique.send = send
+  assert.match(await offer, /Made Shop.*Delivery failed.*workspace use/)
+  const target = [...clique.hubs.values()].find(h => h.space.name === 'Shop')
+  hubs.push(target)
+  assert.equal(clique.screen, hub)
+  const retry = clique.tool(hub, 'q', ['workspace', 'use', 'Shop'])
+  assert.equal(hub.feed.at(-1).kind, 'ask')
+  await vibeAction(clique, hub.ws, 'answer', hub.feed.at(-1).id, { allow: true })
+  assert.match(await retry, /sent to Q in Shop/)
+  assert.equal(clique.screen, target)
+  assert.equal(clique.hubs.size, 2)
+  assert.equal(target.feed.filter(e => e.text === 'Build the shop').length, 1)
+})
+
+test('Vibe reuses unchanged background projects across linked updates and invalidates on local changes', () => {
+  const { clique, hub } = cliqueWith(inChat)
+  const { id } = clique.workspaceAction('create', null, { name: 'Background', show: false })
+  const background = clique.hubs.get(id)
+  hubs.push(background)
+  const peer = clique.newLink('studio')
+  const remote = { agents: [{ name: 'ada', status: 'working', on: true }], feed: [] }
+  peer.spaces = { [id]: remote }
+  const snapshot = clique.snapshot.bind(clique)
+  let reads = 0
+  clique.snapshot = (h) => {
+    if (h === background) reads++
+    return snapshot(h)
+  }
+  const project = () => vibeState(clique, clique.snapshot()).projects.find(p => p.id === id)
+  const original = project()
+  peer.spaces[hub.ws] = { agents: [], feed: [] }
+  assert.equal(project(), original)
+  assert.equal(reads, 1)
+  peer.spaces[id] = { ...remote, feed: [{ kind: 'msg', id: 'first', from: 'you', text: 'new message' }] }
+  assert.equal(project().feed.at(-1).text, 'new message')
+  assert.equal(reads, 2)
+  background.emit('change')
+  project()
+  assert.equal(reads, 3)
+  delete peer.spaces[id]
+  assert.ok(!project().agents.some(a => a.home === 'studio'))
+  assert.equal(reads, 4)
+})

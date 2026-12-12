@@ -474,7 +474,7 @@ const SHOTS = {
     const setup = `(${vibeFixture.toString()})(${JSON.stringify([samples.desktop,samples.cart])})`
     await js(win,setup)
     await shot('ide-on')
-    for (const name of ['start','offer','plan','needs','pinned','result']) {
+    for (const name of ['start','offer','plan','needs','pinned','tracked','result']) {
       await js(win, `window.vibeScene('${name}')`)
       await shot('vibe-'+name)
       if (['plan','needs','result'].includes(name)) {

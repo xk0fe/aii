@@ -85,22 +85,28 @@ export function projectForVibe({ workspace, agents, feed, tasks }) {
 }
 
 const cached = new WeakMap()
+// The hub emits changes for local activity. A linked computer replaces the
+// snapshot for just the affected workspace, independently of the hub.
+function backgroundProject(clique, hub) {
+  const inputs = [clique.settings.hidden, clique.me.slug]
+  for (const link of clique.links.values()) {
+    const remote = clique.linkedState(link, hub.ws)
+    if (remote) inputs.push(link.slug, link.name, Boolean(link.peer), remote)
+  }
+  const last = cached.get(hub)
+  if (last && last.inputs.length === inputs.length && inputs.every((value, i) => last.inputs[i] === value)) return last.project
+  const project = projectForVibe(clique.snapshot(hub))
+  if (!last) hub.once('change', () => cached.delete(hub))
+  cached.set(hub, { inputs, project })
+  return project
+}
+
 export function vibeState(clique, snapshot) {
   const settings = vibeSettings(clique.config.data)
   if (settings.mode !== 'vibe') return settings
-  const projects = []
-  for (const hub of clique.hubs.values()) {
-    // Changes in a linked workspace can arrive independently of the local hub.
-    if (hub === clique.screen) projects.push(projectForVibe(snapshot))
-    else if (clique.links.size) projects.push(projectForVibe(clique.snapshot(hub)))
-    else {
-      if (!cached.has(hub)) {
-        cached.set(hub, projectForVibe({ ...hub.snapshot(), workspace: { id: hub.ws, name: hub.space.name } }))
-        hub.once('change', () => cached.delete(hub))
-      }
-      projects.push(cached.get(hub))
-    }
-  }
+  const projects = Array.from(clique.hubs.values(), (hub) =>
+    hub === clique.screen ? projectForVibe(snapshot) : backgroundProject(clique, hub),
+  )
   return { ...settings, projects }
 }
 

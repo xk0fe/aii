@@ -199,6 +199,7 @@ function showPlace(next) {
   drawRoster()
   drawChannels()
   drawHead()
+  if (state.vibe?.enabled) vibe.placeSwitch()
   drawDock()
   drawShow()
   drawBlank()

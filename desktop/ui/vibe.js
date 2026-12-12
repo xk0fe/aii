@@ -121,7 +121,7 @@ function vibeQuestion(row, draft) {
 
 function vibeResult(row, presence, pulls, editing) {
   const { t, key, p } = row
-  const tracked = t.repoRef?.number && !t.repoRef.closed
+  const tracked = livePull(t)
   const team = vibeWorkers(row).map((x) => x.agent)
   const x = taskTiming(t, { agents: p.agents, presence }) ?? { checks: t.time?.checks ?? [] }
   const line = rvReport(t.reviewText?.fix || t.fix).line
@@ -419,17 +419,13 @@ function mountVibe(root, host) {
     draw()
     composer.focus()
   }
-  function more(at, ide = false) {
+  function more(at) {
     const places = [...vibePlaces, ['tasks', 'Tasks board', 'task']]
     popMenu(
       at,
       [
-        ...(!ide
-          ? [
-              { act: 'new', label: 'New chat', icon: ICONS.plus },
-              { act: 'search', label: 'Search', hint: keysIn('⌘F'), icon: ICONS.search },
-            ]
-          : []),
+        { act: 'new', label: 'New chat', icon: ICONS.plus },
+        { act: 'search', label: 'Search', hint: keysIn('⌘F'), icon: ICONS.search },
         { act: 'settings', label: 'Settings', icon: ICONS.gear },
         '-',
         ...places.map(([act, label, icon]) => ({ act, label, icon: ICONS[icon] })),
@@ -547,7 +543,7 @@ function mountVibe(root, host) {
     const r = rowFor(ev.target.closest('[data-row]')?.dataset.row)
     if (!r?.pending || !['a', 's'].includes(ev.key.toLowerCase())) return
     ev.preventDefault()
-    run(r, r.t.repoRef?.number && !r.t.repoRef.closed ? 'pull' : ev.key.toLowerCase() === 'a' ? 'accept' : 'back')
+    run(r, livePull(r.t) ? 'pull' : ev.key.toLowerCase() === 'a' ? 'accept' : 'back')
   })
   addEventListener('storage', (e) => {
     if (e.key === 'clique.vibe.since') {
@@ -575,7 +571,6 @@ function mountVibe(root, host) {
     focus: composer.focus,
     focusDecision,
     stopVoice: composer.stopVoice,
-    more,
     findMessages,
     scrollToEnd,
   }

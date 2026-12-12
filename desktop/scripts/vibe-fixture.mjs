@@ -20,10 +20,12 @@ export function vibeFixture(files) {
     })),
   ]
   const project = (id, name) => ({ id, name, agents: structuredClone(crew), tickets: [], feed: [] })
+  const home = project('default', 'Default')
   const store = project('storefront', 'Storefront')
   const docs = project('docs', 'Docs site')
   const other = project('prices', 'Price tracker')
   const all = [store, docs, other]
+  let tracked = false
   const emit = () => window.__cliqueEmit('state', state)
   const call = clique.call
   window.vibeCalls = []
@@ -37,7 +39,7 @@ export function vibeFixture(files) {
     if (action !== 'vibe') return call(action, ...args)
     window.vibeCalls.push(args)
     const [, op, , arg] = args
-    if (op === 'reviewPull') return { url: arg.url, state: 'OPEN', files: [{}, {}, {}], additions: 84, deletions: 6 }
+    if (op === 'reviewPull') return { url: arg.url, state: tracked ? 'OPEN' : 'MERGED', files: [{}, {}, {}], additions: 84, deletions: 6 }
   }
   state.vibe = { enabled: true, mode: 'ide', projects: all }
   localStorage.setItem('clique.vibe.intro', 'seen')
@@ -88,7 +90,9 @@ export function vibeFixture(files) {
     time: { checks: [{ status: 'passed', passed: 48 }], spans: [{ at: t(23), k: 'work', w: 'Milo', ms: 18 * 60000 }] },
   }
   window.vibeScene = (scene) => {
-    for (const p of all) {
+    tracked = scene === 'tracked'
+    state.vibe.projects = scene === 'offer' ? [home, docs, other] : all
+    for (const p of [home, ...all]) {
       p.agents = structuredClone(crew)
       p.feed = []
       p.tickets = []
@@ -124,12 +128,9 @@ export function vibeFixture(files) {
         ),
       ]
       if (scene === 'offer') {
-        store.feed = store.feed.slice(0, 3)
-        Object.assign(
-          store.agents.find((a) => a.name === 'Milo'),
-          { status: 'idle', onTask: null },
-        )
-        status(store, 'q', 'waiting')
+        state.workspace = { ...state.workspace, id: home.id, name: home.name }
+        home.feed = store.feed.slice(0, 3)
+        status(home, 'q', 'waiting')
       } else {
         store.feed.splice(2, 1)
         store.tickets = [plan]
@@ -164,13 +165,19 @@ export function vibeFixture(files) {
           msg('testing', 0.01, 'Theo added guest checkout to the test run.', 'q'),
         )
     }
-    if (scene === 'result' || scene === 'localResult') {
-      store.tickets = [result]
+    if (scene === 'result' || scene === 'localResult' || tracked) {
+      const ticket = { ...result, updated: t(5) }
+      if (tracked) ticket.repoRef = { number: 212, url: result.reviewPulls[0].url }
+      store.tickets = [ticket]
       store.feed = [
         msg('d', 6, 'The empty cart is ready for you to look at.', 'q'),
         { kind: 'event', id: 'mem', memory: 1, ts: t(4), text: 'kept “checkout tests run with npm test -- checkout” in memory' },
         msg('e', 3, 'Looks good. Next, put it in the docs.'),
       ]
+      if (tracked) {
+        store.feed = store.feed.slice(0, 1)
+        return emit()
+      }
       if (scene === 'localResult') return emit()
       docs.feed = [msg('f', 2, 'Moved over to the docs site. Ada is writing the page about cart suggestions now.', 'q')]
       status(docs, 'Ada', 'working')

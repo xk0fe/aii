@@ -104,7 +104,7 @@ function mountVibeDashboard() {
     if (action === 'workspaces') {
       const anchor = stream.querySelector('.vb-project')
       return popMenu(
-        anchor.offsetWidth ? anchor : document.querySelector(active ? '.vb-bar [data-v=more]' : '.vb-ide [data-more]'),
+        anchor.offsetWidth ? anchor : document.querySelector('.vb-bar [data-v=more]'),
         [
           ...state.workspaces.map((w) => ({ act: w.id, label: w.name, on: w.current })),
           '-',
@@ -146,6 +146,13 @@ function mountVibeDashboard() {
     }
     back.querySelector('[data-return]').focus()
   }
+  // Each IDE place owns its existing menu. Keep one switch in the active header,
+  // outside the chat actions that are replaced when a channel or agent changes.
+  function placeSwitch() {
+    const tools = enabled && !active && main.querySelector('.heads > .page-head:not(.hidden,.none) .ph-tools')
+    const parent = tools || document.body
+    if (bar.parentElement !== parent) parent.append(bar)
+  }
   function render(next) {
     const on = Boolean(vibeOn(next))
     const changed = active !== on
@@ -165,11 +172,12 @@ function mountVibeDashboard() {
       if (!reduceMotion()) view.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120 })
     }
     bar.hidden = !enabled || on
+    placeSwitch()
     if (enabled && !on) {
       const tip = store.get('clique.vibe.intro')
         ? ''
         : `<div class="vb-tip">Vibe mode is here. Click Vibe for one chat where Q runs the rest.<button class="icon" aria-label="Dismiss">${ICONS.close}</button></div>`
-      morph(bar, vibeSwitch('ide') + `<button class="icon" data-more aria-label="More">${ICONS.more}</button>` + tip)
+      morph(bar, vibeSwitch('ide') + tip)
     }
     chat?.render(next)
     if (changed && !document.querySelector('dialog[open]')) {
@@ -183,15 +191,13 @@ function mountVibeDashboard() {
     }
   }
   main.addEventListener('focusin', (e) => {
-    if (!active) lastFocus = e.target
+    if (!active && !bar.contains(e.target)) lastFocus = e.target
   })
   document.addEventListener('click', (e) => {
     if (!enabled) return
     const b = e.target.closest('[data-vmode]')
     if (b) switchMode(b.dataset.vmode)
     if (e.target.closest('.vb-tip button')) dismiss()
-    const more = e.target.closest('.vb-ide [data-more]')
-    if (more) chat.more(more, true)
   })
   addEventListener(
     'keydown',
@@ -222,5 +228,5 @@ function mountVibeDashboard() {
     restore()
     chat?.focusDecision(name)
   }
-  return { render, set, open, focusDecision }
+  return { render, set, open, focusDecision, placeSwitch }
 }
