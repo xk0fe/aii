@@ -42,39 +42,66 @@ function vibeTimeline(projects) {
       if (a.status !== 'waiting' || !a.on || seen.has(a.name)) continue
       rows.push({ key: `${p.id}:terminal:${a.name}`, p, ts: a.since, type: 'terminal', needs: true, e: { from: a.name } })
     }
+    // Only group in-progress plans. Each result keeps its own review actions.
+    const plans = new Map()
     for (const t of p.tickets) {
-      const key = `${p.id}:t:${t.key}`
       const plan = t.status === 'fixing'
+      const key = plan ? `${p.id}:plan:${t.planKey ?? t.key}` : `${p.id}:t:${t.key}`
       const ts = t.moves?.findLast((m) => m.to === (plan ? 'fixing' : 'check'))?.at ?? (plan ? t.created : t.updated)
-      rows.push({ key, p, t, ts, type: plan ? 'plan' : 'result', pending: t.status === 'check' })
+      const existing = plans.get(key)
+      if (existing) {
+        existing.parts.push(t)
+        existing.started = Math.min(existing.started, ts)
+        existing.ts = Math.max(existing.ts, ts)
+        if (t.planKey) existing.title = t.planTitle
+        continue
+      }
+      const row = { key, p, t, ts, type: plan ? 'plan' : 'result', pending: t.status === 'check' }
+      if (plan) {
+        row.parts = [t]
+        row.started = ts
+        row.title = t.planTitle || rvTitle(t)
+        plans.set(key, row)
+      }
+      rows.push(row)
     }
   }
   return rows.sort((x, y) => x.ts - y.ts)
 }
 
-function vibeWorkers({ p, t }) {
+function vibeWorkers({ p, t, parts }) {
+  if (parts) return parts.flatMap((part) => vibeWorkers({ p, t: part }))
   const team = new Map()
   for (const step of t.steps ?? []) team.set(step.name, step)
   for (const name of [t.fixer || t.owner, ...(t.contributors ?? [])]) if (name && !team.has(name)) team.set(name, { name })
   for (const a of p.agents) if (String(a.onTask ?? a.ticket) === t.key && !team.has(a.name)) team.set(a.name, { name: a.name })
-  return [...team.values()].map((step) => ({ ...step, agent: vibeAgent(p, step.name) }))
+  return [...team.values()].map((step) => {
+    const agent = vibeAgent(p, step.name)
+    return { ...step, agent, task: t, current: String(agent.onTask ?? agent.ticket) === t.key }
+  })
 }
 
 function vibePlan(row, collapsed) {
-  const { t, p } = row
   const team = vibeWorkers(row)
-  const active = team.filter(({ agent: a }) => a.status === 'working' && String(a.onTask ?? a.ticket) === t.key)
-  const needs = team.filter(({ agent: a }) => a.status === 'waiting' && String(a.onTask ?? a.ticket) === t.key)
-  const elapsed = spanWords(Math.max(0, Date.now() - row.ts))
-  const title = esc(rvTitle(t))
-  const status = [
-    needs.length && `${needs.length} waiting on you`,
-    active.map((a) => vibeName(a.name)).join(', ') && `${active.map((a) => vibeName(a.name)).join(', ')} working`,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-  if (collapsed)
-    return `<button class="vb-card vb-summary" data-v="expand" aria-expanded="false">${vibeFaces(team.map((s) => s.agent))}<strong>${title}</strong><span>${esc(status)}</span><small>${elapsed}</small>${ICONS.chevron}</button>`
+  const active = team.filter((s) => s.current && s.agent.status === 'working')
+  const needs = team.filter((s) => s.current && s.agent.status === 'waiting')
+  const elapsed = spanWords(Math.max(0, Date.now() - row.started))
+  const title = esc(row.title)
+  if (collapsed) {
+    const agents = [...new Set(team.map((s) => s.agent))]
+    const count = row.parts.length > 1 ? `${team.length} steps` : ''
+    const compact = needs.length ? 'Waiting' : active.length ? 'Working' : team.length && team.every((s) => s.done) ? 'Done' : 'Queued'
+    const working = active.map((s) => vibeName(s.name)).join(', ')
+    const waiting = needs.map((s) => vibeName(s.name)).join(', ')
+    const full = [working && working + ' working', waiting && waiting + ' waiting on you'].filter(Boolean).join(' · ') || compact
+    const status = active.length + needs.length > 1 || full.length > 24
+      ? [working && active.length + ' working', waiting && needs.length + ' waiting'].filter(Boolean).join(' · ')
+      : full
+    const description = esc([row.title, count, full, elapsed].filter(Boolean).join(' · '))
+    return `<button class="vb-card vb-summary" data-v="expand" aria-expanded="false" title="${description}" aria-label="${description}">
+      ${vibeFaces(agents)}<strong>${title}</strong>${count ? `<small class="vb-count">${count}</small>` : ''}
+      <span class="vb-status">${esc(status)}</span><span class="vb-compact">${compact}</span><small class="vb-elapsed">${elapsed}</small>${ICONS.chevron}</button>`
+  }
   const steps = team
     .map((step, i) => {
       const a = step.agent
@@ -87,10 +114,10 @@ function vibePlan(row, collapsed) {
           ? 'Needs you'
           : done
             ? 'Done ✓'
-            : i && !team[i - 1].done
+            : i && step.task === team[i - 1].task && !team[i - 1].done
               ? `After ${vibeName(team[i - 1].name)}`
               : 'Queued'
-      const label = (step.text || '').replace(/^task #\d+\s*[:.,-]?\s*/i, '') || t.summary || t.title
+      const label = (step.text || '').replace(/^task #\d+\s*[:.,-]?\s*/i, '') || step.task.stepTitle || step.task.summary || step.task.title
       return `<li>${vibeFace(a)}<span>${esc(label)}<small>${esc(vibeName(a.name))}${working && a.activity ? ' · ' + esc(activityWords(a.activity)) : ''}</small></span><small class="${working ? 'vb-working' : ''}">${esc(what)}</small></li>`
     })
     .join('')
@@ -314,7 +341,7 @@ function mountVibe(root, host) {
     const query = search.value.toLowerCase().trim()
     const stream = rows.filter((r) =>
       query
-        ? JSON.stringify([r.e?.text, r.e?.ask, r.t?.title, r.t?.fix, r.p.name]).toLowerCase().includes(query)
+        ? JSON.stringify([r.e?.text, r.e?.ask, r.title, r.parts?.map((t) => t.title), r.t?.title, r.t?.fix, r.p.name]).toLowerCase().includes(query)
         : r.needs || r.pending || r.ts >= since,
     )
     const start = !stream.length && find('.vb-search').hidden
@@ -458,9 +485,9 @@ function mountVibe(root, host) {
         expanded.set(key, op === 'expand')
         return draw()
       }
-      if (op === 'watch') return host.open('watch', p.id, t ? vibeWorkers(row).map((s) => s.name) : [e.from])
+      if (op === 'watch') return host.open('watch', p.id, t ? [...new Set(vibeWorkers(row).map((s) => s.name))] : [e.from])
       if (op === 'stop') {
-        const names = p.agents.filter((a) => ['waiting', 'working'].includes(a.status) && String(a.onTask ?? a.ticket) === t.key).map((a) => a.name)
+        const names = p.agents.filter((a) => ['waiting', 'working'].includes(a.status) && row.parts.some((part) => String(a.onTask ?? a.ticket) === part.key)).map((a) => a.name)
         if (names.length) await vibeAction(p.id, op, names)
         return
       }

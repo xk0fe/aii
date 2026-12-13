@@ -629,6 +629,50 @@ test('Vibe timeline projects direct replies and plan steps without surfacing cha
   assert.equal(p.tickets[0].steps[0].name, 'iris')
 })
 
+test('Vibe hand-offs use the named task on their own computer and preserve the underlying tickets', () => {
+  const design = 'User likes the Skills page (#20). Add editing and usage to the design.'
+  const measure = 'Heads-up for #20 (Skills page): the user requires skill tracking to add zero token cost and no slowdown.'
+  const tickets = [
+    { id: 20, status: 'new', title: 'Skills page: see and manage every skill' },
+    { id: 23, status: 'fixing', title: 'User likes the Skills page (#20)', report: design, by: 'q' },
+    { id: 24, status: 'fixing', title: measure },
+    { id: 20, key: '20@pc', home: 'pc', status: 'new', short: 'Docs', title: 'Docs for users' },
+    { id: 24, key: '24@pc', home: 'pc', status: 'fixing', title: 'Task #20 is yours' },
+  ]
+  const p = projectForVibe({
+    workspace: {}, agents: [{ name: 'q', system: true }], tasks: { tickets },
+    feed: [
+      { kind: 'msg', to: 'perf', newTask: true, forTask: 24, text: measure },
+      { kind: 'msg', to: 'perf@pc', newTask: true, forTask: '24@pc', text: 'Task #20 is yours: write docs' },
+    ],
+  })
+  assert.deepEqual(p.tickets.map(t => [t.key, t.planKey, t.planTitle]), [
+    ['23', '20', '#20 Skills page'], ['24', '20', '#20 Skills page'], ['24@pc', '20@pc', '#20 Docs'],
+  ])
+  assert.equal(p.tickets[1].steps[0].text, 'Skill tracking to add zero token cost')
+  assert.equal(tickets[2].title, measure)
+})
+
+test('Vibe keeps PRs and ambiguous numbers separate and prefers short titles over hand-off copy', () => {
+  for (const [text, short, title] of [
+    ['Review PR #20 and explain what changed', 'Review screenshots', 'Review screenshots'],
+    ['Task #20 and #21 need separate tests', null, 'Tasks #20 and #21 need separate tests'],
+    ['Heads-up for #20 (Deployment): Check the new upload flow before shipping to everyone', null, 'Check the new upload flow before shipping'],
+    ['clique send perf "Measure the impact of the new screen"', null, 'Measure the impact of the new screen'],
+    ['clique task show 20', null, 'Work in progress'],
+  ]) {
+    const p = projectForVibe({
+      workspace: {}, agents: [], tasks: { tickets: [
+        { id: 20, status: 'new', title: 'Skills page' },
+        { id: 21, status: 'fixing', title: text, short },
+      ] },
+      feed: [{ kind: 'msg', to: 'perf', newTask: true, forTask: 21, text }],
+    })
+    assert.equal(p.tickets[0].planKey, undefined)
+    assert.equal(p.tickets[0].planTitle, title)
+  }
+})
+
 test('first Vibe message creates the default workspace only when none exists', async () => {
   const { clique, hub } = cliqueWith(inChat)
   clique.workspaceAction('remove', hub.ws)
