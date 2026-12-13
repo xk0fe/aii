@@ -51,21 +51,22 @@ function handoffParent(t, text, tickets) {
 }
 
 function handoffLabel(text) {
-  const words = text
+  const request = text
     .replace(/^task\s+(?=#\d+\s+and\s+#\d+)/i, 'Tasks ')
     .replace(/^(?:heads[- ]up (?:for|on) |task\s+|(?=#))#?\d+\s*(?:\([^)]*\)|is yours)?\s*[:.,–-]?\s*/i, '')
     .replace(/^(?:the )?user (?:likes|approved|loves) [^.!?]+[.!?]\s+/i, '')
     .replace(/^(?:the )?user (?:requires|wants|asks for)\s+/i, '')
     .replace(/^(?:please\s+)?(?:clique\s+(?:send|ask)\s+\S+\s+)?["“]?/i, '')
     .split(/\n|[.!?]\s|`|https?:\/\/|\bclique\s+|\s--/i)[0]
+    .replace(/^[^:]+:\s*\(1\)\s*/, '')
     .trim()
-    .split(/\s+/)
-    .slice(0, 8)
-    .join(' ')
-    .replace(/\s+(?:and|the|a|an|to|for|of|with|on|in)$/i, '')
-    .replace(/[:.,;"”]+$/, '')
-  if (/^(?:(?:automatic task|npm|pnpm|npx|git|node|bash)\b|\/|\$)/i.test(words)) return ''
-  return words.replace(/^./, (c) => c.toUpperCase())
+  if (/^(?:(?:automatic task|npm|pnpm|npx|git|node|bash)\b|\/|\$)/i.test(request)) return ''
+  // Prefer a complete clause to a word limit in the middle of a thought.
+  const clause = request.split(/[:;,]\s|\s\(/)[0]
+  const words = (clause.split(/\s+/).length >= 3 ? clause : request).split(/\s+/)
+  let label = words.slice(0, 8).join(' ').replace(/[:.,;"”]+$/, '')
+  if (words.length > 8) label = label.replace(/\s+(?:and|the|a|an|to|for|of|with|on|in|not)$/i, '') + '…'
+  return label.replace(/^./, (c) => c.toUpperCase())
 }
 
 export function projectForVibe({ workspace, agents, feed, tasks }) {

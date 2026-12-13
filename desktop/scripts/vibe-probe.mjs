@@ -14,7 +14,7 @@ function handoffs() {
   const at = now - 60000
   const feed = [
     { id: 'design', kind: 'msg', from: 'q', to: 'uma', ts: at, newTask: true, forTask: 23,
-      text: 'User likes the Skills page (#20). Add editing and usage to the design.' },
+      text: 'User likes the Skills page (#20). Add to the design and spec: (1) edit inside the page with two modes, manual and agentic; (2) per-skill usage.' },
     { id: 'measure', kind: 'msg', from: 'q', to: 'perf', ts: at, newTask: true, forTask: 24,
       text: 'Heads-up for #20 (Skills page): the user requires skill-usage tracking to add zero token cost and no slowdown.' },
   ]
