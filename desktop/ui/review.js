@@ -30,14 +30,14 @@ function rvWhoHTML(t, x, agentOf) {
   ].filter(Boolean).join(' · ')}</span></div>`
 }
 
-function rvListHTML({ review, underway, landed, current, agentOf, tracked, clearedFor }) {
+function rvListHTML({ review, underway, merging = [], landed, current, agentOf, clearedFor }) {
   const row = ({ t, x }) => {
     const who = x?.question?.name ?? t.fixer ?? t.owner
     const a = who && agentOf({ name: who, base: who, known: true }, t)
     return `<button class="rv-row st-${t.status}${t.key === current ? ' on' : ''}" data-rv-open="${esc(t.key)}"${t.key === current ? ' aria-current="true"' : ''}>
       ${a ? avatarHTML(a, { size: 24, mood: 'still' }) : '<i class="tk-nobody">?</i>'}
       <span class="rv-row-t"><span class="rv-row-name" title="${esc(t.title)}">${esc(rvTitle(t))}</span>
-      <small>${a ? nameHTML(a) + ' · ' : ''}${rvStatus(t, x)}</small></span>
+      <small>${t.merge?.state === 'landed' ? mergeReceipt(t) : t.merge?.state === 'needs' ? `Couldn't merge #${t.repoRef.number}` : (a ? nameHTML(a) + ' · ' : '') + rvStatus(t, x)}</small></span>
       <span class="rv-row-n" title="Time an agent spent working on it">${x?.worked ? tookText(x.worked) : ''}</span></button>`
   }
   const work = landed.map(({ x }) => x?.worked).filter(Boolean).sort((a, b) => a - b)
@@ -45,10 +45,10 @@ function rvListHTML({ review, underway, landed, current, agentOf, tracked, clear
   const group = (name, list) => list.length ? `<div class="rv-group"><h5 class="section-label">${name}</h5>${list.map(row).join('')}</div>` : ''
   return `<div class="rv-groups">${clearedFor ? `<p class="rv-none" role="status">Filters cleared to show #${esc(clearedFor)}</p>` : ''}<div class="rv-group rv-needs"><h5 class="section-label">Needs you${review.length ? `<span class="count-badge needs">${review.length}</span>` : ''}</h5>
     ${review.map(row).join('') || '<p class="rv-none">Nothing needs you.</p>'}</div>
-    ${group('Under way', underway)}${group('Landed', landed)}
+    ${group('Under way', underway)}${merging.length ? mergeRows(merging) : ''}${group('Landed', landed)}
     ${work.length >= 3 ? `<p class="rv-none">Typical task: ${tookText(median)} of work</p>` : ''}</div>
     <div class="rv-keys"><span>${rvKey('J')}${rvKey('K')} next</span><span>${rvKey('D')} changes</span>
-    ${tracked ? `<span>${rvKey('Esc')} board</span><span>${rvKey('A')} review request</span>` : `<span>${rvKey('A')} accept</span><span>${rvKey('S')} send back</span><span>${rvKey('Esc')} board</span>`}</div>`
+    <span>${rvKey('A')} accept</span><span>${rvKey('S')} send back</span><span>${rvKey('Esc')} board</span></div>`
 }
 
 function rvTimeHTML(t, x, agentOf, open) {
@@ -295,8 +295,11 @@ function rvReceiptHTML(t, x, { agentOf, at, open, expanded, skills = '' }) {
 }
 // Under the receipt: what's missing goes back with Send back; Accept lands it. A landed one can be reopened.
 function rvBarHTML(t, x, tracked) {
-  if (tracked && t.status === 'check') return `<span class="rv-none grow">This PR is accepted or sent back from Pull requests, where the merge checks run.</span>
-    <button class="btn brand-btn lg" data-rv="pull">Review request${rvKey('A')}</button>`
+  if (tracked && t.status === 'check') return `<button class="link" data-rv="pull">Review request</button>
+    <textarea class="field rv-note" rows="1" data-rv-note aria-label="Feedback" placeholder="Feedback to post on the PR and send to the agent…"></textarea>
+    <button class="btn" data-mg="back" data-rv="send-back" title="Post to this request and send to the agent (S)">Send back</button>
+    ${t.merge?.state === 'needs' ? '' : mergeButton(t.repoRef)}`
+  if (t.merge?.state === 'landed') return `<span class="rv-landed">${ICONS.check}${mergeReceipt(t)}</span>`
   if (x.question) return `<span class="grow"></span><button class="btn brand-btn lg" data-rv="answer">Answer ${esc(x.question.name)}</button>`
   if (t.status === 'check') {
     return `<textarea class="field rv-note" rows="1" data-rv-note placeholder="What's ${t.kind === 'bug' ? 'still broken' : 'missing'}? It goes back to ${t.fixer ? `@${esc(t.fixer)}, in the same conversation` : 'To do'}."></textarea>

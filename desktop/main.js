@@ -10,6 +10,7 @@ import { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, nativeIm
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
+import pty from 'node-pty'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-generator'
@@ -1301,6 +1302,32 @@ function wire() {
   })
   // Dragging the pill (or the chat by its header): the page reports the pointer, letting go settles it.
   ipcMain.on('drag', (e, phase, x, y) => BrowserWindow.fromWebContents(e.sender) === overlay && pill.drag(phase, x, y))
+  // Dedicated, ephemeral terminal. No agent, scrollback, telemetry, shell or user-supplied command.
+  let loginPty
+  ipcMain.on('github-login', (e, action, data) => {
+    if (e.sender !== dash?.webContents) return
+    if (action === 'input') return loginPty?.write(data)
+    if (action === 'cancel') return loginPty?.kill()
+    if (action !== 'start' || loginPty) return
+    const send = (...args) => { if (!e.sender.isDestroyed()) e.sender.send('github-terminal', ...args) }
+    const env = { ...process.env }
+    for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_DEBUG', 'GH_PROMPT_DISABLED']) delete env[key]
+    try {
+      const proc = loginPty = pty.spawn('gh', ['auth', 'login', '--hostname', 'github.com', '--web', '--skip-ssh-key'], {
+        cwd: os.homedir(), env, cols: 76, rows: 16,
+      })
+      const stop = () => proc.kill()
+      e.sender.once('destroyed', stop)
+      e.sender.once('did-start-loading', stop)
+      proc.onData((text) => send('data', text))
+      proc.onExit(({ exitCode }) => {
+        e.sender.off('destroyed', stop)
+        e.sender.off('did-start-loading', stop)
+        loginPty = null
+        send('exit', exitCode)
+      })
+    } catch { send('exit', 1) }
+  })
   ipcMain.on('input', (_e, name, data) => clique.input(name, data))
   // Full Disk Access takes the app as a dragged file: an .app dropped on its list adds it.
   ipcMain.on('drag-app', (e) => {

@@ -661,7 +661,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
       <div class="tc-top">${KIND_ICON[t.kind]}<span class="tk-id">#${t.id}</span>${t.home ? `<span class="tk-home" title="On ${esc(t.homeName)}">${esc(t.homeName)}</span>` : ''}${t.dupOf ? `<span class="tk-home">same as #${t.dupOf}</span>` : ''}${isUrgent(t) ? urgentHTML : ''}</div>
       <div class="tc-title">${mentionText(t.title)}</div>
       ${sourceLabel(t)}${pics}${summary}
-      ${review && livePull(t) ? '<button class="btn sm" data-act="pull">Review request</button>' : review ? verdict : `<div class="tc-foot">${footHTML(t)}</div>`}
+      ${mergePending(t) ? '<span class="tk-state">Merging</span>' : review && livePull(t) ? '<button class="btn sm" data-act="pull">Review request</button>' : review ? verdict : `<div class="tc-foot">${footHTML(t)}</div>`}
     </article>`
   }
 
@@ -670,7 +670,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     const right =
       t.status === 'new' && ownerOff(t) ? offHTML(t)
       : t.status === 'new' && t.owner ? startHTML(t)
-      : t.status === 'fixing' ? stateHTML(t)
+      : mergePending(t) ? '<span class="tk-state">Merging</span>' : t.status === 'fixing' ? stateHTML(t)
       : livePull(t) ? '<button class="btn sm" data-act="pull">Review</button>'
       : t.status === 'check' ? `<button class="btn sm square" data-act="sendBack" title="Send back" aria-label="Send back">${BACK}</button><button class="btn sm brand-btn" data-act="accept">Accept</button>`
       : ''
@@ -1036,9 +1036,19 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   // (the one that has waited longest for you first: the board's Review lane has the latest on top)
   const hasQuestion = (t) => t.status === 'fixing' && state.agents.find((a) => a.status === 'waiting' && String(a.onTask ?? a.ticket) === t.key)
   const waitingSince = (t) => hasQuestion(t)?.since ?? t.moves?.findLast((m) => m.to === 'check')?.at ?? t.updated
-  const reports = () => tickets.filter((t) => t.status === 'check')
+  const reports = () => tickets.filter((t) => t.status === 'check' && !mergeHidden(t))
+  const merges = mountMerge(rv, {
+    workspace: () => state.workspace.id, current: () => ticket(reviewing),
+    note: () => rv.querySelector('[data-rv-note]'), redraw: draw, refresh: () => pulls.sync(),
+    advance(t) {
+      const next = tickets.filter((x) => x.id !== t.id && !mergeHidden(x) && (x.status === 'check' || hasQuestion(x))).sort(byWait)[0]
+      if (next) revealReview(next)
+      reviewing = next?.key ?? null
+      rvView = 'receipt'
+    },
+  })
   const byWait = (x, y) => waitingSince(x) - waitingSince(y) || x.id - y.id
-  const reviewQueue = () => tickets.filter((t) => (t.status === 'check' || hasQuestion(t)) && matches(t))
+  const reviewQueue = () => tickets.filter((t) => !mergeHidden(t) && (t.status === 'check' || hasQuestion(t)) && matches(t))
     .sort(byWait)
   let clearedFor = null
   function revealReview(t) {
@@ -1158,20 +1168,23 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     const review = reviewQueue()
     const landed = landedList()
     const underway = underwayList()
+    const merging = tickets.filter((t) => mergePending(t) && !t.home)
     const all = [...review, ...underway, ...landed]
-    if (!all.some((t) => t.key === reviewing)) reviewing = all[0]?.key ?? null
+    if (!all.some((t) => t.key === reviewing)) reviewing = (review[0] ?? (!merging.length && all[0]))?.key ?? null
     if (reviewing !== clearedFor || filter.kind || filter.owner || filter.q) clearedFor = null
     const items = (list) => list.map((t) => ({ t, x: timingOf(t) }))
     const landedItems = items(landed)
     if (!rv.firstElementChild) rv.innerHTML = '<nav class="rv-list" aria-label="Tasks by review status"></nav><div class="rv-main"><div class="rv-scroll"></div><footer class="rv-bar"></footer></div>'
-    morph(rv.querySelector('.rv-list'), rvListHTML({ review: items(review), underway: items(underway), landed: landedItems, current: reviewing, agentOf: rowAgent, clearedFor, tracked: livePull(ticket(reviewing)) }))
+    morph(rv.querySelector('.rv-list'), rvListHTML({ review: items(review), underway: items(underway), landed: landedItems, current: reviewing, agentOf: rowAgent, clearedFor, merging }))
     const t = reviewing ? ticket(reviewing) : null
     const scroll = rv.querySelector('.rv-scroll')
     const bar = rv.querySelector('.rv-bar')
     rv.classList.toggle('none', !t)
+    const line = merges.line(merging)
     if (!t) {
       rvFor = null
       morph(bar, '')
+      if (merging.length) return morph(scroll, `<div class="empty-state small"><b>All reviewed. ${merging.length} merging in the background.</b></div>`)
       return morph(scroll, `<div class="empty-state small">${RECEIPT}<b>Nothing to review</b><span>${filter.kind || filter.owner || filter.q ? 'Nothing that came back fits the search or the filters.' : 'What your agents finish comes here: who was on it, where the time went, what changed and how it was checked.'}</span></div>`)
     }
     if (rvFor !== t.key) {
@@ -1185,11 +1198,13 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     if (rvFor !== t.key || !x.files.length) rvView = 'receipt'
     if (rvView === 'diff') readChanges(t, x.patch)
     scroll.classList.toggle('diffing', rvView === 'diff')
-    morph(scroll, rvView === 'diff' ? rvDiffHTML(t, x, rvDiff?.key === t.key ? rvDiff.got : null, { agentOf: rowAgent, at, shut: rvDiff?.shut }) : rvReceiptHTML(t, x, { agentOf: rowAgent, at, open: openParts, expanded, skills: skillsUsed(t) }))
+    const card = merges.card(t)
+    const resolutionOnly = t.merge?.reason === 'resolution'
+    morph(scroll, line + card + (resolutionOnly ? '' : rvView === 'diff' ? rvDiffHTML(t, x, rvDiff?.key === t.key ? rvDiff.got : null, { agentOf: rowAgent, at, shut: rvDiff?.shut }) : rvReceiptHTML(t, x, { agentOf: rowAgent, at, open: openParts, expanded, skills: skillsUsed(t) })))
     fxLoadTiles(scroll)
     // what you were writing stays through a redraw; another task starts with an empty box, at its top
     const typed = rvFor === t.key ? (bar.querySelector('[data-rv-note]')?.value ?? '') : ''
-    morph(bar, rvBarHTML(t, x, livePull(t)))
+    morph(bar, merges.strip(t) + rvBarHTML(t, x, livePull(t)))
     const box = bar.querySelector('[data-rv-note]')
     if (box && box.value !== typed) (box.value = typed), fit(box)
     if (rvFor !== t.key) scroll.scrollTop = 0
@@ -1288,7 +1303,11 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     if (k === 'd' && t && reviewData(t).files.length) return void (e.preventDefault(), rvView === 'diff' ? showReceipt() : showDiff())
     if (k === 'j' || e.key === 'ArrowDown') return void (e.preventDefault(), stepReview(1))
     if (k === 'k' || e.key === 'ArrowUp') return void (e.preventDefault(), stepReview(-1))
-    if ((k === 'a' || k === 's') && livePull(t) && t.status === 'check') return void (e.preventDefault(), openPulls(t))
+    if (k === 'a' && livePull(t) && t.status === 'check') {
+      e.preventDefault()
+      if (!e.repeat) rv.querySelector('[data-mg=accept]')?.click()
+      return
+    }
     if (k === 'a' && t?.status === 'check') return void (e.preventDefault(), acceptReview(t, rv.querySelector('[data-rv=accept]')))
     if (k === 's' && t?.status === 'check') return void (e.preventDefault(), rv.querySelector('[data-rv-note]')?.focus())
   }
@@ -1356,7 +1375,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
       rvView = 'receipt'
       return openReview(key, { sendBack })
     }
-    if (!panel && livePull(t)) return openPulls(t)
+    if (!panel && livePull(t) && t.status !== 'check') return openPulls(t)
     // (one the review doesn't list, an older landed task, a duplicate, one the filters leave out, opens in the panel too)
     if (!panel && [...reviewQueue(), ...landedList()].some((t) => t.key === String(key))) return openReview(key, { sendBack })
     selected = key

@@ -18,6 +18,7 @@ import { Schedules, inRepo } from './schedules.js'
 import { Memory, memoryPrompt, memoryNews, textsOf, keptBy } from './memory.js'
 import { addSpan, addStep, addFile, clearGitFiles, addCheck, addShare, addHelper, renameWho, inFolder, isCheck } from './tasktime.js'
 import { reviewTicket, readReviewPull } from './taskreview.js'
+import { recoverMerges } from './merges.js'
 import { Pulls } from './pulls.js'
 import { Changes } from './changes.js'
 import { SOURCES, NAME as SKILL_NAME, listSkills, resolveSkills, readSkill, pluginFor, skillsIndex, sourceDirs, addSkill, removeSkill } from './skills.js'
@@ -280,6 +281,7 @@ export class Hub extends EventEmitter {
     this.turnedAway = new Set() // "who:file" told this turn that a file is taken, so the chat says it once
     this.saving = Promise.resolve() // feed.jsonl appends, one after another (an answer must land after its card)
     this.tickets = new Tickets(this.at('tickets.json'))
+    recoverMerges(this.tickets)
     // what each task changed, for its review (core/changes.js): kept as long as the task is on the board
     this.changes = new Changes(this.at('changes'))
     this.changes.sweep(this.tickets.all.map((t) => t.id))
@@ -323,6 +325,7 @@ export class Hub extends EventEmitter {
   dispose() {
     this.cfg.off('change', this.onConfig)
     this.cfg.off('problem', this.onProblem)
+    this.pulls?.merges.dispose()
     this.runner.dispose?.()
     clearInterval(this.stallTimer)
     clearInterval(this.threadTimer)
@@ -5125,7 +5128,8 @@ export class Hub extends EventEmitter {
   repository(ws, op, arg) {
     if (ws !== this.ws) throw new Error('The workspace changed. Open Tasks again.')
     this.pulls ??= new Pulls(this)
-    if (['comments', 'changes', 'image'].includes(op)) return this.pulls.action(op, arg)
+    if (['comments', 'changes', 'image', 'undo', 'resolution', 'method', 'later'].includes(op) ||
+        op === 'merge' && (!this.pullsPending || this.pullsRefreshing)) return this.pulls.action(op, arg)
     if (this.pullsPending) {
       if (op === 'refresh' && this.pullsRefreshing) return this.pullsPending
       throw new Error('A repository action is in progress. Try again in a moment.')

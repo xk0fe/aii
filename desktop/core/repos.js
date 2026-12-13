@@ -5,11 +5,19 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-function run(bin, args, { cwd, body } = {}) {
+function run(bin, args, { cwd, body, token, localAuth } = {}) {
   return new Promise((resolve, reject) => {
+    const env = { ...process.env, GH_PROMPT_DISABLED: '1', GIT_OPTIONAL_LOCKS: '0' }
+    if (localAuth || token) {
+      delete env.GITHUB_TOKEN
+      delete env.GH_TOKEN
+      delete env.GH_DEBUG
+      env.GH_HOST = 'github.com'
+      if (token) env.GH_TOKEN = token
+    }
     const child = execFile(bin, args, {
       cwd, timeout: 45000, maxBuffer: 32 * 1024 ** 2, windowsHide: true,
-      encoding: 'buffer', env: { ...process.env, GH_PROMPT_DISABLED: '1', GIT_OPTIONAL_LOCKS: '0' },
+      encoding: 'buffer', env,
     }, (err, out, stderr) => {
       if (!err) return resolve(out.toString('utf8').trim())
       if (err.code === 'ENOENT') return reject(new Error(`Install ${bin} and run ${bin} auth login.`))
@@ -73,21 +81,37 @@ export async function repositories(folder, others) {
 const OPEN = `query($owner:String!, $name:String!, $endCursor:String) {
   viewer { login }
   repository(owner:$owner, name:$name) {
+    squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed
     pullRequests(states:[OPEN], first:50, after:$endCursor, orderBy:{field:CREATED_AT,direction:ASC}) {
       nodes { number title body headRefName headRefOid baseRefName isCrossRepository author { login }
         updatedAt additions deletions changedFiles isDraft mergeable mergeStateStatus reviewDecision
-        commits(last:1) { nodes { commit { statusCheckRollup { state } } } }
+        commits(last:1) { nodes { commit { statusCheckRollup { state contexts(first:50) { nodes {
+          ... on CheckRun { name status conclusion }
+          ... on StatusContext { context state }
+        } } } } } }
       }
       pageInfo { hasNextPage endCursor }
     }
   }
 }`
 
+export function checkNames(rows = []) {
+  const failed = [], running = []
+  for (const r of rows) {
+    const result = r.conclusion || r.state
+    if (['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(result)) continue
+    const pending = !result || ['PENDING', 'EXPECTED'].includes(result)
+    ;(pending ? running : failed).push(r.name || r.context || 'CI')
+  }
+  return { failed, running }
+}
+
 export function github(p) {
   const checks = p.commits?.nodes[0]?.commit.statusCheckRollup?.state
   return {
     number: p.number, title: p.title, body: p.body || '', author: p.author?.login, updated: Date.parse(p.updatedAt),
     branch: p.headRefName, base: p.baseRefName, sha: p.headRefOid, fork: p.isCrossRepository,
+    ...checkNames(p.commits?.nodes[0]?.commit.statusCheckRollup?.contexts?.nodes),
     added: p.additions, removed: p.deletions, files: p.changedFiles,
     draft: p.isDraft, conflict: p.mergeable === 'CONFLICTING' || p.mergeStateStatus === 'DIRTY',
     blocked: ['BLOCKED', 'BEHIND'].includes(p.mergeStateStatus), review: p.reviewDecision,
@@ -141,7 +165,10 @@ export class Forge {
     if (pages.at(-1)?.data?.repository?.pullRequests?.pageInfo?.hasNextPage !== false || pages.some((p) => p.errors)) throw new Error('Could not read all pull requests.')
     // The identity that actually read these pages, including a gh account override.
     this.viewer = pages[0].data.viewer?.login
-    return pages.flatMap((p) => p.data.repository.pullRequests.nodes.map(github))
+    return pages.flatMap(({ data: { repository: r } }) => {
+      const methods = [r.squashMergeAllowed && 'squash', r.mergeCommitAllowed && 'merge', r.rebaseMergeAllowed && 'rebase'].filter(Boolean)
+      return r.pullRequests.nodes.map((p) => ({ ...github(p), methods }))
+    })
   }
 
   async login() {
@@ -185,11 +212,67 @@ export class Forge {
     await this.api(this.lab ? `${this.pulls}/${p.number}/notes` : `${this.root}/issues/${p.number}/comments`, 'POST', { body: text })
   }
 
-  async merge(p) {
+  // A scoped adapter keeps credentials out of the inbox, config, command line and error details.
+  async writer(preferred) {
+    if (this.lab) return { forge: this, account: await this.login() }
+    const host = ['--hostname', 'github.com']
+    const auth = (...args) => this.exec('gh', ['auth', ...args, ...host], { localAuth: true })
+    const rows = JSON.parse(await auth('status', '--json', 'hosts', '--jq', '[.hosts["github.com"][]? | {login,active}]'))
+    const tried = [...new Set([preferred, ...rows.sort((a, b) => Number(b.active) - Number(a.active)).map((x) => x.login)].filter(Boolean))]
+    let network
+    const read = []
+    for (const account of tried) {
+      const token = await auth('token', '--user', account).catch(() => '')
+      if (!token) continue
+      const forge = new Forge(this.repo, async (bin, args, opts) => {
+        try {
+          return await this.exec(bin, args, { ...opts, token })
+        } catch (err) {
+          throw new Error(err.message.replaceAll(token, '[redacted]'))
+        }
+      })
+      try {
+        const repo = await forge.api(forge.root)
+        if (repo.permissions?.push) return { forge, account }
+        read.push(account)
+      } catch (err) {
+        if (!/HTTP (401|403|404)\b/.test(err.message)) network = err
+      }
+    }
+    if (network) throw network
+    return { tried, read }
+  }
+
+  async status(p) {
+    if (this.lab) return gitlab(await this.verify(p))
+    const fields = 'state,headRefOid,baseRefName,baseRefOid,mergeable,mergeStateStatus,reviewDecision,isDraft,statusCheckRollup,mergeCommit'
+    const info = JSON.parse(await this.exec('gh', ['pr', 'view', String(p.number), '--repo', this.repo.name, '--json', fields]))
+    const names = checkNames(info.statusCheckRollup)
+    return {
+      ...names, sha: info.headRefOid, base: info.baseRefName, baseSha: info.baseRefOid,
+      draft: info.isDraft, conflict: info.mergeable === 'CONFLICTING' || info.mergeStateStatus === 'DIRTY',
+      behind: info.mergeStateStatus === 'BEHIND', review: info.reviewDecision, state: info.state,
+      commit: info.mergeCommit?.oid, checks: names.failed.length ? 'failed' : names.running.length ? 'pending' : '',
+    }
+  }
+
+  async ready(p) {
+    await this.verify(p)
+    await this.exec('gh', ['pr', 'ready', String(p.number), '--repo', this.repo.name])
+  }
+
+  async update(p) {
+    // Same operation as pr update-branch, with an explicit precondition on the reviewed revision.
+    await this.api(`${this.pulls}/${p.number}/update-branch`, 'PUT', { expected_head_sha: p.sha })
+  }
+
+  async merge(p, method = 'squash') {
     const now = await this.verify(p)
     if (now.draft || now.has_conflicts || now.mergeable === false) throw new Error('This request cannot be merged. Refresh to see what changed.')
-    const result = await this.api(`${this.pulls}/${p.number}/merge`, 'PUT', this.lab ? { sha: p.sha, squash: true } : { sha: p.sha, merge_method: 'squash' })
+    const result = await this.api(`${this.pulls}/${p.number}/merge`, 'PUT', this.lab ? { sha: p.sha, squash: true } : { sha: p.sha, merge_method: method })
     if (this.lab ? result.state !== 'merged' : !result.merged) throw new Error(result.message || 'Merge has not been confirmed. Refresh to check its status.')
+    // GitHub applies the repository's delete_branch_on_merge policy on the server.
+    return result.sha ?? result.merge_commit_sha
   }
 }
 

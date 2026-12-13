@@ -39,6 +39,12 @@ contextBridge.exposeInMainWorld('clique', {
   looking: (view) => ipcRenderer.send('looking', view),
   onState: listen('state'),
   onPty: listen('pty'),
+  githubLogin: (action, data) => ipcRenderer.send('github-login', action, data),
+  onGithubTerminal: (fn) => {
+    const receive = (_e, ...args) => fn(...args)
+    ipcRenderer.on('github-terminal', receive)
+    return () => ipcRenderer.off('github-terminal', receive)
+  },
   onFocus: listen('focus'),
   onToggle: listen('toggle'),
   onImport: listen('import'),
