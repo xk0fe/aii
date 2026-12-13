@@ -391,6 +391,13 @@ const keepAwake = awake.check
 const stateNow = (snapshot = clique.snapshot()) => ({
   ...withSetup(snapshot, clique.config.data, setup.status),
   vibe: vibeState(clique, snapshot),
+  // Only the desktop needs to resolve explicit @handles in another workspace.
+  mentionAgents: [...clique.hubs.values()].flatMap((h) => h === clique.screen ? [] :
+    [...h.agents.values()].filter((a) => !a.cloneOf && !a.system).map((a) => ({
+      workspaceId: h.ws, workspaceName: h.space.name, name: a.name, area: a.area, avatar: a.avatar,
+      provider: h.providerOf(a)?.id ?? a.provider, model: a.model, effort: a.effort, on: !a.off,
+      status: h.parked && !a.off ? 'parked' : a.status, activity: a.activity, since: a.since,
+    }))),
   notify: notifyState(),
   awake: awakeState(awake.decision, { enabled: clique.config.data.keepAwake !== false, pc: MAC ? 'Mac' : 'PC', battery: onBattery }),
   // chat: where the floating chat lives ('sticky' | 'mouse'), the shortcuts that reach it, and whether the pill is the
@@ -873,6 +880,11 @@ const actions = {
   // You've seen agents' replies up to then: { name: ts }. Unread badges count what's newer.
   read: (seen, ws) => (clique.hubs.get(ws) ?? clique.here).read(seen),
   update: (names, patch) => clique.update(names, patch),
+  enableMention: (ws, name) => {
+    const hub = clique.hubs.get(ws)
+    if (!hub?.agents.has(name)) throw new Error('This agent is no longer in that workspace.')
+    return hub.update(name, { off: false })
+  },
   draftPrompt: (agent) => clique.draftPrompt(agent),
   addAgent: (fields) => clique.addAgent(fields),
   // everywhere: one of your shared agents, out of every workspace and off your roster

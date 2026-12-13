@@ -350,8 +350,13 @@ function renderVibe(next) {
   $('.vb-float').hidden = !on
   vibeChat.render(next)
 }
+const renderMentions = mountAgentMentions((args) => {
+  if (args.action === 'message' && !args.ws && !vibeOn(state)) return talkTo(args.name)
+  return clique.call('dashboard', 'mention:' + JSON.stringify(args))
+})
 live((next) => {
   state = next
+  renderMentions(state)
   const on = state.agents.filter((a) => a.on)
   const working = on.filter((a) => a.status === 'working').length
   document.body.classList.toggle('busy', working > 0)

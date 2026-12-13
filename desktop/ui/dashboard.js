@@ -310,7 +310,7 @@ function dmHead(a) {
   const helpers = runningSubs(a).length
   const tip = [a.area, upFirst(statusText(a)), brainLabel(a, state.providers), a.yolo && 'YOLO: skips every permission prompt', clones.length ? plural(clones.length, 'clone') : helpers ? plural(helpers, 'helper') : ''].filter(Boolean).join('\n')
   const canDock = family(a.name).length > 0 || a.status === 'resting'
-  return [headTitle({ glyph: avatarHTML(a, { size: 28 }), title: `<span title="${esc(tip)}">${nameHTML({ ...a, cloneOf: null })}</span>`, sub: esc(a.on ? a.area ?? '' : 'Off') }),
+  return [headTitle({ glyph: avatarHTML(a, { size: 28 }), title: `<span title="${esc(tip)}">${nameHTML({ ...a, cloneOf: null })}</span>`, sub: mentionText(a.on ? a.area ?? '' : 'Off') }),
     `<button class="btn" data-head="terminal" aria-pressed="${docked()}" ${canDock ? '' : 'disabled'} title="${canDock ? (docked() ? 'Put its terminal away' : 'Show its terminal beside the conversation') : `${esc(a.seed ?? a.name)} is off: no terminal`}">${ICONS.terminal}<span>Terminal</span></button>
       <button class="btn" data-head="profile" title="Its brain, YOLO, folder, rules, instructions and look">${ICONS.edit}<span>Profile</span></button>
       <button class="icon" data-head="menu" title="On and off, a new conversation, moving it" aria-label="More" aria-haspopup="menu">${ICONS.more}</button>`]
@@ -1569,7 +1569,7 @@ async function switchTo(id) {
       oops(`Couldn't switch to ${list[to]?.name ?? 'that workspace'}`, err)
     }
   }
-  slide(to < from ? -1 : 1, go)
+  return slide(to < from ? -1 : 1, go)
 }
 // A workspace the sheet just made: already on screen in CLIque, now here too.
 function switched(next) {
@@ -1586,7 +1586,7 @@ function slide(dir, update) {
   html.style.setProperty('--ws-dir', dir)
   html.classList.add('ws-switching')
   sliding++
-  document.startViewTransition(update).finished.finally(() => --sliding || html.classList.remove('ws-switching'))
+  return document.startViewTransition(update).finished.finally(() => --sliding || html.classList.remove('ws-switching'))
 }
 
 // What's on screen belongs to one workspace: switching closes what was open in the last one, and its terminals go
@@ -2033,7 +2033,37 @@ function addAgent() {
   collection.create()
 }
 
+async function mentionAction({ action, name, ws, key }) {
+  if (ws && ws !== state.workspace?.id) {
+    const from = state.workspace
+    await switchTo(ws)
+    if (state.workspace?.id !== ws) return
+    document.querySelector('.mention-back')?.remove()
+    const note = document.createElement('div')
+    note.className = 'mention-back'
+    note.innerHTML = `Now in ${esc(state.workspace.name)} · <button class="link">Back to ${esc(from.name)}</button>`
+    note.querySelector('button').onclick = () => { note.remove(); switchTo(from.id) }
+    document.body.append(note)
+    setTimeout(() => note.remove(), 4000)
+  }
+  if (vibeOn(state)) {
+    if (action === 'terminal') return vibe.open('watch', null, [name])
+    if (action === 'answer') return vibe.focusDecision(name)
+    if (action === 'task') return vibe.open('full', null, key)
+    await vibe.open(action === 'profile' ? 'clique' : 'chat')
+  }
+  if (action === 'profile') return edit(name)
+  if (action === 'answer') return answerTile(name)
+  if (action === 'task') return openTask(key)
+  if (action === 'terminal') return select(name)
+  openDM(name)
+  composer.focus()
+}
+
+const renderMentions = mountAgentMentions(mentionAction)
 function handleFocus(arg) {
+  if (arg?.startsWith('mention:')) return mentionAction(JSON.parse(arg.slice(8))).catch((e) => notify(e.message, { warn: true }))
+
   if (vibeOn(state) && arg === ':needs') return vibe.focusDecision()
   if (vibeOn(state) && arg && !arg.includes(':')) return vibe.focusDecision(arg)
   if (vibeOn(state) && arg?.startsWith('vibe:')) {
@@ -2083,6 +2113,7 @@ const vibe = mountVibeDashboard()
 const ready = live((next) => {
   workspaceChanged(next)
   state = next
+  renderMentions(state)
   syncChannel()
   workspaces.render(state)
   drawComputers(state)

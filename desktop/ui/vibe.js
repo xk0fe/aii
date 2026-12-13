@@ -118,7 +118,7 @@ function vibePlan(row, collapsed) {
               ? `After ${vibeName(team[i - 1].name)}`
               : 'Queued'
       const label = (step.text || '').replace(/^task #\d+\s*[:.,-]?\s*/i, '') || step.task.stepTitle || step.task.summary || step.task.title
-      return `<li>${vibeFace(a)}<span>${esc(label)}<small>${esc(vibeName(a.name))}${working && a.activity ? ' · ' + esc(activityWords(a.activity)) : ''}</small></span><small class="${working ? 'vb-working' : ''}">${esc(what)}</small></li>`
+      return `<li>${vibeFace(a)}<span>${mentionText(label)}<small>${esc(vibeName(a.name))}${working && a.activity ? ' · ' + esc(activityWords(a.activity)) : ''}</small></span><small class="${working ? 'vb-working' : ''}">${esc(what)}</small></li>`
     })
     .join('')
   return `<section class="vb-card vb-plan" aria-label="${title}"><button data-v="collapse" aria-expanded="true"><b>${title}</b><small>${elapsed}</small></button><ul>${steps}</ul>
@@ -139,10 +139,10 @@ function vibeQuestion(row, draft) {
   const head = `<div class="vb-by">${vibeFace(a)} <b>${name} ${title}</b> · ${spanWords(Date.now() - row.ts)}</div>`
   if (row.type === 'terminal') return `<section class="vb-card">${head}<button class="btn" data-v="watch">Watch the work</button></section>`
   if (e.held)
-    return `<section class="vb-card">${head}<p>Send to ${esc(vibeName(e.to))}?</p>${md(e.text)}<footer><button class="btn" data-v="drop">Deny</button><button class="btn primary" data-v="approve">Allow</button></footer></section>`
+    return `<section class="vb-card">${head}<p>Send to ${esc(vibeName(e.to))}?</p>${md(e.text, e.id)}<footer><button class="btn" data-v="drop">Deny</button><button class="btn primary" data-v="approve">Allow</button></footer></section>`
   if (e.answer && offer) return `<div class="vb-line">${esc(e.answer.failed || (e.answer.allow ? 'Workspace approved' : 'Just this once'))}</div>`
   return `<section class="vb-card vb-question" tabindex="0" aria-label="${name} ${title}">${e.answer ? '' : head}
-    ${!e.answer && q.type === 'permission' && q.say ? `<strong>${esc(q.say)}</strong>` : ''}
+    ${!e.answer && q.type === 'permission' && q.say ? `<strong>${mentionText(q.say)}</strong>` : ''}
     ${askCard({ ...e, id: esc(key) }, draft, { queue: true })}</section>`
 }
 
@@ -168,8 +168,8 @@ function vibeResult(row, presence, pulls, editing) {
     ? '<button class="btn primary" data-v="pull">Review request</button>'
     : '<button class="btn primary" data-v="accept">Accept</button><button class="btn" data-v="back">Send back</button>'
   return `<section class="vb-card vb-result rv-result" aria-label="${esc(rvTitle(t))}" tabindex="0">
-    <div class="vb-result-head">${vibeFaces(team)}<b>${esc(rvTitle(t))}</b><small>${row.pending ? 'Ready to review' : 'Landed'}</small></div>
-    ${line ? `<p><b>Done:</b> ${esc(line)}</p>` : ''}
+    <div class="vb-result-head">${vibeFaces(team)}<b>${mentionText(rvTitle(t))}</b><small>${row.pending ? 'Ready to review' : 'Landed'}</small></div>
+    ${line ? `<p><b>Done:</b> ${line}</p>` : ''}
     ${files.length ? filesHTML({ id: key, files, tiles: 138 }) : ''}
     <div class="vb-facts">${pulls.map(rvChip).join('')}${summary ? `<span>${summary}</span>` : t.checked ? `<span>${esc(t.reviewText?.checked || t.checked)}</span>` : ''}${x.worked ? `<span>Worked ${tookText(x.worked)}</span>` : ''}</div>
     ${t.unchecked ? `<small>Not checked: ${esc(t.reviewText?.unchecked || t.unchecked)}</small>` : ''}
@@ -249,9 +249,9 @@ function mountVibe(root, host) {
       return `<div class="vb-line">${e.memory ? ICONS.brain : ICONS.check} ${esc(text)}${undo ? `<button data-v="${undo}">Undo</button>` : ''}</div>`
     }
     const files = filesHTML({ id: key, files: [...fxOwn(e.images ?? []), ...(e.files ?? [])] })
-    if (type === 'msg') return `<div class="vb-user"><div>${esc(e.text)}</div>${files}</div>`
+    if (type === 'msg') return `<div class="vb-user"><div>${mentionText(e.text)}</div>${files}</div>`
     const a = vibeAgent(p, e.from)
-    return `<div class="vb-reply">${vibeFace(a, 30)}<div>${a.system ? '' : `<b>${esc(vibeName(a.name))}</b>`}<div class="vb-text">${md(e.text)}</div>${files}</div></div>`
+    return `<div class="vb-reply">${vibeFace(a, 30)}<div>${a.system ? '' : `<b>${esc(vibeName(a.name))}</b>`}<div class="vb-text">${md(e.text, e.id)}</div>${files}</div></div>`
   }
   const visible = new IntersectionObserver(
     (entries) => {

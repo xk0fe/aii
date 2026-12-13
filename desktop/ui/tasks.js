@@ -654,12 +654,12 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
       ? `<div class="tk-shots">${shots.map((p) => `<img src="${fileURL(p)}" alt="" draggable="false">`).join('')}${rest ? `<span title="${esc(t.images.filter((p) => !shots.includes(p)).map(attachedName).join(', '))}">${shots.length ? `+${rest}` : `${ICONS.doc}${rest}`}</span>` : ''}</div>`
       : ''
     const review = t.status === 'check'
-    const summary = review && t.fix ? `<p class="tk-summary">${esc(snippet(t.fix))}</p>` : ''
+    const summary = review && t.fix ? `<p class="tk-summary">${mentionSummary(t.fix, snippet(t.fix))}</p>` : ''
     const verdict = `<div class="tk-verdict"><button class="btn" data-act="sendBack" title="Tell @${esc(t.fixer ?? 'them')} what's ${t.kind === 'bug' ? 'still broken' : 'missing'}">Send back</button><button class="btn brand-btn" data-act="accept" title="It's done">Accept</button></div>`
     return `<article class="tc st-${t.status} kind-${t.kind}${isUrgent(t) ? ' urgent' : ''}${selected === t.key ? ' sel' : ''}${picked.has(t.key) ? ' picked' : ''}" data-name="${esc(t.key)}" draggable="true">
       <span class="pick tc-check" data-pick title="${picked.has(t.key) ? 'Let go' : 'Pick'} (${keys('⌘-click')})">${ICONS.check}</span>
       <div class="tc-top">${KIND_ICON[t.kind]}<span class="tk-id">#${t.id}</span>${t.home ? `<span class="tk-home" title="On ${esc(t.homeName)}">${esc(t.homeName)}</span>` : ''}${t.dupOf ? `<span class="tk-home">same as #${t.dupOf}</span>` : ''}${isUrgent(t) ? urgentHTML : ''}</div>
-      <div class="tc-title">${esc(t.title)}</div>
+      <div class="tc-title">${mentionText(t.title)}</div>
       ${sourceLabel(t)}${pics}${summary}
       ${review && livePull(t) ? '<button class="btn sm" data-act="pull">Review request</button>' : review ? verdict : `<div class="tc-foot">${footHTML(t)}</div>`}
     </article>`
@@ -679,7 +679,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     return `<div class="tr st-${t.status}${selected === t.key ? ' sel' : ''}${picked.has(t.key) ? ' picked' : ''}" data-name="${esc(t.key)}" draggable="true">
       ${lead}
       <span class="tk-id">#${t.id}</span>
-      <span class="tr-title">${sourceLabel(t)}<span class="tr-name" title="${esc(t.title)}">${esc(t.title)}</span>${isUrgent(t) ? urgentHTML : ''}${t.home ? `<span class="tk-home">${esc(t.homeName)}</span>` : ''}${t.images.length ? `<span class="tr-pics" title="${t.images.length} ${t.images.every(isPicture) ? 'screenshot' : 'attachment'}${t.images.length > 1 ? 's' : ''}">${t.images.some(isPicture) ? PICTURE : ICONS.doc}${t.images.length}</span>` : ''}</span>
+      <span class="tr-title">${sourceLabel(t)}<span class="tr-name" title="${esc(t.title)}">${mentionText(t.title)}</span>${isUrgent(t) ? urgentHTML : ''}${t.home ? `<span class="tk-home">${esc(t.homeName)}</span>` : ''}${t.images.length ? `<span class="tr-pics" title="${t.images.length} ${t.images.every(isPicture) ? 'screenshot' : 'attachment'}${t.images.length > 1 ? 's' : ''}">${t.images.some(isPicture) ? PICTURE : ICONS.doc}${t.images.length}</span>` : ''}</span>
       <span class="tr-right">${right}</span>
       ${ownerHTML(t)}
       <span class="tk-age" title="${esc(new Date(t.updated).toLocaleString())}">${esc(ago(t.updated))}</span>

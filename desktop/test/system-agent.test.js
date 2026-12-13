@@ -55,6 +55,17 @@ afterEach(async () => {
 after(() => fs.rmSync(process.env.CLIQUE_HOME, { recursive: true, force: true, maxRetries: 10 }))
 const saved = () => JSON.parse(fs.readFileSync(CONFIG, 'utf8'))
 
+test('mention preferences survive a reload for Q and a teammate', () => {
+  const hub = hubWith()
+  hub.update('q', { mention: 'at' })
+  hub.update('iris', { mention: 'always' })
+  assert.throws(() => hub.update('iris', { mention: 'unknown' }), /mention/)
+  const next = hubWith(saved())
+  assert.deepEqual(next.snapshot().agents.map((a) => a.mention), ['at', 'always', undefined])
+  next.update('iris', { mention: '' })
+  assert.equal(next.snapshot().agents.find((a) => a.name === 'iris').mention, undefined)
+})
+
 test('every workspace has Q, first, with no entry on your roster', () => {
   const hub = hubWith()
   const names = hub.snapshot().agents.map((a) => a.name)

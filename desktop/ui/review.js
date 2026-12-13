@@ -112,7 +112,7 @@ function rvHeadHTML(t, x, { agentOf, at = null, view = 'receipt' } = {}) {
   const state = x?.question ? 'Has a question' : t.status === 'check' ? `To review${at && at.count ? ` · ${at.index + 1} of ${at.count}` : ''}` : t.status === 'done' ? 'Landed' : 'Under way'
   return `<header class="rv-head">
       <div class="rv-crumb">${KIND_ICON[t.kind]}<span>${KIND_LABEL[t.kind]} · #${t.id}${t.home ? ` · on ${esc(t.homeName)}` : ''}</span><span class="rv-state st-${t.status}">${state}</span><span class="grow"></span><button class="btn sm" data-rv="details" title="Its description, notes and history">Details</button></div>
-      <h2 class="rv-title">${esc(t.short || t.title)}</h2>
+      <h2 class="rv-title">${mentionText(t.short || t.title)}</h2>
       ${rvWhoHTML(t, x, agentOf)}
       ${rvTabsHTML(x, view)}
     </header>`
@@ -185,7 +185,8 @@ function rvReport(text) {
   const clean = (text || '').replace(/(?:\[[^\]\n]*\]\()?https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\)?(?: is open for review\.?)?/gi, '').trim()
   const first = clean.match(/^[\s\S]*?(?:[.!?](?=\s|$)|\n|$)/)?.[0] ?? ''
   const line = first.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`#]/g, '').replace(/^[-\s]+|^Done(?: again)?:\s*/i, '').trim()
-  return { line: line.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()), rest: clean.slice(first.length).trim() }
+  const lead = first.replace(/^[-\s]+|^Done(?: again)?:\s*/i, '')
+  return { line: mentionSummary(lead, line.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())), rest: clean.slice(first.length).trim() }
 }
 
 function rvChangesCount(a, d) {
@@ -205,7 +206,7 @@ function rvResult(t, x, open, files) {
   const lead = x.question ? 'Has a question' : busy ? 'Working on it' : x?.rounds ? 'Done again' : 'Done'
   const details = line && (rest || (!busy && t.unchecked))
   return `<section class="rv-sec rv-result"><h5 class="section-label">Result</h5>
-    <p class="rv-lead${!line && !busy ? ' muted' : ''}">${line ? `<strong>${lead}:</strong> ${esc(line)}` : busy ? 'Working on it.' : 'No report was written.'}</p>
+    <p class="rv-lead${!line && !busy ? ' muted' : ''}">${line ? `<strong>${lead}:</strong> ${line}` : busy ? 'Working on it.' : 'No report was written.'}</p>
     ${x.pulls.length ? `<div class="rv-chips">${x.pulls.map(rvChip).join('')}</div>` : ''}
     ${rvGallery(t, files)}
     ${details ? `${rvToggle('report', open, 'Show details', 'Hide details')}

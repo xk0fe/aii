@@ -64,8 +64,8 @@ test('a quoted table reads as words, not pipes', () => {
   assert.equal(snippet('| A | B |\n|---|---|\n| 1 | 2 |'), 'A B 1 2')
 })
 
-test('@mentions are marked the way the hub reads them: not emails, packages, possessives or code', () => {
-  assert.match(md('@ada fix it, then @iris@workstation.'), /<span class="mention" data-m="ada">@ada<\/span> fix it, then <span class="mention" data-m="iris@workstation">@iris@workstation<\/span>\./)
+test('without a roster, Markdown leaves unknown handles alone', () => {
+  assert.equal(md('@ada fix it, then @iris@workstation.'), '<p>@ada fix it, then @iris@workstation.</p>')
   for (const text of ["@ada's branch", 'mail a@b.com', 'bump @types/node', 'run `@nobody`', 'ask @you']) assert.doesNotMatch(md(text), /class="mention"/, text)
 })
 
