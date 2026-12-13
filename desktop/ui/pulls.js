@@ -183,7 +183,8 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     const mineCount = data?.items.filter((p) => (!project.value || p.repo === project.value) && authoredByMe(p)).length
     mineButton.querySelector('b').textContent = known.length ? mineCount : '–'
     mineButton.querySelector('span').textContent = known.map((h) => '@' + data.viewers[h]).join(' · ')
-    mineButton.title = known.length ? 'Requests authored by ' + accounts.join(' or ') : 'Mine needs a signed-in account'
+    const switchHint = !mineCount && known.includes('github.com') ? 'For another GitHub account, run gh auth switch and refresh.' : ''
+    mineButton.title = known.length ? ['Requests authored by ' + accounts.join(' or '), switchHint].filter(Boolean).join('. ') : 'Mine needs a signed-in account'
     mineButton.setAttribute('aria-label', known.length ? `Mine (${mineCount}). ${mineButton.title}` : mineButton.title)
     const issues = [...(data?.issues ?? [])]
     for (const host of hosts) {
@@ -191,7 +192,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
       issues.push(`Mine is unavailable for ${host}. Check ${host === 'github.com' ? 'gh' : 'glab'} auth status, then refresh.`)
     }
     morph($('.pr-issues'), issues.map((x) => `<div>${esc(x)}</div>`).join(''))
-    return mineCount
+    return { mineCount, switchHint }
   }
 
   function draw() {
@@ -220,16 +221,16 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     $('[data-kind=branch] i').textContent = (data?.items.length ?? 0) - total
     segmented($('.pr-tabs'), (el) => el.dataset.kind === kind)
     status.hidden = kind === 'branch'
-    const mineCount = drawAuthors(hosts, known)
+    const { mineCount, switchHint } = drawAuthors(hosts, known)
     morph($('.pr-queue'), rows.map(row).join(''))
     root.classList.toggle('empty', !p)
     more.classList.toggle('no-request-actions', !p?.url && !p?.ticket)
     if (!p) {
       const empty = pending ? 'Reading repositories…' : wanted ? 'This item is outside the current queue' : !data?.repos.length ? 'No repositories to show'
-        : mineActive && !mineCount ? 'No open requests by you'
+        : mineActive && !mineCount ? 'No open requests by ' + known.map((h) => '@' + esc(data.viewers[h])).join(' or ')
         : input.value || status.value && kind === 'pull' || project.value ? 'Nothing matches' : kind === 'pull' ? 'No open requests' : 'No local feature branches'
       const hint = wanted ? 'Refresh the repositories or open the linked task for its history.' : !data?.repos.length ? 'Use a workspace folder or agent folder with a Git repository.'
-        : mineActive ? 'Turn off Mine to include other authors.'
+        : mineActive ? ['Turn off Mine to include other authors.', switchHint].filter(Boolean).join(' ')
         : kind === 'pull' ? 'Review requests from GitHub and GitLab here. You can also track a local branch.' : 'Local branches outside the default branch appear here until they have an open request.'
       loaded = null
       morph($('.pr-head'), `<div class="empty-state small">${PULL_ICON}<b>${empty}</b>${pending ? '' : `<span>${hint}</span>`}${wanted && !pending ? '<button class="btn" data-pr="missing">Open task</button><button class="btn" data-pr="all">Show queue</button>' : ''}</div>`)

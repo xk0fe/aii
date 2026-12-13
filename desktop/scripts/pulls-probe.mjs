@@ -152,7 +152,7 @@ app.whenReady().then(async () => {
     await js('window.viewerLogin = "other"')
     await click('[data-pr=refresh]')
     assert.deepEqual(await authorView(), ['true', '0', 0])
-    assert.match(await js("return q('.pr-head').textContent"), /No open requests by you/)
+    assert.match(await js("return q('.pr-head').textContent"), /No open requests by @other.*gh auth switch/)
     await js('window.viewerLogin = null')
     await click('[data-pr=refresh]')
     assert.deepEqual(await authorView(), ['false', '–', 100])
