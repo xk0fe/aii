@@ -26,6 +26,7 @@ export class Pulls {
     const repos = await this.discover(folder, others)
     const items = new Map()
     const issues = []
+    const viewers = new Map()
     let incomplete = false
     const successful = new Map()
     for (const repo of repos) {
@@ -41,6 +42,9 @@ export class Pulls {
       } else issues.push(`${repo.name} · Local branches only. Connect a GitHub.com or GitLab.com origin to review requests.`)
       const heads = new Set()
       if (pulls) {
+        // Identity is optional. A missing login must never discard a complete
+        // list, or change which tickets are reconciled with the provider.
+        if (!viewers.has(repo.host)) viewers.set(repo.host, await forge.login().catch(() => null))
         const open = new Set()
         for (const p of pulls) {
           if (!p.fork) heads.add(p.branch)
@@ -74,7 +78,11 @@ export class Pulls {
     })
     this.items = items
     hub.changed()
-    return { issues, incomplete, repos: repos.map((r) => ({ id: r.id, name: r.name })), items: [...items.values()].map((p) => this.view(p)) }
+    return {
+      issues, incomplete, viewers: Object.fromEntries(viewers),
+      repos: repos.map((r) => ({ id: r.id, name: r.name, host: r.host })),
+      items: [...items.values()].map((p) => this.view(p)),
+    }
   }
 
   view({ repo, forge, ...p }) {

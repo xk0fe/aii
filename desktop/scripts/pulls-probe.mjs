@@ -29,7 +29,7 @@ function setup() {
       title, branch, number, base: 'main', repo, project: 'shop/storefront', host: 'github.com',
       ticket: 101 + i, sha: '781ea14c92', key: repo + '#' + number, url: 'https://' + repo + '/pull/' + number,
       conflict: i === 1, draft: i === 2, checks: i === 4 ? 'failed' : 'passed',
-      updated: Date.now() - (i + 5) * 60000, author: 'iris', added: 86, removed: 19, files: 2,
+      updated: Date.now() - (i + 5) * 60000, author: [1, 2, 4].includes(i) ? 'Theo' : 'iris', added: 86, removed: 19, files: 2,
       images: [{ alt: 'Light appearance', src: 'a' }, { alt: 'Dark appearance', src: 'b' }],
       body: 'Review recordings in the same message as the screenshots.\n\n### Verification\n- Checked playback in both appearances.\n- Verified that the playhead stays put when a message arrives.',
     }
@@ -41,6 +41,7 @@ function setup() {
   items.push({ key: repo + ':account', repo, project: 'shop/storefront', branch: 'account', sha: '01234', title: 'Initial revision', updated: Date.now() })
   const call = clique.call
   window.actions = []
+  window.viewerLogin = 'theo'
   window.confirm = () => false
   clique.call = async (action, ...args) => {
     if (action === 'trackMessage') {
@@ -51,7 +52,10 @@ function setup() {
     if (action !== 'repository') return call(action, ...args)
     const [, op, arg] = args
     if (op === 'refresh' && window.offline) throw new Error('Offline')
-    if (op === 'refresh') return { items, repos: [{ id: repo, name: 'shop/storefront' }], issues: [] }
+    if (op === 'refresh') return {
+      items, repos: [{ id: repo, name: 'shop/storefront', host: 'github.com' }],
+      viewers: { 'github.com': window.viewerLogin }, issues: [],
+    }
     if (op === 'image') return window.images[arg.index]
     if (op === 'changes') return { files: ['order.js', 'shipping.js'].map((file) => ({ file, hunks: [{ a: 1, b: 1, lines: [['+', 'new line']] }] })) }
     if (op === 'comments') return [{ author: 'Iris', text: 'This is ready', at: Date.now() }]
@@ -126,6 +130,46 @@ app.whenReady().then(async () => {
     await click('[data-pulls]')
     await click('[data-pr=refresh]')
     await pause(350)
+    const mine = '.pr-mine'
+    const authorView = () => js(`return [q('.pr-mine').getAttribute('aria-pressed'), q('.pr-mine b').textContent, document.querySelectorAll('.pr-row').length]`)
+    assert.deepEqual(await authorView(), ['true', '3', 3])
+    assert.equal(await count(), '100')
+    assert.match(await js("return q('.pr-mine').title"), /GitHub .*@theo/)
+    await shot('mine')
+    await js("const s = q('.prs [data-status]'); s.value = 'draft'; s.dispatchEvent(new Event('change', { bubbles: true }))")
+    assert.deepEqual(await authorView(), ['true', '3', 1])
+    await js("const box = q('.pr-query input'); box.value = 'refund'; box.dispatchEvent(new Event('input', { bubbles: true }))")
+    assert.deepEqual(await authorView(), ['true', '3', 0])
+    await click('.prs [data-kind=branch]')
+    assert.equal(await js("return q('.pr-mine').offsetWidth"), 0)
+    await click('.prs [data-kind=pull]')
+    assert.deepEqual(await authorView(), ['true', '3', 3])
+    await js('tasks.openRequest("101")')
+    assert.equal(await js("return q('.pr-row[aria-current=true]').dataset.item"), 'github.com/shop/storefront#204')
+    await key('t')
+    await key('p')
+    assert.deepEqual(await authorView(), ['true', '3', 3])
+    await js('window.viewerLogin = "other"')
+    await click('[data-pr=refresh]')
+    assert.deepEqual(await authorView(), ['true', '0', 0])
+    assert.match(await js("return q('.pr-head').textContent"), /No open requests by @other.*gh auth switch/)
+    await js('window.viewerLogin = null')
+    await click('[data-pr=refresh]')
+    assert.deepEqual(await authorView(), ['false', '–', 100])
+    assert.equal(await js("return q('.pr-mine').disabled"), true)
+    assert.match(await js("return q('.pr-issues').textContent"), /gh auth status/)
+    await js('window.viewerLogin = "theo"')
+    await click('[data-pr=refresh]')
+    assert.deepEqual(await authorView(), ['true', '3', 3])
+    await click(mine)
+    const workspace = async (other) => {
+      await js(`const s = window.__cliqueState; tasks.render(${other ? "{ ...s, workspace: { ...s.workspace, id: 'other' } }" : "s"})`)
+      await pause()
+    }
+    await workspace(true)
+    assert.deepEqual(await authorView(), ['true', '3', 3])
+    await workspace(false)
+    assert.deepEqual(await authorView(), ['false', '3', 100])
     assert.equal(await js("return document.querySelectorAll('.pr-row').length"), 100)
     assert.equal(await js("return document.querySelectorAll('.pr-images img').length"), 2)
     assert.equal(await js("return !!q('.pr-images a')"), false)
@@ -183,6 +227,7 @@ app.whenReady().then(async () => {
     assert.equal(await js('return actions.at(-1)[1].sha'), '781ea14c92')
     assert.equal(await js("return document.querySelectorAll('.pr-row').length"), 99)
     assert.equal(await count(), '99')
+    assert.deepEqual(await authorView(), ['false', '3', 99])
     await click('[data-pr=details]')
     await pause(300)
     assert.equal(await js("return !!q('.tp.open [data-part]')"), true)

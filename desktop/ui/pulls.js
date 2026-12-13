@@ -13,6 +13,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
         <option value="">All open</option><option value="review">To review</option><option value="conflict">Conflicts</option>
         <option value="failed">Checks failed</option><option value="working">With agents</option><option value="draft">Drafts</option>
       </select>
+      <button type="button" class="btn pr-mine" data-pr="mine" aria-pressed="false" disabled>Mine <b>–</b><span></span></button>
       <label class="field pr-query">${ICONS.search}<input type="search" aria-label="Search requests and branches" placeholder="Search title, branch, #…"></label>
     </div>
     <div class="pr-issues" role="status"></div>
@@ -28,6 +29,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
   const input = $('.pr-query input')
   const project = $('[data-project]')
   const status = $('[data-status]')
+  const mineButton = $('[data-pr=mine]')
   refresh.innerHTML = refreshIcon
   refresh.addEventListener('click', sync)
   const content = $('.pr-content')
@@ -35,6 +37,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
   const scroll = $('.rv-scroll')
   let ws, data, selection, loaded, pending, busy, lastSync, signature
   let wanted = null // when opening from a task, never substitute a different request
+  let mineOnly, linkedOutside, mineActive
   let kind = 'pull'
   let tab = 'overview'
   const drafts = new Map()
@@ -49,6 +52,8 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
   // A tracked task is only one way a request enters the queue. Keep the last
   // complete, unfiltered count per workspace while the next refresh is pending.
   const countKey = () => `clique.pulls.count.${ws}`
+  const mineKey = () => `clique.pulls.mine.${ws}`
+  const authoredByMe = (p) => Boolean(p.number && p.author && data.viewers?.[p.host]?.toLowerCase() === p.author.toLowerCase())
   const openCount = () => data?.items.filter((p) => p.number).length ?? 0
   let cached
   function showCount(failed = false) {
@@ -67,6 +72,9 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     const id = state().workspace?.id
     if (id !== ws) {
       ws = id
+      const saved = store.get(mineKey())
+      mineOnly = saved === null ? null : saved === 'true'
+      linkedOutside = false
       try { cached = JSON.parse(store.get(countKey())) } catch { cached = null }
       if (!ws || !Number.isInteger(cached?.count) || !Number.isFinite(cached.at)) cached = null
       showCount()
@@ -95,6 +103,9 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
       const result = await call('refresh')
       if (mine !== pending) return
       data = result ?? { items: [], repos: [], issues: [] }
+      // Default to the user's work when there is some. An explicit choice
+      // sticks even when the last matching request is merged.
+      if (mineOnly === null && !data.incomplete && Object.values(data.viewers ?? {}).some(Boolean)) mineOnly = data.items.some(authoredByMe)
       saveCount()
       if (!data.repos.some((r) => r.id === project.value)) project.value = ''
       const previous = project.value
@@ -123,6 +134,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
   const match = (p) => {
     const q = input.value.trim().toLowerCase()
     if (Boolean(p.number) !== (kind === 'pull') || project.value && p.repo !== project.value) return false
+    if (mineActive && !authoredByMe(p)) return false
     const t = tickets.get(p.ticket)
     if (q && ![`#${p.number}`, p.title, p.project, p.branch, p.author, t?.owner, ...(t?.contributors ?? [])].join(' ').toLowerCase().includes(q)) return false
     return !p.number || !status.value || {
@@ -163,8 +175,34 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     if (next) go(next.key)
   }
 
+  function drawAuthors(hosts, known) {
+    mineButton.disabled = !known.length
+    mineButton.hidden = kind === 'branch'
+    mineButton.setAttribute('aria-pressed', String(mineActive))
+    const accounts = known.map((h) => `${h === 'github.com' ? 'GitHub (gh)' : 'GitLab (glab)'} @${data.viewers[h]}`)
+    const mineCount = data?.items.filter((p) => (!project.value || p.repo === project.value) && authoredByMe(p)).length
+    mineButton.querySelector('b').textContent = known.length ? mineCount : '–'
+    mineButton.querySelector('span').textContent = known.map((h) => '@' + data.viewers[h]).join(' · ')
+    const switchHint = !mineCount && known.includes('github.com') ? 'For another GitHub account, run gh auth switch and refresh.' : ''
+    mineButton.title = known.length ? ['Requests authored by ' + accounts.join(' or '), switchHint].filter(Boolean).join('. ') : 'Mine needs a signed-in account'
+    mineButton.setAttribute('aria-label', known.length ? `Mine (${mineCount}). ${mineButton.title}` : mineButton.title)
+    const issues = [...(data?.issues ?? [])]
+    for (const host of hosts) {
+      if (kind === 'branch' || pending || known.includes(host)) continue
+      issues.push(`Mine is unavailable for ${host}. Check ${host === 'github.com' ? 'gh' : 'glab'} auth status, then refresh.`)
+    }
+    morph($('.pr-issues'), issues.map((x) => `<div>${esc(x)}</div>`).join(''))
+    return { mineCount, switchHint }
+  }
+
   function draw() {
     if (!active()) return
+    const hosts = [...new Set((data?.repos ?? []).filter((r) => !project.value || r.id === project.value).map((r) => r.host).filter(Boolean))]
+    const known = hosts.filter((h) => data.viewers?.[h])
+    // Opening a linked task bypasses Mine only for this visit. Don't overwrite
+    // the workspace preference or silently open a different request.
+    if (wanted && selected()) linkedOutside = !authoredByMe(selected())
+    mineActive = Boolean(kind === 'pull' && mineOnly && !linkedOutside && known.length)
     const rows = queue()
     const p = rows.find((x) => x.key === selection) ?? (wanted ? null : rows[0])
     if (p) wanted = null
@@ -174,7 +212,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     }
     const t = tickets.get(p?.ticket)
     // Most state pushes just tick an agent's clock. Keep the review, scroll position and caret intact.
-    const sig = JSON.stringify([kind, selection, input.value, project.value, status.value, tab, !!busy, !!pending,
+    const sig = JSON.stringify([kind, selection, input.value, project.value, status.value, mineActive, tab, !!busy, !!pending,
       agentNames(), [...tickets.values()].map((x) => [x.id, x.status, x.updated, x.owner])])
     if (signature === sig) return
     signature = sig
@@ -183,15 +221,17 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     $('[data-kind=branch] i').textContent = (data?.items.length ?? 0) - total
     segmented($('.pr-tabs'), (el) => el.dataset.kind === kind)
     status.hidden = kind === 'branch'
-    morph($('.pr-issues'), (data?.issues ?? []).map((x) => `<div>${esc(x)}</div>`).join(''))
+    const { mineCount, switchHint } = drawAuthors(hosts, known)
     morph($('.pr-queue'), rows.map(row).join(''))
     root.classList.toggle('empty', !p)
     more.classList.toggle('no-request-actions', !p?.url && !p?.ticket)
     if (!p) {
       const empty = pending ? 'Reading repositories…' : wanted ? 'This item is outside the current queue' : !data?.repos.length ? 'No repositories to show'
+        : mineActive && !mineCount ? 'No open requests by ' + known.map((h) => '@' + esc(data.viewers[h])).join(' or ')
         : input.value || status.value && kind === 'pull' || project.value ? 'Nothing matches' : kind === 'pull' ? 'No open requests' : 'No local feature branches'
-      const hint = wanted ? 'Refresh the repositories or open the linked task for its history.' : !data?.repos.length ? 'Use a workspace folder or agent folder with a Git repository.' : kind === 'pull'
-        ? 'Review requests from GitHub and GitLab here. You can also track a local branch.' : 'Local branches outside the default branch appear here until they have an open request.'
+      const hint = wanted ? 'Refresh the repositories or open the linked task for its history.' : !data?.repos.length ? 'Use a workspace folder or agent folder with a Git repository.'
+        : mineActive ? ['Turn off Mine to include other authors.', switchHint].filter(Boolean).join(' ')
+        : kind === 'pull' ? 'Review requests from GitHub and GitLab here. You can also track a local branch.' : 'Local branches outside the default branch appear here until they have an open request.'
       loaded = null
       morph($('.pr-head'), `<div class="empty-state small">${PULL_ICON}<b>${empty}</b>${pending ? '' : `<span>${hint}</span>`}${wanted && !pending ? '<button class="btn" data-pr="missing">Open task</button><button class="btn" data-pr="all">Show queue</button>' : ''}</div>`)
       content.replaceChildren()
@@ -381,7 +421,14 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     if (!pick) return
     if (pick.kind) {
       kind = pick.kind
+      linkedOutside = false
       input.value = status.value = ''
+      return go(null)
+    }
+    if (pick.pr === 'mine') {
+      mineOnly = !mineActive
+      linkedOutside = false
+      store.set(mineKey(), String(mineOnly))
       return go(null)
     }
     if (pick.copy !== undefined) return clique.call('copy', e.target.closest('button').nextElementSibling.textContent)
@@ -443,6 +490,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
       })
     },
     select(t) {
+      linkedOutside = false
       if (t?.repoRef) {
         const r = t.repoRef
         project.value = status.value = input.value = ''
