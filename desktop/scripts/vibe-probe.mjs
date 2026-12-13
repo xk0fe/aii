@@ -6,6 +6,30 @@ import os from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { vibeFixture } from './vibe-fixture.mjs'
+import { projectForVibe } from '../core/vibe.js'
+import { splitReport } from '../core/tickets.js'
+
+function handoffs() {
+  const now = Date.now()
+  const at = now - 60000
+  const feed = [
+    { id: 'design', kind: 'msg', from: 'q', to: 'uma', ts: at, newTask: true, forTask: 23,
+      text: 'User likes the Skills page (#20). Add to the design and spec: (1) edit inside the page with two modes, manual and agentic; (2) per-skill usage.' },
+    { id: 'measure', kind: 'msg', from: 'q', to: 'perf', ts: at, newTask: true, forTask: 24,
+      text: 'Heads-up for #20 (Skills page): the user requires skill-usage tracking to add zero token cost and no slowdown.' },
+  ]
+  const tickets = [
+    { id: 20, status: 'new', title: 'Skills page: see and manage every skill' },
+    ...feed.map((e) => ({ id: e.forTask, owner: e.to, by: 'q', status: 'fixing', created: at, ...splitReport(e.text), report: e.text })),
+    { id: 25, status: 'fixing', created: at, owner: 'dex', title: 'Keep the hand-off status visible when the workspace has a long title and the chat window is narrow' },
+  ]
+  return projectForVibe({
+    workspace: { id: 'storefront', name: 'Storefront' },
+    agents: [{ name: 'q', system: true }, ...tickets.slice(1).map((t) => ({ name: t.owner, on: true, status: 'working', onTask: t.id }))],
+    tasks: { tickets },
+    feed: [...feed, { id: 'reply', kind: 'reply', ts: now, from: 'q', to: 'you', text: 'Uma is updating the design. Perf is checking the cost of tracking usage.' }],
+  })
+}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'clique-vibe-'))
 app.setPath('userData', tmp)
@@ -82,6 +106,25 @@ async function run() {
       await check('480px sheet with three terminal tabs', '[q("main").offsetWidth,document.querySelectorAll("[data-terminal]").length]', [480, 3])
       await key('Escape')
       await check('escape closes watch', 'q(".vb-back").hidden')
+      await js(`const s = window.__cliqueState; s.vibe.projects = [${JSON.stringify(handoffs())}]; window.__cliqueEmit('state', s)`)
+      await check('related hand-offs share a title', '[...document.querySelectorAll(".vb-summary strong")].map(n => n.textContent.split(" ").slice(0,3).join(" "))', ['#20 Skills page', 'Keep the hand-off'])
+      await check('the tooltip names both workers', 'q(".vb-summary").title.includes("Uma, Perf working")')
+      for (const width of [900, 510, 390, 320]) {
+        win.setContentSize(width, 750)
+        await wait(100)
+        await check('one line, readable status and ellipsis at ' + width, `[...document.querySelectorAll('.vb-summary')].every((row,i) => {
+          const title = row.querySelector('strong'), status = row.querySelector('${width < 480 ? '.vb-compact' : '.vb-status'}')
+          const fits = n => n.offsetWidth && n.scrollWidth <= n.clientWidth + 1 && n.offsetHeight < 26
+          return fits(status) && (!i || title.scrollWidth > title.clientWidth) && title.offsetWidth > 30 && row.offsetHeight < 50
+            && row.scrollWidth <= row.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis'
+            && (i || row.querySelector('.vb-faces').children.length === 2)
+        })`)
+      }
+      win.setContentSize(1280, 800)
+      await click('.vb-summary')
+      await check('both steps expand', 'document.querySelectorAll(".vb-plan li").length', 2)
+      await click('.vb-plan [data-v=stop]')
+      await check('stop only targets members of this plan', 'calls.at(-1).slice(0,3)', ['storefront', 'stop', ['uma', 'perf']])
       await js("vibeScene('needs')")
       await js('q(".vb-question").focus()')
       await key('1')

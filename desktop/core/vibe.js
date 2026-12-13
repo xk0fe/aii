@@ -1,6 +1,7 @@
 // Desktop-only projection. Never add a second workspace's data to a hub snapshot
 // (those snapshots are also sent to phones and linked computers).
 import { BROKEN } from './config.js'
+import { splitReport } from './tickets.js'
 
 export function vibeSettings(data) {
   const enabled = data?.vibe?.enabled === true
@@ -28,6 +29,46 @@ export function vibeReminder(config, agent) {
 Use clique app workspaces to find projects. Offer a new project with clique app workspace add. If the user chooses Just this once, do the work here. For a different project, say where you're moving and use clique app workspace use <name> to pass the user's request to its Q. Track work as tasks, name the task in each hand-off, and leave acceptance to the user.`
 }
 
+// A hand-off can open its own ticket even when it's a step of an existing
+// task. Only use an explicit task reference or a matching name and number.
+// A bare #N (often a PR) must not combine two unrelated plans.
+function handoffParent(t, text, tickets) {
+  const first = text.split('\n')[0]
+  const refs = [...first.matchAll(/#(\d+)\b(?!@)/g)]
+  if (refs.length !== 1) return
+  const [ref] = refs
+  const key = ref[1] + (t.home ? '@' + t.home : '')
+  const parent = tickets.get(key)
+  if (!parent?.title || parent === t || /\b(?:pr|pull request)\s*$/i.test(first.slice(0, ref.index))) return
+  const topic = parent.title.split(/:\s+/)[0]
+  const title = parent.short || topic
+  const before = first.slice(0, ref.index).trimEnd().toLowerCase()
+  const after = first.slice(ref.index + ref[0].length).trimStart().toLowerCase()
+  const named = [title, topic].some((name) =>
+    before.endsWith(name.toLowerCase() + ' (') || after.startsWith('(' + name.toLowerCase() + ')'),
+  )
+  if (named || /^(?:please\s+)?task$/.test(before)) return { planKey: key, planTitle: '#' + ref[1] + ' ' + title }
+}
+
+function handoffLabel(text) {
+  const request = text
+    .replace(/^task\s+(?=#\d+\s+and\s+#\d+)/i, 'Tasks ')
+    .replace(/^(?:heads[- ]up (?:for|on) |task\s+|(?=#))#?\d+\s*(?:\([^)]*\)|is yours)?\s*[:.,–-]?\s*/i, '')
+    .replace(/^(?:the )?user (?:likes|approved|loves) [^.!?]+[.!?]\s+/i, '')
+    .replace(/^(?:the )?user (?:requires|wants|asks for)\s+/i, '')
+    .replace(/^(?:please\s+)?(?:clique\s+(?:send|ask)\s+\S+\s+)?["“]?/i, '')
+    .split(/\n|[.!?]\s|`|https?:\/\/|\bclique\s+|\s--/i)[0]
+    .replace(/^[^:]+:\s*\(1\)\s*/, '')
+    .trim()
+  if (/^(?:(?:automatic task|npm|pnpm|npx|git|node|bash)\b|\/|\$)/i.test(request)) return ''
+  // Prefer a complete clause to a word limit in the middle of a thought.
+  const clause = request.split(/[:;,]\s|\s\(/)[0]
+  const words = (clause.split(/\s+/).length >= 3 ? clause : request).split(/\s+/)
+  let label = words.slice(0, 8).join(' ').replace(/[:.,;"”]+$/, '')
+  if (words.length > 8) label = label.replace(/\s+(?:and|the|a|an|to|for|of|with|on|in|not)$/i, '') + '…'
+  return label.replace(/^./, (c) => c.toUpperCase())
+}
+
 export function projectForVibe({ workspace, agents, feed, tasks }) {
   const byId = new Map(feed.map((e) => [e.id, e]))
   const system = new Set(agents.filter((a) => a.system).map((a) => a.name))
@@ -49,19 +90,25 @@ export function projectForVibe({ workspace, agents, feed, tasks }) {
       e.to === 'you' || (origin?.from === 'you' && !origin.clique && (origin.vibe || (!origin.channel && !origin.scheduled && origin.ticket == null)))
     )
   })
+  const byKey = new Map(tasks.tickets.map((t) => [t.key ?? String(t.id), t]))
   const tickets = tasks.tickets.filter((t) => ['fixing', 'check'].includes(t.status) || (t.status === 'done' && t.fix && !t.dupOf))
   const plans = tickets.map((t) => {
     const key = t.key ?? String(t.id)
-    const steps = feed
-      .filter((e) => e.kind === 'msg' && !e.held && !e.dropped && !e.answers && String(e.ticket ?? e.forTask) === key && e.to && !system.has(e.to))
-      .map((e) => ({
-        name: e.to,
-        text: e.text?.split('\n')[0].slice(0, 120),
-        at: e.ts,
-        done: Boolean(e.answered || replied.has(e.id)),
-        queued: e.queued,
-      }))
-    return { ...t, key, steps }
+    const messages = feed.filter((e) => e.kind === 'msg' && !e.held && !e.dropped && !e.answers && String(e.ticket ?? e.forTask) === key && e.to && !system.has(e.to))
+    // A generated title can outlive the original message in the feed.
+    const handoff = messages.find((e) => e.newTask || (system.has(e.from) && e.text && e.text === t.report))
+    const source = handoff?.text || (system.has(t.by) && t.report)
+    const label = source && (handoffLabel(t.summary || source) || t.short || 'Work in progress')
+    const steps = messages.map((e) => ({
+      name: e.to,
+      text: e === handoff ? label : e.text?.split('\n')[0].slice(0, 120),
+      at: e.ts,
+      done: Boolean(e.answered || replied.has(e.id)),
+      queued: e.queued,
+    }))
+    if (!source || (t.report && splitReport(t.report).title !== t.title)) return { ...t, key, steps }
+    const parent = handoffParent(t, source, byKey)
+    return { ...t, key, steps, planTitle: t.short || label, stepTitle: label, ...parent }
   })
   return {
     id: workspace.id,
