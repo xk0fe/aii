@@ -454,3 +454,48 @@ test('failed changes preserve the live files and a failed agent send removes its
     assert.throws(() => page.action('detail', { id }), /link/)
   }
 })
+
+test('a waiting proposal survives an unrelated save, and adjusting keeps the reviewed binary changes', () => {
+  const dir = make('clique', 'proposal', 'Test adjustments', { 'extra.md': 'original' })
+  start([{ name: 'ada' }])
+  const page = new SkillPage(hub)
+  const { id } = page.scan().skills.find((s) => s.name === 'proposal')
+  const { version } = page.action('detail', { id })
+  // Exercise the real send path but leave this agent's terminal offline.
+  hub.pump = () => {}
+  page.action('ask', { id, agent: 'ada', prompt: 'Add an icon' })
+  assert.equal(page.action('proposal', { id }).working, true)
+  const { dir: folder, msg } = page.drafts.get(id)
+  const ada = hub.agents.get('ada')
+  assert.equal(ada.inbox.shift(), msg)
+  msg.queued = false
+  fs.writeFileSync(path.join(folder, 'icon.png'), Buffer.from([0, 255]))
+  fs.writeFileSync(path.join(folder, 'extra.md'), 'suggested')
+  hub.feed.push({ kind: 'reply', re: msg.id, from: 'ada', text: 'Added icon' })
+  const shown = page.action('proposal', { id })
+  const changes = [{ file: 'extra.md', text: 'edited manually' }]
+  assert.throws(() => page.action('save', { id, version, changes }), /waiting suggestion/)
+  page.action('save', { id, version, changes, proposal: shown.version })
+  assert.equal(fs.readFileSync(path.join(dir, 'extra.md'), 'utf8'), 'edited manually')
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'icon.png')), Buffer.from([0, 255]))
+})
+
+test('the desktop associates clone spans and historical ticketed replies with skill reads', async () => {
+  const { Clique } = await import('../core/clique.js')
+  const project = path.join(HOME, '.claude/projects/shop')
+  fs.mkdirSync(project, { recursive: true })
+  const at = Date.now() - 1000
+  const log = [at, at + 200, at + 400].map((ts) => JSON.stringify({ timestamp: new Date(ts).toISOString(), type: 'assistant',
+    message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'clique:brand' } }] } })).join('\n')
+  fs.writeFileSync(path.join(project, 'session-a.jsonl'), log + '\n')
+  const hub = {
+    ws: 'shop', agents: new Map(), sessionsRun: () => ({ 'session-a': ['shop', 'ada'] }), baseOf: (name) => name,
+    tickets: { all: [{ id: 7, time: { of: { 'ada-2': 'ada' }, spans: [{ w: 'ada-2', k: 'work', at, ms: 100 }] } }] },
+    feed: [{ id: 1, kind: 'msg', ticket: 9, ts: at }, { kind: 'reply', from: 'ada', re: 1, began: at + 300, ts: at + 500 }],
+  }
+  const ctx = { config: { data: {} }, hubs: new Map([['shop', hub]]) }
+  try {
+    const result = await Clique.prototype.skillUsage.call(ctx, { workspace: 'shop', detail: 'brand' })
+    assert.deepEqual(result.skills[0].recent.map((u) => u.task), [9, undefined, 7])
+  } finally { await ctx.skillCounts?.close() }
+})

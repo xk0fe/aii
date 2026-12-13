@@ -1374,6 +1374,14 @@ export class Clique extends EventEmitter {
           for (const t of h.tickets.all) for (const span of t.time?.spans ?? []) {
             if (span.k === 'work') spans.push({ ...span, w: t.time.of?.[span.w] ?? span.w, workspace: h.ws, task: t.id })
           }
+          // Older conversations can have the ticket and actual turn window
+          // without a work span. Never charge time spent sitting in a queue.
+          const tickets = new Map()
+          for (const m of h.feed) {
+            if (m.kind === 'msg' && !m.triage && (m.ticket || m.forTask)) tickets.set(m.id, m.ticket ?? m.forTask)
+            if (m.kind !== 'reply' || !m.began || !tickets.has(m.re)) continue
+            spans.push({ w: h.baseOf(m.from), at: m.began, ms: m.ts - m.began, workspace: h.ws, task: tickets.get(m.re) })
+          }
           for (const { dir, name, from } of h.skillPage?.catalog.values() ?? []) if (dir) skills.push({ dir, name, from })
         }
         return { owners, active, spans, skills }

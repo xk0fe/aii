@@ -1143,9 +1143,9 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
       const request = used = { key: t.key, ws, html: '' }
       clique.call('skillPage', ws, 'usage', { task: t.id }).then((data) => {
         if (used !== request || !data?.skills?.length) return
-        const chips = data.skills.map(({ name, agents, count }) => {
+        const chips = data.skills.map(({ name, source, agents, count }) => {
           const faces = Object.keys(agents).map((n) => avatarHTML(agent(n), { size: 18 })).join('')
-          return `<button class="sp-chip" data-used="${esc(name)}">${faces}${esc(name)}${count > 1 ? ' ×' + count : ''}</button>`
+          return `<button class="sp-chip" data-used="${esc(name)}" data-source="${esc(source ?? '')}">${faces}${esc(name)}${count > 1 ? ' ×' + count : ''}</button>`
         })
         request.html = `<section class="rv-sec"><h5 class="section-label">Skills used</h5><div class="sp-chips">${chips.join('')}</div></section>`
         if (shown && rvFor === t.key && mode === 'review') drawReview()
@@ -1295,7 +1295,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
 
   rv.addEventListener('click', (e) => {
     const skill = e.target.closest('[data-used]')
-    if (skill) return onSkill?.(skill.dataset.used)
+    if (skill) return onSkill?.(skill.dataset.used, skill.dataset.source)
     const row = e.target.closest('[data-rv-open]')
     if (row) return void ((reviewing = row.dataset.rvOpen), draw())
     if (rvLink(e)) return // a link in what was asked or what came back: your browser (review.js)

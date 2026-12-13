@@ -22,15 +22,15 @@ export function calls(line, cli, dirs = new Map()) {
     if (typeof file !== 'string') return
     const dir = key(file).replace(/\/SKILL\.md$/, '')
     if (dir === key(file)) return
-    const known = dirs.get(dir)
+    const known = dirs.get(dir) ?? dirs.get(dir.replace(/^\.\//, ''))
     if (known) return found.push({ ...known, at })
     const m = /(?:^|\/)\.(clique|claude|agents|codex|pi\/agent|config\/opencode)\/skills\/([\w.-]+)$/.exec(dir)
     if (m) found.push({ skill: m[2], source: m[1].split('/').at(-1), at })
     else {
       const plugin = /\/\.claude\/plugins\/cache\/[^/]+\/([^/]+)\/[^/]+\/skills\/([\w.-]+)$/.exec(dir)
-      const local = /(?:^|\/)skills\/([\w.-]+)$/.exec(dir)
+      const local = /(?:^|\/)\.codex\/plugins\/cache\/.+\/skills\/([\w.-]+)$/.exec(dir)
       if (plugin) found.push({ skill: plugin[1] + ':' + plugin[2], source: 'plugins', at })
-      else if (local) found.push({ skill: local[1], source: cli, at })
+      else if (local) found.push({ skill: local[1], source: 'codex', at })
     }
   }
   if (cli === 'claude' && row.type === 'assistant') {
@@ -65,9 +65,10 @@ export function calls(line, cli, dirs = new Map()) {
     if (typeof text === 'string') {
       const commands = text.replace(/\bfor (\w+) in ([^;\n]+);?\s*do\s+(?:cat|head|tail|sed)\s+[^;\n]*\$\1\b/g, 'cat $2')
       for (const part of commands.split(/[\n;|&]/)) {
-        if (!/^\s*(?:cat|head|tail|sed|less|more|bat|type|Get-Content|rg|awk|grep|git show)\s/i.test(part)) continue
+        if (!/^\s*(?:cat|head|tail|sed|less|more|bat|type|Get-Content|git show)\s/i.test(part)) continue
         for (const m of part.matchAll(/"([^"]*?[\\/]SKILL\.md)"|'([^']*?[\\/]SKILL\.md)'|([^\s"'<>]+[\\/]SKILL\.md)\b/g)) {
-          const file = m[1] || m[2] || m[3]
+          const raw = m[1] || m[2] || m[3]
+          const file = /^\s*git show\s/.test(part) ? raw.replace(/^[^:]+:(?=\.)/, '') : raw
           const brace = /\{([\w.,-]+)\}/.exec(file)
           if (brace) for (const name of brace[1].split(',')) read(file.replace(brace[0], name))
           else read(file)
@@ -118,10 +119,11 @@ function aggregate(db, { workspace, task, detail }) {
   const skills = new Map()
   for (const u of db.uses) {
     if (workspace && workspace !== u.workspace || task && String(u.task) !== String(task)) continue
-    let s = skills.get(u.skill)
+    const group = u.source + '/' + u.skill
+    let s = skills.get(group)
     if (!s) {
-      s = { name: u.skill, count: 0, previous: 0, last: u, tasks: new Set(), agents: new Map(), daily: Array(30).fill(0), recent: [] }
-      skills.set(u.skill, s)
+      s = { name: u.skill, source: u.source, count: 0, previous: 0, last: u, tasks: new Set(), agents: new Map(), daily: Array(30).fill(0), recent: [] }
+      skills.set(group, s)
     }
     const age = Math.max(0, Math.ceil((today.getTime() - u.at) / DAY))
     if (age < 30 || task) {

@@ -133,6 +133,7 @@ export class SkillPage {
     if (!p || p.token !== token) throw new Error('Review this folder again before adding it.')
     const files = tree(p.dir)
     if (revision(files) !== p.version) throw new Error('The folder changed. Read it again before adding it.')
+    verify(files, p.name)
     const old = p.move && this.get(p.move)
     if (old) agents = [...new Set([...agents, ...old.given])]
     replace(p.dest, files, p.previous)
@@ -218,11 +219,13 @@ export class SkillPage {
       return
     }
     if (d?.msg && this.hub.busyWith(d.msg)) throw new Error('Stop the agent before changing the skill.')
+    if (d && op === 'save' && !arg.proposal) throw new Error('Review or discard the waiting suggestion before saving.')
     if (op === 'discard' || op === 'apply' || op === 'save') {
       if (op !== 'discard') {
         const live = tree(s.dir)
-        const proposed = op === 'apply' ? tree(d.dir) : edits(live, arg.changes)
-        if (op === 'apply' && (revision(proposed) !== arg.version || d.version !== revision(live))) throw new Error('Review the changes again before applying.')
+        const copy = op === 'apply' || arg.proposal ? d && tree(d.dir) : null
+        if ((op === 'apply' || arg.proposal) && (!copy || revision(copy) !== (arg.proposal || arg.version) || d.version !== revision(live))) throw new Error('Review the changes again before applying.')
+        const proposed = op === 'apply' ? copy : edits(copy ?? live, arg.changes)
         const meta = verify(proposed, path.basename(s.dir))
         replace(s.dir, proposed, op === 'apply' ? d.version : arg.version)
         if (meta.description !== s.description) this.restart(s)

@@ -17,7 +17,7 @@ function mountSkills(root, { headIn, openTask }) {
   let state, ws, data, selected, files, proposal, usage, requested, timer
   let visible = false, grid = false, tab = 'Overview', filter = 'All', sort = 'Name', counting = false
   let file = 'SKILL.md', draft = new Map(), ask = false, queue = 0, reads = 0
-  let prompt = '', editorAgent, countRequest = 0
+  let prompt = '', editorAgent, adjusting, countRequest = 0
   const api = (op, arg) => clique.call('skillPage', ws, op, arg)
   const active = () => data?.skills.find((s) => s.id === selected)
   const agent = (name) => state.agents.find((a) => a.name === name && !a.home) ?? { name }
@@ -34,7 +34,12 @@ function mountSkills(root, { headIn, openTask }) {
   const key = (s, n) => s.id + '/' + n
   const has = (s, n) => s.auto.includes(n) || (pending.get(key(s, n))?.on ?? s.given.includes(n))
   const holders = (s) => data.agents.map((a) => a.name).filter((n) => has(s, n))
-  const stats = (s) => usage?.skills?.find((u) => u.name === s.name)
+  const stats = (s) => {
+    const matches = usage?.skills?.filter((u) => u.name === s.name) ?? []
+    const own = matches.find((u) => u.source === s.from || s.also?.includes(u.source))
+    if (own || data.skills.some((x) => x !== s && x.name === s.name)) return own
+    return matches[0]
+  }
   const dirty = () => draft.size > 0 || pending.size > 0
   const fail = (e) => notify(errorLine(e), { warn: true })
   const run = (fn) => Promise.resolve().then(fn).catch(fail)
@@ -42,7 +47,7 @@ function mountSkills(root, { headIn, openTask }) {
   const tabs = ['Overview', 'Usage', 'Edit']
 
   function reset() {
-    files = proposal = editorAgent = null
+    files = proposal = editorAgent = adjusting = null
     draft.clear()
     file = 'SKILL.md'
     prompt = ''
@@ -58,13 +63,15 @@ function mountSkills(root, { headIn, openTask }) {
     data = next
     const name = requested
     requested = null
-    const item = data.skills.find((s) => name ? s.name === name : s.id === (target ?? selected))
+    const item = name
+      ? data.skills.find((s) => s.name === name.name && s.from === name.source) ?? data.skills.find((s) => s.name === name.name)
+      : data.skills.find((s) => s.id === (target ?? selected))
     const id = item?.id ?? data.skills[0]?.id
     if (id !== selected || !keep) {
       selected = id
       reset()
     }
-    if (name && !item) notify(`${name} is no longer in this workspace.`)
+    if (name && !item) notify(`${name.name} is no longer in this workspace.`)
     if (count) {
       counting = true
       run(() => countUses(ws))
@@ -409,7 +416,7 @@ function mountSkills(root, { headIn, openTask }) {
   async function save() {
     const s = active()
     if (draft.size) {
-      await api('save', { id: selected, version: files.version, changes: [...draft].map(([file, text]) => ({ file, text })) })
+      await api('save', { id: selected, version: files.version, proposal: adjusting, changes: [...draft].map(([file, text]) => ({ file, text })) })
       draft.clear()
       if (s.from === 'project') notify(`Changed in ${state.workspace.name}, not committed`)
     }
@@ -508,9 +515,22 @@ function mountSkills(root, { headIn, openTask }) {
         drawDetail()
         return $('.sp-code textarea')?.focus()
       }
-      case 'revert': draft.clear(); file = 'SKILL.md'; drawList(); return drawDetail()
+      case 'revert':
+        draft.clear()
+        file = 'SKILL.md'
+        if (adjusting) { ask = true; adjusting = null }
+        drawList()
+        return drawDetail()
       case 'myself': case 'agent':
-        return leave(() => { ask = act === 'agent'; return detail() }, false)
+        return leave(() => {
+          adjusting = null
+          ask = act === 'agent'
+          if (!ask && data.drafts.includes(id)) {
+            ask = true
+            notify('Review or discard the waiting suggestion before editing.')
+          }
+          return detail()
+        }, false)
       case 'ask':
         proposal = await api('ask', { id, agent: editorAgent, prompt })
         if (!data.drafts.includes(id)) data.drafts.push(id)
@@ -518,6 +538,7 @@ function mountSkills(root, { headIn, openTask }) {
         return checkProposal()
       case 'stop': await api('stop', { id }); return checkProposal()
       case 'adjust': {
+        adjusting = proposal.version
         for (const f of proposal.files) {
           if (f.text !== null && original(f.file) !== f.text) draft.set(f.file, f.text)
         }
@@ -558,7 +579,7 @@ function mountSkills(root, { headIn, openTask }) {
     if (box.matches('.sp-request textarea')) prompt = box.value
     if (!box.matches('.sp-code textarea')) return
     const had = draft.has(file)
-    if (box.value === original(file)) draft.delete(file)
+    if (box.value === original(file) && !adjusting) draft.delete(file)
     else draft.set(file, box.value)
     if (had !== draft.has(file)) {
       drawList()
@@ -606,8 +627,8 @@ function mountSkills(root, { headIn, openTask }) {
   return {
     uses: () => usage?.skills?.reduce((n, s) => n + s.count, 0) ?? 0,
     dirty, leave: (fn) => run(() => leave(fn)), addFor: (forAgent) => add(null, { forAgent }),
-    open(name) {
-      requested = name
+    open(name, source) {
+      requested = { name, source }
       search.value = ''
       filter = 'All'
       folded.clear()

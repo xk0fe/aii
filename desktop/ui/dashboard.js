@@ -54,7 +54,7 @@ const collection = mountCollection($('.collection'), {
   onWorkspace: () => workspaces.settings(),
   onRenamed: (from, to) => renamed(from, to),
 })
-const tasks = mountTasks($('.tasks-view'), { onSkill: (name) => { goPlace('skills'); skillPage.open(name) }, headIn: $('.heads'), onAgent: (name) => (openDM(name), composer.focus()), onTerminal: (name) => select(name) })
+const tasks = mountTasks($('.tasks-view'), { onSkill: (name, source) => { goPlace('skills'); skillPage.open(name, source) }, headIn: $('.heads'), onAgent: (name) => (openDM(name), composer.focus()), onTerminal: (name) => select(name) })
 // What Claude Code and Codex used on this computer, day by day (ui/usage.js)
 const usage = mountUsage($('.usage-view'), { headIn: $('.heads') })
 // What the workspace on screen keeps for every conversation, and how its agents use it (ui/memory.js)

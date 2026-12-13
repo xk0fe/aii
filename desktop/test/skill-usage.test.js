@@ -9,7 +9,7 @@ import { calls, indexer } from '../core/skill-index.js'
 const now = Date.now()
 const timestamp = new Date(now).toISOString()
 const codex = (p) => JSON.stringify({ timestamp, type: 'response_item', payload: p })
-const exec = (input) => calls(codex({ name: 'exec', type: 'custom_tool_call', input }), 'codex')
+const exec = (input, dirs) => calls(codex({ name: 'exec', type: 'custom_tool_call', input }), 'codex', dirs)
 const claude = (skill, at = now) => JSON.stringify({ timestamp: new Date(at).toISOString(), type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill } }] } })
 const temp = (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-logs-'))
@@ -18,7 +18,10 @@ const temp = (t) => {
 }
 
 test('Codex reads, including exec wrappers, never count results or quoted instructions', () => {
-  assert.equal(exec(`text((await tools.exec_command({cmd:"cat ../skills/bench-note/SKILL.md"})).output)`)[0].skill, 'bench-note')
+  const known = new Map([['../skills/bench-note', { skill: 'bench-note', source: 'clique' }]])
+  assert.equal(exec(`text((await tools.exec_command({cmd:"cat ../skills/bench-note/SKILL.md"})).output)`, known)[0].skill, 'bench-note')
+  assert.deepEqual(exec('tools.exec_command({cmd:"cat /repo/test/fixtures/skills/demo/SKILL.md"})'), [])
+  assert.deepEqual(exec('tools.exec_command({cmd:"rg deploy ~/.codex/skills/release/SKILL.md"})'), [])
   assert.deepEqual(exec("await eval(load('cmd'))(`for f in .agents/skills/{one,two}/SKILL.md; do head -n 20 $f; done`)").map((u) => u.skill), ['one', 'two'])
   const shell = { name: 'exec_command', type: 'function_call', arguments: JSON.stringify({ cmd: 'cat "/path with spaces/.agents/skills/demo/SKILL.md"' }) }
   assert.equal(calls(codex(shell), 'codex')[0].skill, 'demo')
@@ -77,4 +80,13 @@ test('history is capped, skips unreadable paths and never stores the raw message
   assert.equal(r.total, 50000)
   assert.equal(r.skipped, 1)
   assert.ok(!fs.readFileSync(file, 'utf8').includes('private text'))
+})
+
+test('a project skill and a namesake added in CLIque keep their own counts', (t) => {
+  const dir = temp(t), log = path.join(dir, 'log.jsonl')
+  const known = { dir: '/repo/.claude/skills/demo', name: 'demo', from: 'project' }
+  const row = { timestamp, type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: known.dir + '/SKILL.md' } }] } }
+  fs.writeFileSync(log, [claude('clique:demo'), JSON.stringify(row), claude('clique:demo'), ''].join('\n'))
+  const result = indexer(path.join(dir, 'db.json'))({ active: [{ file: log, cli: 'claude' }], skills: [known] })
+  assert.deepEqual(Object.fromEntries(result.skills.map((s) => [s.source, s.count])), { project: 1, clique: 2 })
 })
