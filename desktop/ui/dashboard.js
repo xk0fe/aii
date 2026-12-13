@@ -310,7 +310,7 @@ function dmHead(a) {
   const helpers = runningSubs(a).length
   const tip = [a.area, upFirst(statusText(a)), brainLabel(a, state.providers), a.yolo && 'YOLO: skips every permission prompt', clones.length ? plural(clones.length, 'clone') : helpers ? plural(helpers, 'helper') : ''].filter(Boolean).join('\n')
   const canDock = family(a.name).length > 0 || a.status === 'resting'
-  return [headTitle({ glyph: avatarHTML(a, { size: 28 }), title: `<span title="${esc(tip)}">${nameHTML({ ...a, cloneOf: null })}</span>`, sub: esc(a.on ? a.area ?? '' : 'Off') }),
+  return [headTitle({ glyph: avatarHTML(a, { size: 28 }), title: `<span title="${esc(tip)}">${nameHTML({ ...a, cloneOf: null })}</span>`, sub: mentionText(a.on ? a.area ?? '' : 'Off') }),
     `<button class="btn" data-head="terminal" aria-pressed="${docked()}" ${canDock ? '' : 'disabled'} title="${canDock ? (docked() ? 'Put its terminal away' : 'Show its terminal beside the conversation') : `${esc(a.seed ?? a.name)} is off: no terminal`}">${ICONS.terminal}<span>Terminal</span></button>
       <button class="btn" data-head="profile" title="Its brain, YOLO, folder, rules, instructions and look">${ICONS.edit}<span>Profile</span></button>
       <button class="icon" data-head="menu" title="On and off, a new conversation, moving it" aria-label="More" aria-haspopup="menu">${ICONS.more}</button>`]

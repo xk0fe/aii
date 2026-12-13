@@ -174,7 +174,7 @@ function mountAgentMentions(navigate) {
       : a.status === 'resting' || a.status === 'parked' ? 'Resting'
       : 'Free' + (last ? ' · last worked ' + agoText(last) + (agoText(last) === 'just now' ? '' : ' ago') : '')
     const tasks = other ? [] : (state.tasks?.tickets ?? []).filter((t) => (t.home || '') === (a.home || ''))
-    const task = tasks.find((t) => t.id === (a.onTask ?? a.ticket)) ??
+    const task = tasks.find((t) => String(t.key ?? t.id) === String(a.onTask ?? a.ticket)) ??
       tasks.filter((t) => [t.fixer, t.owner].includes(a.name) && (!working || t.status === 'fixing')).sort((x, y) => y.updated - x.updated)[0]
     const brain = [state.providers?.[a.provider]?.label ?? a.provider, a.model && modelName(a.model), a.effort].filter(Boolean).join(' · ')
     const row = (label, value) => value ? `<dt>${label}</dt><dd>${value}</dd>` : ''

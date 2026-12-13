@@ -117,7 +117,7 @@ test('a merged GitHub PR supplies the patch and CI, while mutation checks still 
 })
 
 const ctx = vm.createContext({
-  esc: String, md: String, mentionSummary: (_, text) => text, avatarHTML: () => '', nameHTML: (a) => a.name, KIND_ICON: {}, KIND_LABEL: {}, ICONS: {},
+  esc: String, md: String, mentionText: String, mentionSummary: (_, text) => text, avatarHTML: () => '', nameHTML: (a) => a.name, KIND_ICON: {}, KIND_LABEL: {}, ICONS: {},
   keys: String, filesHTML: (e) => e.files.map((f) => `[${f.name}]`).join(''), activityWords: String,
 })
 for (const name of ['tasktime', 'review']) vm.runInContext(fs.readFileSync(new URL(`../ui/${name}.js`, import.meta.url), 'utf8'), ctx)

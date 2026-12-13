@@ -1583,7 +1583,7 @@ function mountThread(el, { onClose, onSeen, onAgent, onCard } = {}) {
     const hintText = who ? `Reply to ${familyOf(who)}, in the thread` : 'Reply in the thread'
     if (ta.placeholder !== hintText) ta.placeholder = hintText
     reply.classList.toggle('hidden', !who)
-    const next = JSON.stringify([lines.map((e) => [e.id, e.queued, e.now, e.held, e.paused, e.dropped, e.answer ? 1 : 0, e.asks, open.has(e.id), echoes(e.id).length, reactsSig(e), filesSig(e), e.canvas?.rev]), agents().map((a) => [a.name, a.avatar]).length])
+    const next = JSON.stringify([mentionRevision, lines.map((e) => [e.id, e.queued, e.now, e.held, e.paused, e.dropped, e.answer ? 1 : 0, e.asks, open.has(e.id), echoes(e.id).length, reactsSig(e), filesSig(e), e.canvas?.rev]), agents().map((a) => [a.name, a.avatar]).length])
     if (next !== drawn || force) {
       drawn = next
       const top = list.scrollTop
@@ -1785,7 +1785,7 @@ function taskEvent(e, who) {
   const key = String(e.ticket)
   const type = typeOf(e)
   const act = TACV_ACTS[e.act]?.(e, who) ?? esc(e.act)
-  const tail = (e.act === 'fixed' || e.act === 'note') && e.text ? `<span class="task-ev-text">${esc(snippet(e.text))}</span>` : ''
+  const tail = (e.act === 'fixed' || e.act === 'note') && e.text ? `<span class="task-ev-text">${mentionSummary(e.text, snippet(e.text))}</span>` : ''
   const lead = e.act === 'filed' || e.act === 'triaged' || e.act === 'fixed' || e.act === 'note'
   return `<div class="task-ev type-${esc(type)} act-${esc(e.act)}" id="m-${e.id}" data-ticket="${esc(key)}" title="Open #${esc(key)}">
     <span class="task-ev-icon">${ICONS[type] ?? ICONS.task}</span>

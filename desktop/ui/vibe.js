@@ -118,7 +118,7 @@ function vibePlan(row, collapsed) {
               ? `After ${vibeName(team[i - 1].name)}`
               : 'Queued'
       const label = (step.text || '').replace(/^task #\d+\s*[:.,-]?\s*/i, '') || step.task.stepTitle || step.task.summary || step.task.title
-      return `<li>${vibeFace(a)}<span>${esc(label)}<small>${esc(vibeName(a.name))}${working && a.activity ? ' · ' + esc(activityWords(a.activity)) : ''}</small></span><small class="${working ? 'vb-working' : ''}">${esc(what)}</small></li>`
+      return `<li>${vibeFace(a)}<span>${mentionText(label)}<small>${esc(vibeName(a.name))}${working && a.activity ? ' · ' + esc(activityWords(a.activity)) : ''}</small></span><small class="${working ? 'vb-working' : ''}">${esc(what)}</small></li>`
     })
     .join('')
   return `<section class="vb-card vb-plan" aria-label="${title}"><button data-v="collapse" aria-expanded="true"><b>${title}</b><small>${elapsed}</small></button><ul>${steps}</ul>

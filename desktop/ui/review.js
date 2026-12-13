@@ -112,7 +112,7 @@ function rvHeadHTML(t, x, { agentOf, at = null, view = 'receipt' } = {}) {
   const state = x?.question ? 'Has a question' : t.status === 'check' ? `To review${at && at.count ? ` · ${at.index + 1} of ${at.count}` : ''}` : t.status === 'done' ? 'Landed' : 'Under way'
   return `<header class="rv-head">
       <div class="rv-crumb">${KIND_ICON[t.kind]}<span>${KIND_LABEL[t.kind]} · #${t.id}${t.home ? ` · on ${esc(t.homeName)}` : ''}</span><span class="rv-state st-${t.status}">${state}</span><span class="grow"></span><button class="btn sm" data-rv="details" title="Its description, notes and history">Details</button></div>
-      <h2 class="rv-title">${esc(t.short || t.title)}</h2>
+      <h2 class="rv-title">${mentionText(t.short || t.title)}</h2>
       ${rvWhoHTML(t, x, agentOf)}
       ${rvTabsHTML(x, view)}
     </header>`
