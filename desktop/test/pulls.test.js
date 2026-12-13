@@ -504,3 +504,33 @@ test('compare the real rebased tree to Git’s merge, isolating the hand-edited 
   assert.deepEqual(await resolution(cwd, ancestor, base, base), [])
   assert.equal(git('status', '--porcelain'), '')
 })
+
+test('restart does not replay a merge or allow unseen resolution changes', async () => {
+  const { recoverMerges } = await import('../core/merges.js')
+  await on('refresh')
+  await on('merge')
+  hub.pulls.merges.dispose()
+  const book = new Tickets(hub.tickets.file)
+  book.get(2).merge = { state: 'needs', reason: 'resolution' }
+  recoverMerges(book)
+  assert.equal(book.get(1).merge.reason, 'interrupted')
+  assert.equal(book.get(2).merge.reason, 'changed')
+  assert.deepEqual(writes, [])
+})
+
+test('a draft and an unsent comment require explicit choices before any public write', async () => {
+  requests = [{ ...pull, draft: true }]
+  await on('refresh')
+  const f = hub.pulls.items.get(pick.key).forge
+  f.ready = async () => { writes.push('ready') }
+  await assert.rejects(on('merge'), /draft/)
+  await on('merge', { ...pick, ready: true, note: 'Looks good', post: true })
+  assert.deepEqual(writes, [])
+  await runQueued()
+  assert.deepEqual(writes, [[17, 'Looks good'], 'ready'])
+  f.status = async () => pull
+  await runQueued()
+  assert.deepEqual(writes, [[17, 'Looks good'], 'ready', [17, 'abc']])
+  assert.equal(hub.config.repos[repo.id].account, 'writer')
+  assert.equal(JSON.parse(fs.readFileSync(CONFIG)).repos[repo.id].account, 'writer')
+})

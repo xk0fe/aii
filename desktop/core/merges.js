@@ -15,8 +15,15 @@ export const methodsOf = (p) => p.methods ?? ['squash']
 // Only progress and the receipt live on tickets. Never serialize a credential, pending write,
 // authorization or a diff. After a restart an unfinished job needs another explicit press.
 export function recoverMerges(book) {
-  for (const t of book.open()) if (merging(t) || t.merge?.state === 'later') {
-    t.merge = { state: 'needs', reason: 'interrupted', message: reasons.interrupted }
+  for (const t of book.open()) {
+    if (t.merge?.state === 'later') {
+      t.merge.state = 'needs'
+      book.save()
+      continue
+    }
+    if (!merging(t) && t.merge?.reason !== 'resolution') continue
+    const reason = merging(t) ? 'interrupted' : 'changed'
+    t.merge = { state: 'needs', reason, message: reasons[reason] }
     book.move(t.id, 'check', 'clique', t.merge.message)
   }
 }
@@ -33,6 +40,7 @@ export class MergeQueue {
   remember(p, prefs) {
     const repos = this.hub.config.repos ??= {}
     const entry = repos[p.repo.id] ??= {}
+    if (Object.entries(prefs).every(([key, value]) => entry[key] === value)) return
     Object.assign(entry, prefs)
     if (prefs.method) for (const t of this.hub.tickets.open()) {
       if (t.repoRef?.repo === p.repo.id) t.repoRef.method = prefs.method

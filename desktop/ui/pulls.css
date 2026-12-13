@@ -121,3 +121,8 @@
 .mg-strip .btn.primary { background: var(--surface); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); }
 .mg-strip .btn.primary:hover { background: var(--surface-2); }
 .rv-row.st-done .rv-row-t small { white-space: normal; overflow-wrap: anywhere; }
+.mg-narrow { display: none; }
+@container (max-width: 860px) {
+  .mg-narrow { display: block; }
+  .mg-narrow h5 { display: none; }
+}

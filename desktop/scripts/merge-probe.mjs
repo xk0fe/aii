@@ -42,7 +42,9 @@ function fixtures(before) {
   clique.call = async (act, ws, op, arg) => {
     if (act === 'task' && ws === 'reviewPull') return { state: t.status === 'done' ? 'MERGED' : 'OPEN', pictures: [],
       files: ['settings/Appearance.tsx', 'app/theme.ts', 'styles/tokens.css'].map((file) => ({ file, added: 9, removed: 1 })),
-      checks: [{ name: 'Settings', status: 'passed' }, { name: 'Windows', status: 'passed' }] }
+      checks: t.repoRef.checks === 'failed' ? t.repoRef.failed.map((name) => ({ name, status: 'failed' }))
+        : t.repoRef.checks === 'pending' ? t.repoRef.running.map((name) => ({ name, status: 'running' }))
+        : [{ name: 'Settings', status: 'passed' }, { name: 'Windows', status: 'passed' }] }
     if (act !== 'repository') return call(act, ws, op, arg)
     if (op === 'refresh') return { items: [p], repos: [{ id: repo, name: 'xk0fe/aii' }], issues: [], viewers: { 'github.com': 'xk0fe' } }
     if (op === 'resolution') return [{ file: 'app/theme.ts', hunks: [{ a: 17, b: 17, lines: [['-', 'const mode = system'], ['+', 'const mode = saved ?? system']] }] }]
@@ -98,11 +100,11 @@ app.whenReady().then(async () => {
       await shot('methods')
       await click('.rv [data-method=rebase]')
       assert.equal(await js('return writes.at(-1).arg.method'), 'rebase')
-      await js("targetTask.repoRef.method = 'squash'; Object.assign(targetTask.repoRef, { checks:'failed', failed:['lint','test (windows)'] }); renderTask()")
+      await js("targetTask.updated++; targetTask.repoRef.method = 'squash'; Object.assign(targetTask.repoRef, { checks:'failed', failed:['lint','test (windows)'] }); renderTask()")
       await click('.rv [data-mg=accept]')
       await shot('failed')
       assert.match(await js("return q('.rv .mg-strip').textContent"), /2 checks failed/)
-      await js("Object.assign(targetTask.repoRef,{ checks:'pending',failed:[],running:['lint','Windows','Mac'] }); renderTask()")
+      await js("targetTask.updated++; Object.assign(targetTask.repoRef,{ checks:'pending',failed:[],running:['lint','Windows','Mac'] }); renderTask()")
       await click('.rv [data-mg=accept]')
       await shot('pending')
       assert.equal(await js('return writes.length'), 1)
@@ -113,6 +115,7 @@ app.whenReady().then(async () => {
       await click('.rv .mg-row [data-mg=undo]')
       assert.equal(await js("return q('.tk-waiting').textContent"), '2')
       await click('.rv-row[data-rv-open="5"]')
+      await js("targetTask.updated++; Object.assign(targetTask.repoRef, {checks:'passed', running: []}); renderTask()")
       for (const [reason, message] of [
         ['access', 'None of your GitHub accounts can change xk0fe/aii. Tried minin-golfdaddy and xk0fe: both can only read.'],
         ['conflict', 'It conflicts with main in 2 files, and Milo couldn’t resolve it.'],
@@ -122,12 +125,35 @@ app.whenReady().then(async () => {
         await pause()
         assert.equal(await js("return q('.rv .mg-card h3').textContent"), "Couldn't merge #164")
         await shot(reason)
+        if (reason === 'access') {
+          await js(`clique.onGithubTerminal = (fn) => { window.terminalEvent = fn; return () => {} }
+            clique.githubLogin = (action) => { if (action === 'start') terminalEvent('data','Finish signing in') }`)
+          await click('.rv [data-mg=login]')
+          assert.ok(await js("return !!q('.mg-login .xterm')"))
+          await js("terminalEvent('exit', 0)")
+          await pause()
+          assert.equal(await js('return writes.at(-1).op'), 'merge')
+          await click('.rv .mg-row [data-mg=undo]')
+          await click('.rv-row[data-rv-open="5"]')
+        }
       }
       assert.equal(await js("return document.querySelectorAll('.rv [data-resolution]').length"), 1)
       await js("Object.assign(targetTask,{status:'done',updated:Date.now()-120000,merge:{state:'landed',at:Date.now()-120000,method:'squash',account:'xk0fe'}});targetTask.repoRef.closed = true;renderTask()")
       await pause()
       assert.match(await js("return q('.rv-landed').textContent"), /Merged · squash · as xk0fe/)
       await shot('landed')
+      await js(`const s = window.__cliqueState
+        s.tasks.tickets = [targetTask]
+        targetTask.repoRef.closed = false
+        targetTask.status = 'check'
+        delete targetTask.merge
+        renderTask()`)
+      await pause()
+      await click('.rv [data-mg=accept]')
+      assert.match(await js("return q('.rv .rv-scroll').textContent"), /All reviewed. 1 merging/)
+      assert.equal(await js("return q('.tk-waiting').textContent"), '')
+      await click('.rv .mg-row [data-mg=undo]')
+      assert.equal(await js("return q('.tk-waiting').textContent"), '1')
       console.log(theme + ' ok')
     }
     assert.deepEqual(errors, [])

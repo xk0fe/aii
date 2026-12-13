@@ -1184,7 +1184,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     if (!t) {
       rvFor = null
       morph(bar, '')
-      if (merging.length) return morph(scroll, `<div class="empty-state small"><b>All reviewed. ${merging.length} merging in the background.</b></div>`)
+      if (merging.length) return morph(scroll, `<div class="empty-state small"><b>All reviewed. ${merging.length} merging in the background.</b><div class="mg-narrow">${mergeRows(merging)}</div></div>`)
       return morph(scroll, `<div class="empty-state small">${RECEIPT}<b>Nothing to review</b><span>${filter.kind || filter.owner || filter.q ? 'Nothing that came back fits the search or the filters.' : 'What your agents finish comes here: who was on it, where the time went, what changed and how it was checked.'}</span></div>`)
     }
     if (rvFor !== t.key) {

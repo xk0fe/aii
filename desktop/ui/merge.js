@@ -92,7 +92,10 @@ function mountMerge(root, { workspace, current, note, advance, redraw, refresh }
   const identity = (t) => t && [workspace(), t.id, t.repoRef?.sha, t.repoRef?.base, t.merge?.state].join('/')
   async function act(el) {
     const action = el.dataset.mg
-    if (action === 'undo') return clique.call('repository', workspace(), 'undo', { ticket: Number(el.dataset.ticket) })
+    if (action === 'undo') {
+      await clique.call('repository', workspace(), 'undo', { ticket: Number(el.dataset.ticket) }).catch(redraw)
+      return
+    }
     const t = current()
     if (!t?.repoRef || busy || mergeHidden(t)) return
     const ws = workspace()
@@ -117,6 +120,7 @@ function mountMerge(root, { workspace, current, note, advance, redraw, refresh }
         await call('sendBack', t, { note: feedback })
       } else if (action === 'later') await call('later', t)
       else {
+        if (!['accept', 'login', 'post', 'omit', 'anyway', 'auto', 'ready'].includes(action)) return
         if (action === 'login' && (!await githubSignIn() || !here())) return
         if (action === 'post' || action === 'omit') Object.assign(options, { comment: true, post: action === 'post' })
         if (['anyway', 'auto', 'ready'].includes(action)) options[action] = true
