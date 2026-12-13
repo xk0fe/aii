@@ -248,6 +248,8 @@ function mountVoice({ composer, textarea: ta, button, changed, submit, reveal })
   return {
     start,
     stop,
+    // A workspace switch must detach any pending transcription from the next draft.
+    cancel: giveUp,
     // the composer's keys: Enter stops and sends, Esc stops; true when dictation used the key
     key(e) {
       if (state === 'idle') return false

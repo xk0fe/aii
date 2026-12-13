@@ -1,5 +1,4 @@
-// One timeline shared by the dashboard and the floating chat. All action IDs include
-// their workspace. The current project controls only the destination of a new message.
+// Dashboard and floating chat each keep a position per workspace.
 const vibeOn = (s) => s?.vibe?.enabled && s.vibe.mode === 'vibe'
 const vibePlaces = [
   ['clique', 'Team', 'user'],
@@ -12,7 +11,7 @@ function vibeSwitch(mode) {
   return `<div class="mode-seg" role="radiogroup" aria-label="Mode">${['vibe', 'ide']
     .map((m) => {
       const on = m === mode
-      const tip = m === 'ide' ? 'Full control: channels, terminals, the task board' : 'One chat, Q runs the rest'
+      const tip = m === 'ide' ? 'Full control: channels, terminals, the task board' : 'A chat with Q in each workspace'
       return `<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-vmode="${m}" title="${on ? '' : esc(keysIn(tip + ' (⌘\\)'))}">${m === 'ide' ? 'IDE' : 'Vibe'}</button>`
     })
     .join('')}</div>`
@@ -28,43 +27,42 @@ const vibeFaces = (agents) =>
 const vibeAction = (ws, op, id, arg) => clique.call('vibe', ws, op, id, arg)
 const vibeFail = (err) => oops('Couldn’t do that', err)
 
-function vibeTimeline(projects) {
+function vibeTimeline(p) {
+  if (!p) return []
   const rows = []
-  for (const p of projects) {
-    const seen = new Set()
-    for (const e of p.feed) {
-      const key = `${p.id}:e:${e.id}`
-      const ask = e.kind === 'ask' || e.held
-      if (ask && !e.answer) seen.add(e.from)
-      rows.push({ key, p, e, ts: e.ts, needs: ask && !e.answer, type: ask ? 'ask' : e.kind })
+  const seen = new Set()
+  for (const e of p.feed) {
+    const key = `${p.id}:e:${e.id}`
+    const ask = e.kind === 'ask' || e.held
+    if (ask && !e.answer) seen.add(e.from)
+    rows.push({ key, p, e, ts: e.ts, needs: ask && !e.answer, type: ask ? 'ask' : e.kind })
+  }
+  for (const a of p.agents) {
+    if (a.status !== 'waiting' || !a.on || seen.has(a.name)) continue
+    rows.push({ key: `${p.id}:terminal:${a.name}`, p, ts: a.since, type: 'terminal', needs: true, e: { from: a.name } })
+  }
+  // Only group in-progress plans. Each result keeps its own review actions.
+  const plans = new Map()
+  for (const t of p.tickets) {
+    const plan = t.status === 'fixing'
+    const key = plan ? `${p.id}:plan:${t.planKey ?? t.key}` : `${p.id}:t:${t.key}`
+    const ts = t.moves?.findLast((m) => m.to === (plan ? 'fixing' : 'check'))?.at ?? (plan ? t.created : t.updated)
+    const existing = plans.get(key)
+    if (existing) {
+      existing.parts.push(t)
+      existing.started = Math.min(existing.started, ts)
+      existing.ts = Math.max(existing.ts, ts)
+      if (t.planKey) existing.title = t.planTitle
+      continue
     }
-    for (const a of p.agents) {
-      if (a.status !== 'waiting' || !a.on || seen.has(a.name)) continue
-      rows.push({ key: `${p.id}:terminal:${a.name}`, p, ts: a.since, type: 'terminal', needs: true, e: { from: a.name } })
+    const row = { key, p, t, ts, type: plan ? 'plan' : 'result', pending: t.status === 'check' }
+    if (plan) {
+      row.parts = [t]
+      row.started = ts
+      row.title = t.planTitle || rvTitle(t)
+      plans.set(key, row)
     }
-    // Only group in-progress plans. Each result keeps its own review actions.
-    const plans = new Map()
-    for (const t of p.tickets) {
-      const plan = t.status === 'fixing'
-      const key = plan ? `${p.id}:plan:${t.planKey ?? t.key}` : `${p.id}:t:${t.key}`
-      const ts = t.moves?.findLast((m) => m.to === (plan ? 'fixing' : 'check'))?.at ?? (plan ? t.created : t.updated)
-      const existing = plans.get(key)
-      if (existing) {
-        existing.parts.push(t)
-        existing.started = Math.min(existing.started, ts)
-        existing.ts = Math.max(existing.ts, ts)
-        if (t.planKey) existing.title = t.planTitle
-        continue
-      }
-      const row = { key, p, t, ts, type: plan ? 'plan' : 'result', pending: t.status === 'check' }
-      if (plan) {
-        row.parts = [t]
-        row.started = ts
-        row.title = t.planTitle || rvTitle(t)
-        plans.set(key, row)
-      }
-      rows.push(row)
-    }
+    rows.push(row)
   }
   return rows.sort((x, y) => x.ts - y.ts)
 }
@@ -180,11 +178,11 @@ function vibeResult(row, presence, pulls, editing) {
 function mountVibe(root, host) {
   const floating = host.floating
   root.innerHTML = `<div class="vb-bar">
-    <button data-v="projects" class="vb-project" aria-haspopup="menu"></button>
+    <button data-v="projects" class="vb-project" aria-controls="vb-workspaces" aria-expanded="false"></button>
     <button data-v="people" class="vb-people" aria-haspopup="menu"></button>
     ${floating ? `<button data-v="dashboard" class="icon" aria-label="Open dashboard">${ICONS.expand}</button><button data-v="close" class="icon" aria-label="Close">${ICONS.close}</button>` : vibeSwitch('vibe') + `<button data-v="more" class="icon" aria-label="More" aria-haspopup="menu">${ICONS.more}</button>`}
   </div>
-  <div class="vb-search" hidden><input class="field" type="search" aria-label="Search all projects" placeholder="Search messages"><button data-v="endSearch" class="icon" aria-label="Close search">${ICONS.close}</button></div>
+  <div class="vb-search" hidden><input class="field" type="search" aria-label="Search this workspace" placeholder="Search messages"><button data-v="endSearch" class="icon" aria-label="Close search">${ICONS.close}</button></div>
   <div class="vb-scroll"><div class="vb-items"></div></div>
   <div class="vb-intro"></div><div class="vb-pins"></div><div class="vb-box compose"></div><div class="vb-recent"></div>`
   const find = (s) => root.querySelector(s)
@@ -203,7 +201,10 @@ function mountVibe(root, host) {
     active = false,
     atEnd = true,
     fresh = false
-  let since = Number(store.get('clique.vibe.since')) || 0
+  const positions = new Map()
+  const sinceKey = () => 'clique.vibe.since.' + (current?.id ?? '')
+  let since = 0
+  const picker = mountVibeWorkspaces(root, { floating, choose, create: () => host.open('create'), focus: () => composer.focus() })
   const rowFor = (key) => rows.find((r) => r.key === key)
   const actions = bindAnswers(
     list,
@@ -223,14 +224,16 @@ function mountVibe(root, host) {
       placeholder(text) {
         const to = /^@([\w-]+(?:@[\w-]+)?)/.exec(text.trimStart())
         if (to) return 'Message ' + vibeName(to[1])
-        if (root.classList.contains('start')) return 'Describe it, paste a link, or drop a file'
+        if (root.classList.contains('start') && !root.classList.contains('returning')) return 'Describe it, paste a link, or drop a file'
         const question = rows.find((r) => r.needs && r.e.ask?.type === 'question')
-        return question ? `Answer ${vibeName(question.e.from)}, or tell Q something else` : 'Tell Q what you want next'
+        return question ? `Answer ${vibeName(question.e.from)}, or tell Q something else` : `Tell Q what you want next${current ? ' in ' + current.name : ''}`
       },
       async send(text, images) {
         atEnd = true
-        await vibeAction(current?.id, 'send', text, { images, fresh })
-        fresh = false
+        const ws = current?.id
+        await vibeAction(ws, 'send', text, { images, fresh })
+        if (ws === current?.id) fresh = false
+        else if (positions.has(ws)) positions.get(ws).fresh = false
         host.sent?.()
       },
     },
@@ -244,12 +247,20 @@ function mountVibe(root, host) {
     if (type === 'plan') return vibePlan(row, !(expanded.get(key) ?? last))
     if (type === 'result') return vibeResult(row, state.tasks?.presence, receipts.get(key)?.pulls ?? row.t.reviewPulls ?? [], editing === key)
     if (type === 'event') {
+      if (e.sentTo) {
+        const destination = projects.find((other) => other.id === e.sentTo.id)
+        const tile = state.workspaces?.find((w) => w.id === e.sentTo.id) ?? e.sentTo
+        const quote = e.quote ? `“${esc(e.quote)}” ` : ''
+        const go = destination ? `<button class="btn" data-project="${esc(destination.id)}">Go to ${esc(destination.name)}</button>` : ''
+        return `<section class="vb-card vb-sent">${wsTile(tile, { size: 32 })}
+          <div><b>${esc(e.text)}</b><small>${quote}${destination ? 'Q picks it up there.' : 'Workspace unavailable.'}</small></div>${go}</section>`
+      }
       const text = e.memory ? `Remembered for ${p.name}: ${e.text.replace(/^kept “|” in memory$/g, '')}` : e.text
       const undo = e.madeWorkspace === p.id ? 'undoWorkspace' : e.memory && !e.forgot && !e.id.includes('@') ? 'forget' : ''
       return `<div class="vb-line">${e.memory ? ICONS.brain : ICONS.check} ${esc(text)}${undo ? `<button data-v="${undo}">Undo</button>` : ''}</div>`
     }
     const files = filesHTML({ id: key, files: [...fxOwn(e.images ?? []), ...(e.files ?? [])] })
-    if (type === 'msg') return `<div class="vb-user"><div>${mentionText(e.text)}</div>${files}</div>`
+    if (type === 'msg') return `<div class="vb-user"><div>${mentionText(e.text)}</div>${typeof e.forwarded === 'string' ? `<small class="vb-from">From ${esc(e.forwarded)}</small>` : ''}${files}</div>`
     const a = vibeAgent(p, e.from)
     return `<div class="vb-reply">${vibeFace(a, 30)}<div>${a.system ? '' : `<b>${esc(vibeName(a.name))}</b>`}<div class="vb-text">${md(e.text, e.id)}</div>${files}</div></div>`
   }
@@ -346,11 +357,10 @@ function mountVibe(root, host) {
     )
     const start = !stream.length && find('.vb-search').hidden
     root.classList.toggle('start', start)
-    const people = projects.flatMap((p) =>
-      p.agents.filter((a) => a.on && ['working', 'waiting', 'starting'].includes(a.status)).map((a) => ({ p, a })),
-    )
+    root.classList.toggle('returning', !!current && !newWorkspace && !since)
+    const people = atWork()
     const count = rows.filter((r) => r.needs).length
-    morph(find('.vb-project'), `<span>${esc(current?.name || 'Projects')}</span>${ICONS.chevron}`)
+    morph(find('.vb-project'), `<span>${esc(current?.name || 'Workspaces')}</span>`)
     const work = find('.vb-people')
     work.hidden = !(people.length || count)
     work.classList.toggle('waiting', !!count)
@@ -358,7 +368,7 @@ function mountVibe(root, host) {
       work,
       `${vibeFaces(people.map((v) => v.a))}<i></i><span>${count ? count + (count === 1 ? ' needs you' : ' need you') : people.length + ' at work'}</span>`,
     )
-    const recent = [...projects].sort((a, b) => b.last - a.last).slice(0, 3)
+    const recent = projects.filter((p) => p !== current).slice(0, 3)
     const q = current?.agents.find((a) => a.system) ?? {
       name: 'q',
       system: true,
@@ -366,6 +376,7 @@ function mountVibe(root, host) {
     }
     morph(
       find('.vb-intro'),
+      root.classList.contains('returning') ? `${vibeFace(q, 54)}<h1>What’s next for ${esc(current.name)}?</h1>` :
       `${vibeFace(q, 88)}<h1>What are we making?</h1><p>Tell Q. It sets up the project and the team, and comes back when there’s something to see.</p>`,
     )
     morph(
@@ -374,10 +385,7 @@ function mountVibe(root, host) {
         recent.map((p) => `<button data-project="${esc(p.id)}">${esc(p.name)} <small>${esc(lastActivity(p))}</small></button>`).join(''),
     )
     const html = since && !query ? ['<button data-v="earlier">Earlier messages</button>'] : []
-    let previous
     for (const row of stream) {
-      if (previous && previous !== row.p.id) html.push(`<div class="vb-divider" data-divider="${esc(row.p.id)}">${esc(row.p.name)}</div>`)
-      previous = row.p.id
       html.push(`<div data-row="${esc(row.key)}" class="vb-row vb-${row.type}-row">${item(row, row === stream.at(-1))}</div>`)
     }
     if (query && !stream.length) html.push('<p class="vb-line">No messages found</p>')
@@ -390,39 +398,25 @@ function mountVibe(root, host) {
     else pins()
   }
   function lastActivity(p) {
+    const last = p.feed.at(-1)?.ts
     const busy = p.agents.filter((a) => a.status === 'working').length
-    return busy ? `● ${busy} at work` : p.last ? ago(p.last) : ''
+    return busy ? `● ${busy} at work` : last ? ago(last) : ''
   }
   function earlier() {
     since = 0
-    store.set('clique.vibe.since', '0')
+    store.set(sinceKey(), '0')
     draw()
   }
   async function choose(id) {
     if (id !== current?.id) await clique.call('workspace', 'switch', id)
-    if (since) earlier()
-    atEnd = false
-    const divider = [...list.querySelectorAll('[data-divider]')].findLast((el) => el.dataset.divider === id)
-    const target = divider || node(rows.find((r) => r.p.id === id)?.key || '')
-    target?.scrollIntoView({ block: 'start' })
     composer.focus()
   }
-  function projectMenu(at) {
-    popMenu(
-      at,
-      [
-        ...projects.map((p) => ({ act: 'ws:' + p.id, label: p.name, hint: lastActivity(p), on: p.id === current?.id })),
-        '-',
-        { act: 'create', label: 'New workspace…', icon: ICONS.plus },
-        { act: 'workspaces', label: 'All projects' },
-      ],
-      (act) => (act.startsWith('ws:') ? choose(act.slice(3)).catch(vibeFail) : host.open(act)),
-    )
+  function atWork() {
+    const p = current
+    return p ? p.agents.filter((a) => a.on && ['working', 'waiting', 'starting'].includes(a.status)).map((a) => ({ p, a })) : []
   }
   function peopleMenu(at) {
-    const people = projects.flatMap((p) =>
-      p.agents.filter((a) => a.on && ['working', 'waiting', 'starting'].includes(a.status)).map((a) => ({ p, a })),
-    )
+    const people = atWork()
     popMenu(
       at,
       people.map(({ p, a }, i) => ({
@@ -466,7 +460,7 @@ function mountVibe(root, host) {
         if (act === 'new') {
           fresh = true
           since = Date.now()
-          store.set('clique.vibe.since', String(since))
+          store.set(sinceKey(), String(since))
           return endSearch()
         }
         host.open(act)
@@ -530,7 +524,6 @@ function mountVibe(root, host) {
     const b = ev.target.closest('button')
     if (!b) return
     const { v, project, pin } = b.dataset
-    if (v === 'projects') return projectMenu(b)
     if (v === 'people') return peopleMenu(b)
     if (v === 'more') return more(b)
     if (v === 'endSearch') return endSearch()
@@ -577,28 +570,67 @@ function mountVibe(root, host) {
     run(r, vibeLivePull(r.t) ? 'pull' : ev.key.toLowerCase() === 'a' ? 'accept' : 'back')
   })
   addEventListener('storage', (e) => {
-    if (e.key === 'clique.vibe.since') {
+    if (e.key === sinceKey()) {
       since = Number(e.newValue) || 0
       draw()
     }
   })
+  let newWorkspace = false
+  // A short overlap keeps both views anchored at their own scroll positions.
+  function fadeOut() {
+    if (reduceMotion() || !scroll.clientHeight) return
+    const old = scroll.cloneNode(true)
+    old.inert = true
+    old.setAttribute('aria-hidden', 'true')
+    old.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'))
+    Object.assign(old.style, { position: 'absolute', top: scroll.offsetTop + 'px', left: 0, width: '100%', height: scroll.clientHeight + 'px', pointerEvents: 'none' })
+    root.append(old)
+    old.scrollTop = scroll.scrollTop
+    old.animate([{ opacity: 1 }, { opacity: 0 }], 120).finished.finally(() => old.remove())
+    scroll.animate([{ opacity: 0 }, { opacity: 1 }], 120)
+  }
   return {
     render(next) {
       state = next
+      const wasActive = active
       active = vibeOn(next)
       if (!active) {
+        picker.render(false)
         composer.stopVoice()
         visible.disconnect()
         receipts.clear()
         return
       }
-      projects = next.vibe.projects ?? []
-      current = projects.find((p) => p.id === next.workspace?.id)
-      rows = vibeTimeline(projects)
-      for (const p of projects) p.last = rows.findLast((r) => r.p === p)?.ts
+      const nextProjects = next.vibe.projects ?? []
+      const project = nextProjects.find((p) => p.id === next.workspace?.id)
+      const changed = current?.id !== project?.id
+      if (changed) {
+        if (wasActive) fadeOut()
+        picker.close()
+        if (current) positions.set(current.id, { top: scroll.scrollTop, atEnd, fresh })
+        newWorkspace = !project || !projects.some((p) => p.id === project.id) && (wasActive || project.id === 'default')
+        current = project
+        const saved = positions.get(project?.id)
+        atEnd = saved?.atEnd ?? true
+        fresh = saved?.fresh ?? false
+        since = Number(store.get(sinceKey())) || 0
+        editing = null
+        search.value = ''
+        find('.vb-search').hidden = true
+        composer.setChannel({ ws: current?.id ?? '', id: 'vibe' })
+      }
+      projects = nextProjects
+      current = project
+      picker.render(true, projects, current, next.workspaces)
+      rows = vibeTimeline(current)
       for (const key of receipts.keys()) if (!rowFor(key)) receipts.delete(key)
       draw()
+      if (changed && !atEnd) {
+        scroll.scrollTop = positions.get(current.id).top
+        pins()
+      }
     },
+    closePicker: picker.close,
     focus: composer.focus,
     focusDecision,
     stopVoice: composer.stopVoice,

@@ -9,7 +9,7 @@
 // config.json itself. It's the way an agent asks before it changes your app, and the way you say yes or no.
 // Clique.tool runs them: core/clique.js. No Electron in here.
 import { SYSTEM_AGENT_CHOICES } from './system-agent.js'
-import { inVibe, sendVibe } from './vibe.js'
+import { inVibe, projectForVibe, sendVibe } from './vibe.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { GENERAL, channelName, checkLook, named, sharedNames, workspacesIn } from './workspaces.js'
@@ -152,6 +152,15 @@ function folderOf(raw) {
 function currentRequest(hub, from) {
   const id = hub?.agents.get(from)?.current
   return hub?.feed.find(e => e.id === id && e.vibe && e.kind === 'msg' && e.from === 'you' && e.to === from)
+}
+
+// The source gets a receipt only once the destination's Q has the request.
+async function passToProject(clique, hub, target, request, made = false) {
+  if (hub.feed.some(e => e.requestId === request.id && e.sentTo)) throw new Error('This request has already been passed on.')
+  await sendVibe(clique, target, request.text, request.images ?? [], { forwarded: hub.space.name })
+  const name = target.space.name
+  hub.post({ kind: 'event', from: 'clique', vibe: true, sentTo: { id: target.ws, name }, requestId: request.id,
+    text: made ? `Made ${name}. Q is starting there.` : `Sent to ${name}` })
 }
 
 function joined(hub, names) {
@@ -479,8 +488,7 @@ export const TOOLS = {
         say: `Can I move this request to ${w.name}?`, did: `moved to ${w.name}`,
         run: async () => {
           if (!inVibe(clique.config.data) || hub !== clique.screen || target.space.name !== destination || currentRequest(hub, from) !== request || clique.hubs.get(w.id) !== target) throw new Error('The project changed. Ask again in the current project.')
-          await sendVibe(clique, target, request.text, request.images ?? [], { forwarded: true })
-          clique.workspaceAction('switch', w.id)
+          await passToProject(clique, hub, target, request)
           return `sent to Q in ${w.name}. Do not send it again`
         },
       }
@@ -510,13 +518,16 @@ export const TOOLS = {
         run: () => {
           const show = Boolean(offer && inVibe(clique.config.data) && hub === clique.screen)
           if (request && (!show || currentRequest(hub, from) !== request)) throw new Error('The request changed. Ask again in the current project.')
-          // Keep the source current until delivery succeeds. If delivery fails,
-          // Q can offer to move the same request to the workspace we just made.
-          const { id } = clique.workspaceAction('create', null, { name, folder, members, icon: flags.icon, color: flags.color, show: show && !request })
+          // A first request has no previous conversation to keep in view.
+          // In an established chat, only the user's Go to button switches.
+          const chat = show && projectForVibe(clique.snapshot(hub))
+          const first = show && !chat.tickets.length && !chat.feed.some(e =>
+            e.id !== request?.id && !e.ask?.offer && (!request || e.re !== request.id) && ['msg', 'reply', 'ask'].includes(e.kind))
+          const { id } = clique.workspaceAction('create', null, { name, folder, members, icon: flags.icon, color: flags.color, show: first && !request })
           if (offer) clique.hubs.get(id).post({ kind: 'event', from: 'clique', vibe: true, madeWorkspace: id, text: `Made the ${name} workspace.${members.length ? ' ' + members.join(', ') + ' joined it.' : ''}` })
-          if (request) return sendVibe(clique, clique.hubs.get(id), request.text, request.images ?? [], { forwarded: true }).then(
+          if (request) return passToProject(clique, hub, clique.hubs.get(id), request, true).then(
             () => {
-              if (hub === clique.screen && inVibe(clique.config.data)) clique.workspaceAction('switch', id)
+              if (first && hub === clique.screen && inVibe(clique.config.data)) clique.workspaceAction('switch', id)
               return `made ${name} and sent this request to Q there. Do not send it again or start it here`
             },
             (err) => {

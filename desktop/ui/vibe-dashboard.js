@@ -86,7 +86,7 @@ function mountVibeDashboard() {
       ['Terminals', 'Watch the work, on any plan'],
       ['Team', 'Settings › Team. Pick who does what.'],
       ['Channels', 'Q uses them for you. Not shown.'],
-      ['Workspaces', 'Q creates them and switches when you change topic'],
+      ['Workspaces', 'Each workspace has its own chat. Open the list at the left edge or press ' + keysIn('⌘E') + '.'],
       ['Memory', 'Settings › Memory. New memories appear in the chat.'],
       ['Usage', 'Settings › Usage. Q tells you before a limit is near.'],
     ]
@@ -176,7 +176,7 @@ function mountVibeDashboard() {
     if (enabled && !on) {
       const tip = store.get('clique.vibe.intro')
         ? ''
-        : `<div class="vb-tip">Vibe mode is here. Click Vibe for one chat where Q runs the rest.<button class="icon" aria-label="Dismiss">${ICONS.close}</button></div>`
+        : `<div class="vb-tip">Vibe mode is here. Each project gets its own chat with Q.<button class="icon" aria-label="Dismiss">${ICONS.close}</button></div>`
       morph(bar, vibeSwitch('ide') + tip)
     }
     chat?.render(next)

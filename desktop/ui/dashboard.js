@@ -809,7 +809,7 @@ function drawSettings() {
       clique.dev && stRow({ act: 'config', icon: 'braces', name: 'Open config.json', value: 'developer' }),
     ]),
     group('Experiments', [
-      stRow({icon:'mark',name:'Vibe mode',about:'One chat. Q runs the team, the workspaces and the tasks.',control:toggle('vibe',state.vibe?.enabled)}),
+      stRow({icon:'mark',name:'Vibe mode',about:'A chat for each workspace. Q runs the team and the tasks.',control:toggle('vibe',state.vibe?.enabled)}),
       x && x.mouse !== null && stRow({ icon: 'pointer', name: 'Follow the mouse', about: 'The floating chat waits by the pointer and opens where it is, with no dock to put somewhere', control: toggle('mouse', x.mouse) }),
       x && stRow({ icon: 'shrink', name: 'Minimised dock', about: x.miniApplies ? 'The dock shrinks to the mark, with a beat that moves while agents work. A click opens the chat' : 'Not while the chat follows the mouse: there’s no dock', control: toggle('mini', x.mini && x.miniApplies, { disabled: !x.miniApplies }) }),
     ]),

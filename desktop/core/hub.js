@@ -4119,7 +4119,7 @@ export class Hub extends EventEmitter {
     const sched = from === 'you' && scheduled && typeof scheduled === 'object' && typeof scheduled.id === 'string' ? { id: scheduled.id.slice(0, 16), at: Number(scheduled.at) || Date.now(), ...(Number(scheduled.late) > 0 && { late: Number(scheduled.late) }) } : null
     // (a new conversation and a task each start a turn of their own: there's no turn of theirs to join)
     const urgent = Boolean(now) && from === 'you' && !fresh && ticket === undefined
-    const extra = { ...(vibe && { vibe: true }), ...(forwarded && { forwarded: true }), ...(fresh && { fresh: true }), ...(ticket !== undefined && { ticket, title, ...(type && { type }) }), ...(triage && { triage: true }), ...(sched && { scheduled: sched }), ...(urgent && { now: true }) }
+    const extra = { ...(vibe && { vibe: true }), ...(forwarded && { forwarded }), ...(fresh && { fresh: true }), ...(ticket !== undefined && { ticket, title, ...(type && { type }) }), ...(triage && { triage: true }), ...(sched && { scheduled: sched }), ...(urgent && { now: true }) }
     // the channel it's said in: the one you said it in, or the one an agent's working in. One from another computer that
     // this workspace doesn't have keeps its name and brief, so its agents get the brief all the same.
     const remote = channelName && channel !== GENERAL && /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(channel))

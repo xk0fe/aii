@@ -179,7 +179,7 @@ export function vibeFixture(files) {
         return emit()
       }
       if (scene === 'localResult') return emit()
-      docs.feed = [msg('f', 2, 'Moved over to the docs site. Ada is writing the page about cart suggestions now.', 'q')]
+      docs.feed = [msg('f', 2, 'Ada is writing the page about cart suggestions now.', 'q')]
       status(docs, 'Ada', 'working')
       state.workspace = { ...state.workspace, id: docs.id, name: docs.name }
     }
