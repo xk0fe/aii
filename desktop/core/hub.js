@@ -20,7 +20,7 @@ import { addSpan, addStep, addFile, clearGitFiles, addCheck, addShare, addHelper
 import { reviewTicket, readReviewPull } from './taskreview.js'
 import { Pulls } from './pulls.js'
 import { Changes } from './changes.js'
-import { SOURCES, NAME as SKILL_NAME, listSkills, resolveSkills, pluginFor, skillsIndex, sourceDirs, addSkill, removeSkill } from './skills.js'
+import { SOURCES, NAME as SKILL_NAME, listSkills, resolveSkills, readSkill, pluginFor, skillsIndex, sourceDirs, addSkill, removeSkill } from './skills.js'
 import { fromStatusLine, fromCodexLog, codexLog, againstLimit, tokens as tokenCount, limitsFrom, codexLimitsFrom, limitName, spentFrom, codexSpent } from './context.js'
 import { callResult } from './transcript.js'
 import { screenOf, dialogOf, keyToward, screenTail } from './screen.js'
@@ -105,7 +105,7 @@ export const openConfig = (also) => new Config(CONFIG, DEFAULTS, {
     also?.(data)
   },
 })
-const AGENT_KEYS = ['system', 'area', 'prompt', 'images', 'skills', 'provider', 'cli', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'off', 'avatar', 'contextLimit', 'onContextLimit', 'clones', 'shared', 'account', 'memory']
+const AGENT_KEYS = ['system', 'area', 'prompt', 'images', 'skills', 'skillFolders', 'provider', 'cli', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'off', 'avatar', 'contextLimit', 'onContextLimit', 'clones', 'shared', 'account', 'memory']
 const RESERVED = new Set(['you', 'any', 'clique', 'crew']) // (crew: what the app called itself in chats before its rename)
 // an unquoted # starts a comment in the shell, and `clique post` is all that arrives
 const POST_USAGE = 'usage: clique post <channel> "message" (the name alone: an unquoted # starts a shell comment)'
@@ -807,7 +807,7 @@ export class Hub extends EventEmitter {
   }
 
   launchKey(a) {
-    return a && JSON.stringify([this.providerOf(a)?.id, this.modelOf(a), a.effort, a.tier, a.cwd, a.args, a.yolo, a.area, a.prompt, a.images, this.accountOf(a)?.id ?? '', a.skills ?? [], this.cliMemoryFor(a)])
+    return a && JSON.stringify([this.providerOf(a)?.id, this.modelOf(a), a.effort, a.tier, a.cwd, a.args, a.yolo, a.area, a.prompt, a.images, this.accountOf(a)?.id ?? '', a.skills ?? [], a.skillFolders?.filter((x) => x.workspace === this.ws), this.cliMemoryFor(a)])
   }
 
   relaunchWhenFree(a) {
@@ -1008,6 +1008,14 @@ export class Hub extends EventEmitter {
     let r = { give: [], has: [], missing: [] }
     try {
       if (names.length) r = resolveSkills(names, cli) // (an agent with none of its own: nothing is looked for)
+      // Explicit shares from this project's folders or a plugin. Never scan
+      // the Skills page catalogue on launch.
+      for (const grant of a.skillFolders ?? []) {
+        if (grant.workspace !== this.ws) continue
+        const skill = readSkill(grant.dir)
+        if (!skill) r.missing.push(grant.name)
+        else if (![...r.give, ...r.has].some((s) => s.name === skill.name)) r.give.push(skill)
+      }
     } catch {}
     const missing = r.missing.join(', ')
     if (missing && a.skillsMissing !== missing) {

@@ -5,6 +5,7 @@
 import './core/migrate-now.js' // first: an older install's folder is moved before anything below reads it
 import { moveUserData } from './core/migrate.js'
 import { movedPath } from './core/home.js'
+import { SkillPage } from './core/skill-page.js'
 import { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, nativeImage, nativeTheme, globalShortcut, dialog, shell, clipboard, powerSaveBlocker, powerMonitor, systemPreferences, protocol, autoUpdater as systemUpdater } from 'electron'
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -143,6 +144,7 @@ async function start() {
   // bin/ goes on the agents' PATH, so it has to be a real folder: in an installed CLIque, the one next to app.asar.
   const bin = path.join(dir, 'bin').replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked')
   clique = new Clique({ bin, computerName: computerName(), host: { file: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } } })
+  setInterval(() => clique.skillUsage({ idle: true }).catch((e) => logLine('skills', e.message)), 600_000).unref()
   installThumbnails(nativeImage, HOME)
   monitorPresence(clique, powerMonitor, path.join(HOME, 'presence.json'))
   // A page an agent attached runs in a sandbox of its own, never in the chat's page (core/sandbox.js). One on a linked
@@ -922,6 +924,23 @@ const actions = {
   // addSkill() asks for a folder with a SKILL.md and copies it into CLIque's own (addSkill(dir) takes one dropped on
   // the sheet); removeSkill(name) takes one of CLIque's own out; showSkill(name) shows where one is.
   skills: (home) => clique.skills(home),
+  skillPage: async (ws, op, arg = {}) => {
+    const hub = clique.here
+    if (!hub || hub.ws !== ws) throw new Error('Open this workspace first.')
+    if (op === 'usage') return clique.skillUsage({ workspace: ws, detail: arg.detail, task: arg.task, cached: arg.cached })
+    const page = hub.skillPage ??= new SkillPage(hub)
+    if (op === 'pick') {
+      const result = await dialog.showOpenDialog(dash, { title: 'Add a skill', properties: ['openDirectory'] })
+      return result.filePaths[0]
+    }
+    if (op === 'reveal') return shell.showItemInFolder(page.get(arg.id).file)
+    if (op === 'open') {
+      const error = await shell.openPath(page.get(arg.id).file)
+      if (error) throw new Error(error)
+      return
+    }
+    return page.action(op, arg)
+  },
   addSkill: async (dir) => {
     dir ??= (await dialog.showOpenDialog(dash, { title: 'Add a skill', message: 'A skill is a folder with a SKILL.md in it', buttonLabel: 'Add skill', properties: ['openDirectory'] })).filePaths[0]
     return dir ? clique.addSkill(dir) : null

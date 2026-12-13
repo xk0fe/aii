@@ -28,7 +28,7 @@ const TABS = [
 ]
 // at work: what it's doing says more than its status. Waiting on a teammate, the status says it (who it waits on).
 const atWork = (a) => (a?.status === 'working' && !a.waitingOn?.length) || a?.status === 'waiting'
-function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, onWorkspace, onRenamed, onAccounts }) {
+function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, onWorkspace, onRenamed, onAccounts, onAddSkill }) {
   // the header: in the dashboard's row of place headers (common.js pageHead), like every place's
   headIn.insertAdjacentHTML('beforeend', pageHead({
     id: 'clique', glyph: markSVG('0 4 24 18'), title: 'Team',
@@ -772,7 +772,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     const msg = card.querySelector('.pd-msg')
     msg.textContent = ''
     try {
-      const name = await clique.call('addSkill')
+      const name = onAddSkill ? await onAddSkill(editing) : await clique.call('addSkill')
       if (!name) return
       if (!draft.skills.includes(name)) draft.skills = [...draft.skills, name]
       syncSave()
