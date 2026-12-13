@@ -3730,7 +3730,7 @@ function mountComposer(el, { vibe, dropZone = el, onSend, onTarget, onDictate, o
       const talking = isConvo(target)
       if (vibe) {
         await vibe.send(text, images)
-        if (ta.value.trim() !== text) return
+        if (draftKey(target) === sentFrom && ta.value.trim() !== text) return
       } else if (kind) {
         // in a conversation, a task is for that agent unless it @names someone else
         const { owner, text: what } = ownerIn(text.replace(TACV_PREFIX, ''), agents.filter((a) => !a.cloneOf))
@@ -3906,7 +3906,10 @@ function mountComposer(el, { vibe, dropZone = el, onSend, onTarget, onDictate, o
     setChannel(c) {
       const before = draftKey(target)
       channel = c
-      if (draftKey(target) !== before) swapKeys(before, draftKey(target))
+      if (draftKey(target) !== before) {
+        if (vibe && voice?.busy()) voice.cancel()
+        swapKeys(before, draftKey(target))
+      }
       draw()
     },
     // an agent renamed: the draft you put aside for it goes with it

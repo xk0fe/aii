@@ -564,6 +564,7 @@ test('only Q receives the Vibe reminder, including when changing mode without re
 
 test('workspace offers ask even under auto, then pass exactly the user request to the new Q once', async () => {
   const { clique, hub } = cliqueWith({ ...inChat, tools: 'auto' })
+  hub.feed.length = 0 // the first request in an empty workspace
   await vibeAction(clique, hub.ws, 'send', 'Build this shop', { images: [] })
   const msg = hub.feed.at(-1)
   hub.systemAgent().current = msg.id
@@ -585,9 +586,25 @@ test('workspace offers ask even under auto, then pass exactly the user request t
   assert.equal(target.feed.at(-1).text, msg.text)
   assert.equal(target.feed.at(-1).to, 'q')
   const state = vibeState(clique, clique.snapshot())
-  assert.equal(state.projects.flatMap((p) => p.feed).filter((e) => e.text === msg.text).length, 1)
+  for (const p of state.projects) assert.equal(p.feed.filter((e) => e.text === msg.text).length, 1)
+  assert.equal(target.feed.at(-1).forwarded, hub.space.name)
   await assert.rejects(vibeAction(clique, hub.ws, 'send', 'stale', {}), /project changed/)
   await assert.rejects(vibeAction(clique, hub.ws, 'answer', pending.id, { allow: true }), /already been answered/)
+})
+
+test('an approved workspace offer from an established chat preserves the current project', async () => {
+  const { clique, hub } = cliqueWith(inChat)
+  await vibeAction(clique, hub.ws, 'send', 'Keep working on the store', {})
+  await vibeAction(clique, hub.ws, 'send', 'Build a docs site', {})
+  hub.systemAgent().current = hub.feed.at(-1).id
+  const offer = clique.tool(hub, 'q', ['workspace', 'add', 'Docs'])
+  await vibeAction(clique, hub.ws, 'answer', hub.feed.at(-1).id, { allow: true })
+  assert.match(await offer, /sent this request/)
+  const target = [...clique.hubs.values()].find(h => h.space.name === 'Docs')
+  hubs.push(target)
+  assert.equal(clique.screen, hub)
+  assert.equal(target.feed.at(-1).text, 'Build a docs site')
+  assert.equal(hub.feed.findLast(e => e.sentTo).text, 'Made Docs. Q is starting there.')
 })
 
 test('moving a request requires the active Vibe message and is scoped to the original project', async () => {
@@ -604,8 +621,15 @@ test('moving a request requires the active Vibe message and is scoped to the ori
   await assert.rejects(move.run(), /project changed/)
   hub.systemAgent().current = hub.feed.at(-1).id
   await plan().run()
-  assert.equal(clique.screen, target)
+  assert.equal(clique.screen, hub)
   assert.equal(target.feed.at(-1).text, 'Change docs')
+  assert.equal(target.feed.at(-1).forwarded, hub.space.name)
+  const [source, docs] = vibeState(clique, clique.snapshot()).projects
+  const receipt = source.feed.findLast(e => e.sentTo)
+  assert.equal(receipt.quote, 'Change docs')
+  assert.deepEqual(receipt.sentTo, { id, name: 'Docs' })
+  assert.equal(docs.feed.findLast(e => e.forwarded).text, 'Change docs')
+  await assert.rejects(move.run(), /already been passed/)
   const sent = []
   clique.ticket = (...args) => sent.push(args)
   await vibeAction(clique, hub.ws, 'accept', '1')
@@ -714,7 +738,7 @@ test('a failed handoff keeps the new workspace and can retry through workspace u
   assert.equal(hub.feed.at(-1).kind, 'ask')
   await vibeAction(clique, hub.ws, 'answer', hub.feed.at(-1).id, { allow: true })
   assert.match(await retry, /sent to Q in Shop/)
-  assert.equal(clique.screen, target)
+  assert.equal(clique.screen, hub)
   assert.equal(clique.hubs.size, 2)
   assert.equal(target.feed.filter(e => e.text === 'Build the shop').length, 1)
 })

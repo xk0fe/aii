@@ -133,6 +133,7 @@ for (const handle of [$('.pill'), $('.panel header')]) {
 // focus=false opens the chat without pulling you out of the app you're in (e.g. after closing the dashboard).
 // quick: only the message box (under the mouse).
 function setOpen(open, focus = open, { quick = false } = {}) {
+  if (!open) vibeChat?.closePicker()
   if (!open) vibeChat?.stopVoice()
   if (!open) composer.stopVoice() // closing the panel ends dictation, keeping what it heard
   if (open && quick !== isQuick()) threadPane.close() // (the message box has no room for a thread)

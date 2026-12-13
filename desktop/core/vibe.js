@@ -26,7 +26,7 @@ export const VIBE_PROMPT =
 export function vibeReminder(config, agent) {
   if (!agent.system || !inVibe(config)) return ''
   return `[clique] Vibe mode for this turn. ${VIBE_PROMPT}
-Use clique app workspaces to find projects. Offer a new project with clique app workspace add. If the user chooses Just this once, do the work here. For a different project, say where you're moving and use clique app workspace use <name> to pass the user's request to its Q. Track work as tasks, name the task in each hand-off, and leave acceptance to the user.`
+Use clique app workspaces to find projects. Offer a new project with clique app workspace add. If the user chooses Just this once, do the work here. For another project, use clique app workspace use <name> to pass the request to its Q. Tell the user in one line after delivery. Never switch projects for them. Track work as tasks, name the task in each hand-off, and leave acceptance to the user.`
 }
 
 // A hand-off can open its own ticket even when it's a step of an existing
@@ -72,14 +72,14 @@ function handoffLabel(text) {
 export function projectForVibe({ workspace, agents, feed, tasks }) {
   const byId = new Map(feed.map((e) => [e.id, e]))
   const system = new Set(agents.filter((a) => a.system).map((a) => a.name))
-  const replied = new Set(feed.filter((e) => e.kind === 'reply').map((e) => e.re))
+  const replies = new Map(feed.filter((e) => e.kind === 'reply').map((e) => [e.re, e]))
   const seen = new Set()
   const visible = feed.filter((e) => {
     if (e.kind === 'ask') return !e.answer || !e.ask?.offer || !e.answer.allow || e.answer.failed
     if (e.kind === 'event') return Boolean(e.memory || e.limit || e.spend || e.vibe)
     if (e.kind === 'msg') {
       if (e.held) return true
-      if (e.from !== 'you' || e.clique || e.ticket != null || e.scheduled || e.forwarded) return false
+      if (e.from !== 'you' || e.clique || e.ticket != null || e.scheduled) return false
       if (e.sendId && seen.has(e.sendId)) return false
       if (e.sendId) seen.add(e.sendId)
       return true
@@ -103,7 +103,7 @@ export function projectForVibe({ workspace, agents, feed, tasks }) {
       name: e.to,
       text: e === handoff ? label : e.text?.split('\n')[0].slice(0, 120),
       at: e.ts,
-      done: Boolean(e.answered || replied.has(e.id)),
+      done: Boolean(e.answered || replies.has(e.id)),
       queued: e.queued,
     }))
     if (!source || (t.report && splitReport(t.report).title !== t.title)) return { ...t, key, steps }
@@ -113,7 +113,13 @@ export function projectForVibe({ workspace, agents, feed, tasks }) {
   return {
     id: workspace.id,
     name: workspace.name,
-    feed: visible,
+    feed: visible.map((e) => {
+      if (!e.sentTo) return e
+      const request = byId.get(e.requestId)
+      const reply = replies.get(e.requestId)
+      // Keep the card immediately after Q's confirmation once the reply arrives.
+      return { ...e, quote: request?.text, ts: reply ? Math.max(e.ts, reply.ts + 1) : e.ts }
+    }),
     tickets: plans,
     agents: agents.map(({ name, avatar, system, status, on, since, activity, onTask, ticket, cloneOf, home }) => ({
       name,
