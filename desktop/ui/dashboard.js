@@ -1,7 +1,7 @@
 // Full-screen view, laid out like a group chat: the sidebar (the workspace, its places, and a conversation with each
 // agent) and what's open: a channel (#general or one you made), one agent's conversation with its terminal docked beside it,
 // Team, Tasks, Terminals or Usage.
-/* global stopNow, mountSchedules, mountAccounts, mountUsage, mountMemory, shownName, mountTour, pageHead, headTitle, mountSearch, glide, reduceMotion, EASE, DUR, isUnread, mountWorkspaces, shortPath, pathParts, keys, keysIn, commandKey, workspaceKey, ON_WINDOWS, THIS_COMPUTER, upFirst, notify, oops, errorReason, errorLine, burst, wsColor, wsTile, wsLabel, statusClass, displayName, contextRing, ctxLevel, mountTasks, clique, live, store, morph, modeMarks, modeChips, powerSwitch, statusText, brainShort, brainLabel, brainWords, cliqueGroups, grouped, segmented, celebrate, agentColor, markSVG, mountFeed, mountComposer, mountCollection, avatarHTML, esc, plural, popMenu, ICONS, svg, Terminal, FitAddon, needsYou, needText, clonesOf, cloneTag, runningSubs, blockedOn, activityWords, isConvo, familyOf, nameHTML, hasWorkspaces, paceWarning, usageTip, usageLine, usageByComputer, resetsText, modelName, PRODUCT_NAME, mountSetup, faceStack, computerIcon, computerKey, computerShape, DEVICE_ICONS, deviceChoice, saveDeviceChoice, deviceEmoji, deviceGlyph, channelOf, pauseMenu, notifyTime, notifyClock, notifyHeld */
+/* global stopNow, mountSchedules, mountAccounts, mountUsage, mountSkills, mountMemory, shownName, mountTour, pageHead, headTitle, mountSearch, glide, reduceMotion, EASE, DUR, isUnread, mountWorkspaces, shortPath, pathParts, keys, keysIn, commandKey, workspaceKey, ON_WINDOWS, THIS_COMPUTER, upFirst, notify, oops, errorReason, errorLine, burst, wsColor, wsTile, wsLabel, statusClass, displayName, contextRing, ctxLevel, mountTasks, clique, live, store, morph, modeMarks, modeChips, powerSwitch, statusText, brainShort, brainLabel, brainWords, cliqueGroups, grouped, segmented, celebrate, agentColor, markSVG, mountFeed, mountComposer, mountCollection, avatarHTML, esc, plural, popMenu, ICONS, svg, Terminal, FitAddon, needsYou, needText, clonesOf, cloneTag, runningSubs, blockedOn, activityWords, isConvo, familyOf, nameHTML, hasWorkspaces, paceWarning, usageTip, usageLine, usageByComputer, resetsText, modelName, PRODUCT_NAME, mountSetup, faceStack, computerIcon, computerKey, computerShape, DEVICE_ICONS, deviceChoice, saveDeviceChoice, deviceEmoji, deviceGlyph, channelOf, pauseMenu, notifyTime, notifyClock, notifyHeld */
 
 const $ = (s) => document.querySelector(s)
 const THEME = {
@@ -45,14 +45,16 @@ const composer = mountComposer($('.compose'), { dropZone: $('.chat'), onSend: ()
 const schedules = mountSchedules({ later: $('#later'), list: $('#scheduled'), getState: () => state, push: async (next) => (push ??= await ready)(next) })
 // Accounts (ui/accounts.js): each provider's sign-ins, from the ⋯ menu, the limits' popover and an agent's sheet.
 const accounts = mountAccounts({ sheet: $('#accounts'), getState: () => state })
+const skillPage = mountSkills($('.skills-view'), { headIn: $('.heads'), openTask })
 const collection = mountCollection($('.collection'), {
   onAccounts: () => accounts.open(),
+  onAddSkill: (agent) => skillPage.addFor(agent),
   headIn: $('.heads'),
   onTerminal: (name) => select(name), onImport: () => importPack(), onMove: (name, home) => moveSheet(name, home),
   onWorkspace: () => workspaces.settings(),
   onRenamed: (from, to) => renamed(from, to),
 })
-const tasks = mountTasks($('.tasks-view'), { headIn: $('.heads'), onAgent: (name) => (openDM(name), composer.focus()), onTerminal: (name) => select(name) })
+const tasks = mountTasks($('.tasks-view'), { onSkill: (name, source) => { goPlace('skills'); skillPage.open(name, source) }, headIn: $('.heads'), onAgent: (name) => (openDM(name), composer.focus()), onTerminal: (name) => select(name) })
 // What Claude Code and Codex used on this computer, day by day (ui/usage.js)
 const usage = mountUsage($('.usage-view'), { headIn: $('.heads') })
 // What the workspace on screen keeps for every conversation, and how its agents use it (ui/memory.js)
@@ -95,7 +97,7 @@ function startTour() {
 
 // Where you are: 'chat' (the channel open, see setChannel), 'dm' (the conversation the composer is aimed at), 'clique' (Team, the cards),
 // 'tasks', 'terminals', 'usage' or 'memory'. The terminals are laid out as a grid or one big one.
-const PLACES = ['chat', 'clique', 'tasks', 'terminals', 'usage', 'memory']
+const PLACES = ['chat', 'clique', 'tasks', 'terminals', 'usage', 'memory', 'skills']
 let place = store.get('clique.place') === 'dm' || PLACES.includes(store.get('clique.place')) ? store.get('clique.place') : 'chat'
 let layout = store.get('clique.layout') === 'focus' ? 'focus' : 'grid'
 let lastDm = null // the agent whose conversation was open last, and when you left it (an agent renamed or gone)
@@ -123,7 +125,7 @@ else if (isConvo(composer.target()) && place !== 'dm') composer.setTarget('auto'
 $('.blank .blank-mark').outerHTML = ICONS.mark
 // Windows has no traffic lights: the app's mark sits at the sidebar's top instead
 if (ON_WINDOWS) $('.side-top').innerHTML = `<span class="app-mark" aria-hidden="true">${markSVG('0 4 24 18')}</span>`
-const NAV_ICON = { clique: markSVG('0 4 24 18'), tasks: ICONS.task, terminals: ICONS.terminal, usage: ICONS.chart, memory: ICONS.memory }
+const NAV_ICON = { clique: markSVG('0 4 24 18'), tasks: ICONS.task, terminals: ICONS.terminal, usage: ICONS.chart, memory: ICONS.memory, skills: ICONS.skill }
 for (const b of document.querySelectorAll('.nv .nv-icon')) b.outerHTML = NAV_ICON[b.closest('.nv').dataset.place]
 // Terminals' header: the grid or one big one. (Every terminal shows; the ones waiting on you come first.)
 $('.heads').insertAdjacentHTML('beforeend', pageHead({
@@ -170,6 +172,10 @@ const docked = () => place === 'dm' && dockShown && Boolean(dockName() || restin
 // coming into view catches up first, still hidden.
 function showPlace(next) {
   if (next === 'dm' && !isConvo(composer.target())) next = 'chat'
+  if (place === 'skills' && next !== place && skillPage.dirty()) {
+    skillPage.leave(() => showPlace(next))
+    return
+  }
   const moved = next !== place
   if (moved) (openMenu?.close(), document.querySelector('.use-pop:popover-open')?.hidePopover()) // a menu from the last place doesn't float over this one
   if (moved) closeSearch()
@@ -182,6 +188,8 @@ function showPlace(next) {
   tasks.setVisible(place === 'tasks')
   usage.setVisible(place === 'usage')
   $('.usage-view').classList.toggle('hidden', place !== 'usage')
+  $('.skills-view').classList.toggle('hidden', place !== 'skills')
+  skillPage.setVisible(place === 'skills')
   memory.setVisible(place === 'memory')
   $('.memory-view').classList.toggle('hidden', place !== 'memory')
   $('.chat').classList.toggle('hidden', place !== 'chat' && place !== 'dm')
@@ -1046,7 +1054,8 @@ function drawSaverModes() {
 let saversKey = ''
 function drawSavers(force = false) {
   if (!state.savers) return
-  const key = JSON.stringify(state.savers)
+  const uses = skillPage.uses()
+  const key = JSON.stringify([state.savers, uses])
   if (!force && key === saversKey) return
   saversKey = key
   const { list, on, forced } = state.savers
@@ -1056,7 +1065,11 @@ function drawSavers(force = false) {
       <span class="sv-about">${esc(s.about)}</span>
       ${saverCount(s.id)}
       <input type="checkbox" class="switch" data-sv="${esc(s.id)}" ${on[s.id] ? 'checked' : ''} ${forced ? 'disabled' : ''} aria-label="${esc(s.label)}">
-    </label>`).join(''))
+    </label>`).join('') + `
+    <div class="sv"><b>Skills</b>
+      <span class="sv-about">Counted from existing logs in this workspace. Tracking adds nothing to an agent’s prompt.</span>
+      <span class="sv-count ${uses ? '' : 'none'}">${uses ? plural(uses, 'use') + ' in the last 30 days' : 'No data yet'}</span>
+    </div>`)
   morph(saversDialog.querySelector('.sv-modes'), drawSaverModes())
   for (const sw of saversDialog.querySelectorAll('[data-sv]')) sw.checked = Boolean(on[sw.dataset.sv]) // a property morph leaves be
   saversDialog.querySelector('.sv-forced').textContent = forced ? 'CLIQUE_SAVERS is set, so it decides which are on.' : ''
@@ -1500,7 +1513,7 @@ $('[data-layout]').addEventListener('click', (e) => {
 // ⌘1 the channel, ⌘2 Team, ⌘3 Tasks, ⌘4 Terminals, ⌘5 Usage; ⌘F searches the messages in a channel and a conversation (elsewhere it
 // finds an agent), ⌘K finds an agent, ⌘N makes one (Ctrl on Windows, where Ctrl+F and Ctrl+N typed in a terminal are
 // the agent's: windowsTerminalKey)
-const KEYS = { 1: 'chat', 2: 'clique', 3: 'tasks', 4: 'terminals', 5: 'usage', 6: 'memory' }
+const KEYS = { 1: 'chat', 2: 'clique', 3: 'tasks', 4: 'terminals', 5: 'usage', 6: 'memory', 7: 'skills' }
 document.addEventListener('keydown', (e) => {
   if (!commandKey(e)) return
   if (document.querySelector('.ed-layer.open, dialog[open]')) return // the agent's sheet or a dialog is in front
@@ -1545,6 +1558,7 @@ async function switchTo(id) {
   const from = list.findIndex((w) => w.current)
   const to = list.findIndex((w) => w.id === id)
   if (to < 0 || (to === from && !list[to].parked)) return
+  if (skillPage.dirty()) return skillPage.leave(() => switchTo(id))
   const unsaved = collection.unsaved()
   if (unsaved && !confirm(`Discard your changes to ${unsaved}?`)) return
   const go = async () => {
@@ -2112,6 +2126,7 @@ const ready = live((next) => {
   tasks.render(state)
   usage.render(state)
   memory.render(state)
+  skillPage.render(state)
   setup.render(state)
   vibe.render(state)
   drawNav()

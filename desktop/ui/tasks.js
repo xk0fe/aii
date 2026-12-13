@@ -57,7 +57,7 @@ const RECEIPT = icon('<path d="M4 2.5h8v11l-1.6-1-1.6 1-1.6-1-1.6 1-1.6-1z" fill
 const TK_ADD_TO = { new: 'Add a task', fixing: 'Start a new task' }
 
 // onAgent: the face of whoever is on a task, for your conversation with it; onTerminal: its Terminal button.
-function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
+function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   headIn.insertAdjacentHTML('beforeend', pageHead({
     id: 'tasks',
     titleHTML: `<div class="tk-tabs" role="tablist" aria-label="Tasks or pull requests">
@@ -782,6 +782,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     morph($('.tk-empty'), none ? `<div class="empty-state">${cliqueNow.length ? mugsRoomHTML(cliqueNow.filter((a) => a.on).concat(cliqueNow.filter((a) => !a.on))) : ''}<h1 class="display">${cliqueNow.length ? 'We’re all here. What should we work on?' : 'Nothing to work on yet'}</h1><p class="lead">Add a task, or just ask in the chat: whoever’s free picks it up.</p><div class="acts"><button class="btn primary lg" data-add-to="new">${ICONS.plus}New task</button></div></div>`
       : !shown ? `<div class="empty-state small">${narrowed ? TK_FUNNEL : ICONS.search}<b>No tasks match</b><span>${narrowed && filter.q ? 'Nothing has those words with these filters on.' : narrowed ? 'Nothing open or done fits these filters.' : 'No task has those words.'}</span><div class="acts"><button class="btn" data-filter="clear:1">${narrowed ? 'Clear filters' : 'Clear the search'}</button></div></div>` : '')
     $('.tk-body').classList.toggle('empty', none || !shown)
+    if (mode !== 'review') used = null
     if (mode === 'review') drawReview()
     else if (mode === 'board') drawBoard(by)
     else drawList(by)
@@ -1134,6 +1135,25 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     draw()
   }
 
+  let used = null
+  function skillsUsed(t) {
+    const ws = state.workspace?.id
+    if (!shown || !ws || t.home) return ''
+    if (used?.key !== t.key || used.ws !== ws) {
+      const request = used = { key: t.key, ws, html: '' }
+      clique.call('skillPage', ws, 'usage', { task: t.id }).then((data) => {
+        if (used !== request || !data?.skills?.length) return
+        const chips = data.skills.map(({ name, source, agents, count }) => {
+          const faces = Object.keys(agents).map((n) => avatarHTML(agent(n), { size: 18 })).join('')
+          return `<button class="sp-chip" data-used="${esc(name)}" data-source="${esc(source ?? '')}">${faces}${esc(name)}${count > 1 ? ' ×' + count : ''}</button>`
+        })
+        request.html = `<section class="rv-sec"><h5 class="section-label">Skills used</h5><div class="sp-chips">${chips.join('')}</div></section>`
+        if (shown && rvFor === t.key && mode === 'review') drawReview()
+      }).catch(() => {}) // A missing local history never blocks review.
+    }
+    return used.html
+  }
+
   function drawReview() {
     const review = reviewQueue()
     const landed = landedList()
@@ -1165,7 +1185,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
     if (rvFor !== t.key || !x.files.length) rvView = 'receipt'
     if (rvView === 'diff') readChanges(t, x.patch)
     scroll.classList.toggle('diffing', rvView === 'diff')
-    morph(scroll, rvView === 'diff' ? rvDiffHTML(t, x, rvDiff?.key === t.key ? rvDiff.got : null, { agentOf: rowAgent, at, shut: rvDiff?.shut }) : rvReceiptHTML(t, x, { agentOf: rowAgent, at, open: openParts, expanded }))
+    morph(scroll, rvView === 'diff' ? rvDiffHTML(t, x, rvDiff?.key === t.key ? rvDiff.got : null, { agentOf: rowAgent, at, shut: rvDiff?.shut }) : rvReceiptHTML(t, x, { agentOf: rowAgent, at, open: openParts, expanded, skills: skillsUsed(t) }))
     fxLoadTiles(scroll)
     // what you were writing stays through a redraw; another task starts with an empty box, at its top
     const typed = rvFor === t.key ? (bar.querySelector('[data-rv-note]')?.value ?? '') : ''
@@ -1274,6 +1294,8 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
   }
 
   rv.addEventListener('click', (e) => {
+    const skill = e.target.closest('[data-used]')
+    if (skill) return onSkill?.(skill.dataset.used, skill.dataset.source)
     const row = e.target.closest('[data-rv-open]')
     if (row) return void ((reviewing = row.dataset.rvOpen), draw())
     if (rvLink(e)) return // a link in what was asked or what came back: your browser (review.js)
@@ -1670,6 +1692,7 @@ function mountTasks(root, { headIn = root, onAgent, onTerminal }) {
       } else stale = true
     },
     setVisible(on) {
+      if (!on && used) { used = null; stale = true }
       shown = on
       if (state) pulls.update(on)
       floats.classList.toggle('hidden', !on) // its popovers go with it (they're on the page's top layer)

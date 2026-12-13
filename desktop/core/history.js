@@ -46,13 +46,12 @@ const json = (s) => {
 // Whole lines only (one still being written waits for the next look), and only the ones that have one of `needles` in
 // them: most of a log is tool output nobody needs to parse. fn(line, end): end is where the line ends in the file.
 // -> where the last whole line ended.
-function eachLine(fd, from, needles, fn) {
-  const buf = Buffer.allocUnsafe(CHUNK)
+export function eachLine(fd, from, needles, fn, buf = Buffer.allocUnsafe(CHUNK)) {
   let pos = from
   let end = from
   let parts = [] // a line longer than a chunk, so far
   for (;;) {
-    const n = fs.readSync(fd, buf, 0, CHUNK, pos)
+    const n = fs.readSync(fd, buf, 0, buf.length, pos)
     if (!n) break
     let start = 0
     for (;;) {
@@ -73,7 +72,7 @@ function eachLine(fd, from, needles, fn) {
   return end
 }
 
-function markAt(fd, offset) {
+export function markAt(fd, offset) {
   const len = Math.min(MARK, offset)
   if (!len) return ''
   const buf = Buffer.alloc(len)

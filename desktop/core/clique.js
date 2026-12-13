@@ -16,6 +16,7 @@ import { BROKEN } from './config.js'
 import { Runner, Scoped } from './runner.js'
 import { ROOT, named, workspacesIn, space, channelsIn, addWorkspace, setLook, dropWorkspace, addChannel, editChannel, dropChannel, dirOf } from './workspaces.js'
 import { providersFrom, expandEnv, isOffered } from './providers.js'
+import { SkillUsage } from './skill-usage.js'
 import { accountsIn, accountsInUse, addAccount, renameAccount, moveAgents, dropAccount, signsIn, accountDir, prepare as prepareAccount, whoIs, signIn, signOut, removeFolder } from './accounts.js'
 import { History, UNKNOWN } from './history.js'
 import { HostRunner } from './ptyclient.js'
@@ -1347,6 +1348,46 @@ export class Clique extends EventEmitter {
       } catch {} // (not kept this time: it's written again the next time something changes)
     }
     return known
+  }
+
+  // Desktop only. Never include skill history in state pushes or in an agent's instructions.
+  async skillUsage(query) {
+    if (query.idle && workingHere(this.hubs.values())) return
+    this.skillCounts ??= new SkillUsage({
+      file: path.join(HOME, 'skill-usage.json'),
+      roots: () => logRoots(providersFrom(this.config.data, this.config.discovered), process.env, accountsIn(this.config.data)),
+      context: () => {
+        const owners = {}, active = [], spans = [], skills = []
+        for (const h of this.hubs.values()) {
+          for (const [id, owner] of Object.entries(h.sessionsRun())) if (owner[1]) owners[id] = owner
+          for (const a of h.agents.values()) {
+            const cli = h.providerOf(a)?.cli ?? 'claude'
+            if (!['claude', 'codex'].includes(cli)) continue
+            active.push({ session: h.sessions[a.name], file: a.transcript?.path, cli, workspace: h.ws, agent: h.baseOf(a.name) })
+            // The hub writes a span when the status changes. Include the
+            // unfinished part of a turn without advancing its clock.
+            if (a.status === 'working' && a.since) {
+              const on = a.taskNow === undefined ? h.taskFor(a) : a.taskNow
+              if (on?.kind === 'work') spans.push({ w: h.baseOf(a.name), at: a.since, ms: Date.now() - a.since, workspace: h.ws, task: on.id })
+            }
+          }
+          for (const t of h.tickets.all) for (const span of t.time?.spans ?? []) {
+            if (span.k === 'work') spans.push({ ...span, w: t.time.of?.[span.w] ?? span.w, workspace: h.ws, task: t.id })
+          }
+          // Older conversations can have the ticket and actual turn window
+          // without a work span. Never charge time spent sitting in a queue.
+          const tickets = new Map()
+          for (const m of h.feed) {
+            if (m.kind === 'msg' && !m.triage && (m.ticket || m.forTask)) tickets.set(m.id, m.ticket ?? m.forTask)
+            if (m.kind !== 'reply' || !m.began || !tickets.has(m.re)) continue
+            spans.push({ w: h.baseOf(m.from), at: m.began, ms: m.ts - m.began, workspace: h.ws, task: tickets.get(m.re) })
+          }
+          for (const { dir, name, from } of h.skillPage?.catalog.values() ?? []) if (dir) skills.push({ dir, name, from })
+        }
+        return { owners, active, spans, skills }
+      },
+    })
+    return this.skillCounts.refresh(query)
   }
 
   // This computer's usage, as the Usage view and linked computers get it:

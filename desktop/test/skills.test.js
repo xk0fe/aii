@@ -323,3 +323,179 @@ test('Add skill and remove from the hub: CLIque\'s own folder, and the list the 
   hub.removeSkill('release-notes')
   assert.deepEqual(hub.skillsHere().skills, [])
 })
+
+const { SkillPage } = await import('../core/skill-page.js')
+
+test('the page includes project and plugin skills, respects folder scope and batches explicit shares', () => {
+  const project = path.join(WORK, 'shop')
+  const plugin = path.join(HOME, '.claude/plugins')
+  const installed = path.join(plugin, 'cache', 'store', 'design', '1')
+  DIRS.project = path.join(project, '.claude/skills')
+  DIRS.shared = path.join(project, '.agents/skills')
+  DIRS.plugin = path.join(installed, 'skills')
+  make('project', 'checkout', 'Checkout rules')
+  make('shared', 'shipping', 'Shipping rules')
+  make('plugin', 'palette', 'Colours')
+  fs.writeFileSync(path.join(plugin, 'installed_plugins.json'), JSON.stringify({ plugins: { 'design@store': [{ installPath: installed }] } }))
+  start([{ name: 'ada', cwd: project }, { name: 'rex', cwd: project, provider: 'codex' }, { name: 'iris' }])
+  const page = new SkillPage(hub)
+  const { skills: rows } = page.scan()
+  const find = (name) => rows.find((r) => r.name === name)
+  assert.deepEqual(find('checkout').auto, ['ada'])
+  assert.deepEqual(find('shipping').auto, ['rex'])
+  const p = find('design:palette')
+  assert.deepEqual(p.auto, ['ada', 'iris'])
+  assert.throws(() => page.action('save', { id: p.id }), /Duplicate/)
+  assert.throws(() => page.action('remove', { id: find('checkout').id }))
+  let saves = 0
+  const save = hub.saveConfig.bind(hub)
+  hub.saveConfig = () => { saves++; save() }
+  page.assign([p, find('checkout')].map(({ id }) => ({ agent: 'rex', id, on: true })))
+  assert.equal(saves, 1)
+  const rex = hub.agents.get('rex')
+  const index = hub.skillsFor(rex, { cli: 'codex' }).index
+  assert.match(index, /checkout: Checkout rules/)
+  assert.match(index, /palette: Colours/)
+  assert.deepEqual(page.scan().skills.find((s) => s.id === p.id).given, ['rex'])
+})
+
+test('preview reads the whole folder before Add and a replacement requires a fresh review', () => {
+  start([{ name: 'ada' }])
+  const page = new SkillPage(hub)
+  page.scan()
+  const dir = make('codex', 'style', 'New style', { 'scripts/check.js': 'foo' })
+  const before = make('clique', 'style', 'Old style')
+  assert.throws(() => page.preview({ dir: WORK }), /no SKILL.md/)
+  const first = page.preview({ dir })
+  assert.ok(first.files.some((f) => f.script))
+  assert.equal(first.diff[0].file, 'SKILL.md')
+  assert.equal(readSkill(before).description, 'Old style')
+  fs.appendFileSync(path.join(dir, 'SKILL.md'), 'changed')
+  assert.throws(() => page.add(first), /changed/)
+  page.add({ ...page.preview({ dir }), agents: ['ada'] })
+  assert.equal(readSkill(before).description, 'New style')
+  assert.deepEqual(hub.agents.get('ada').skills, ['style'])
+})
+
+test('edits validate metadata, reject path escapes and stale revisions, and preserve binary files', () => {
+  const dir = make('clique', 'brand', 'Brand', { 'icon.png': Buffer.from([0, 255]) })
+  start([{ name: 'ada' }])
+  const page = new SkillPage(hub)
+  const { id } = page.scan().skills.find((s) => s.name === 'brand')
+  const { version, files } = page.action('detail', { id })
+  const save = (text, file = 'SKILL.md') => page.action('save', { id, version, changes: [{ file, text }] })
+  assert.throws(() => save('---\nname: wrong\n---'), /Set name/)
+  assert.throws(() => save('---\nname: brand\n---'), /description/)
+  assert.throws(() => save('---\nname: brand\ndescription: ' + 'a'.repeat(601) + '\n---'), /description/)
+  for (const name of ['../file', 'a\\b', '/absolute', 'C:/other']) assert.throws(() => save('text', name), /inside/)
+  save(files[0].text + '\nBody edit.')
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'icon.png')), Buffer.from([0, 255]))
+  assert.throws(() => save(files[0].text), /changed on disk/)
+})
+
+test('an agent edits a copy, then only the reviewed revision can be applied', () => {
+  const dir = make('clique', 'brand', 'Brand')
+  start([{ name: 'ada' }])
+  const page = new SkillPage(hub)
+  const { id } = page.scan().skills.find((s) => s.name === 'brand')
+  let msg
+  hub.send = (args) => { msg = { ...args, id: 4, kind: 'msg' }; hub.feed.push(msg) }
+  page.action('ask', { id, agent: 'ada', prompt: 'Say hello' })
+  const copy = page.drafts.get(id).dir
+  assert.ok(msg.text.includes(copy))
+  assert.equal(msg.mentions, false)
+  const target = path.join(copy, 'SKILL.md')
+  const live = path.join(dir, 'SKILL.md')
+  fs.appendFileSync(target, '\nHello')
+  hub.feed.push({ kind: 'reply', from: 'ada', re: msg.id, text: 'Done.' })
+  const review = page.action('proposal', { id })
+  assert.ok(review.diff[0].added)
+  assert.doesNotMatch(fs.readFileSync(live, 'utf8'), /Hello/)
+  fs.appendFileSync(target, ' world')
+  assert.throws(() => page.action('apply', { id, version: review.version }), /Review/)
+  page.action('apply', { id, version: page.action('proposal', { id }).version })
+  assert.match(fs.readFileSync(live, 'utf8'), /Hello world/)
+  assert.equal(fs.existsSync(copy), false)
+})
+
+test('moving a CLIque folder preserves assignments with one config save and no duplicate grant', () => {
+  const dir = make('clique', 'move-me', 'Move me')
+  start([{ name: 'ada', skills: ['move-me'] }, { name: 'rex', skills: ['move-me'], provider: 'codex' }])
+  const page = new SkillPage(hub)
+  const old = page.scan().skills.find((s) => s.name === 'move-me')
+  const save = hub.saveConfig.bind(hub)
+  let n = 0
+  hub.saveConfig = () => { n++; save() }
+  page.add(page.preview({ dir, project: WORK, move: old.id }))
+  assert.equal(n, 1)
+  const moved = page.scan().skills.find((s) => s.name === 'move-me')
+  assert.deepEqual(moved.auto, ['ada'])
+  assert.deepEqual(moved.given, ['rex'])
+  assert.equal(hub.agents.get('ada').skills, undefined)
+  assert.equal(hub.agents.get('rex').skills, undefined)
+  assert.equal(fs.existsSync(dir), false)
+  fs.rmSync(moved.dir, { recursive: true })
+})
+
+test('failed changes preserve the live files and a failed agent send removes its copy', () => {
+  const dir = make('clique', 'guard', 'Guard', { 'file.txt': 'unchanged' })
+  start([{ name: 'ada' }])
+  const page = new SkillPage(hub)
+  const { id } = page.scan().skills.find((s) => s.name === 'guard')
+  const { version } = page.action('detail', { id })
+  const changes = [{ file: 'file.txt', text: 'first change' }, { file: 'file.txt/invalid', text: 'second change' }]
+  assert.throws(() => page.action('save', { id, version, changes }))
+  assert.equal(fs.readFileSync(path.join(dir, 'file.txt'), 'utf8'), 'unchanged')
+  hub.send = () => { throw new Error('Cannot send') }
+  assert.throws(() => page.action('ask', { id, agent: 'ada', prompt: 'Edit this' }), /Cannot send/)
+  assert.equal(page.drafts.size, 0)
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(path.join(dir, 'SKILL.md'), path.join(dir, 'link'))
+    assert.throws(() => page.action('detail', { id }), /link/)
+  }
+})
+
+test('a waiting proposal survives an unrelated save, and adjusting keeps the reviewed binary changes', () => {
+  const dir = make('clique', 'proposal', 'Test adjustments', { 'extra.md': 'original' })
+  start([{ name: 'ada' }])
+  const page = new SkillPage(hub)
+  const { id } = page.scan().skills.find((s) => s.name === 'proposal')
+  const { version } = page.action('detail', { id })
+  // Exercise the real send path but leave this agent's terminal offline.
+  hub.pump = () => {}
+  page.action('ask', { id, agent: 'ada', prompt: 'Add an icon' })
+  assert.equal(page.action('proposal', { id }).working, true)
+  const { dir: folder, msg } = page.drafts.get(id)
+  const ada = hub.agents.get('ada')
+  assert.equal(ada.inbox.shift(), msg)
+  msg.queued = false
+  fs.writeFileSync(path.join(folder, 'icon.png'), Buffer.from([0, 255]))
+  fs.writeFileSync(path.join(folder, 'extra.md'), 'suggested')
+  hub.feed.push({ kind: 'reply', re: msg.id, from: 'ada', text: 'Added icon' })
+  const shown = page.action('proposal', { id })
+  const changes = [{ file: 'extra.md', text: 'edited manually' }]
+  assert.throws(() => page.action('save', { id, version, changes }), /waiting suggestion/)
+  page.action('save', { id, version, changes, proposal: shown.version })
+  assert.equal(fs.readFileSync(path.join(dir, 'extra.md'), 'utf8'), 'edited manually')
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'icon.png')), Buffer.from([0, 255]))
+})
+
+test('the desktop associates clone spans and historical ticketed replies with skill reads', async () => {
+  const { Clique } = await import('../core/clique.js')
+  const project = path.join(HOME, '.claude/projects/shop')
+  fs.mkdirSync(project, { recursive: true })
+  const at = Date.now() - 1000
+  const log = [at, at + 200, at + 400].map((ts) => JSON.stringify({ timestamp: new Date(ts).toISOString(), type: 'assistant',
+    message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'clique:brand' } }] } })).join('\n')
+  fs.writeFileSync(path.join(project, 'session-a.jsonl'), log + '\n')
+  const hub = {
+    ws: 'shop', agents: new Map(), sessionsRun: () => ({ 'session-a': ['shop', 'ada'] }), baseOf: (name) => name,
+    tickets: { all: [{ id: 7, time: { of: { 'ada-2': 'ada' }, spans: [{ w: 'ada-2', k: 'work', at, ms: 100 }] } }] },
+    feed: [{ id: 1, kind: 'msg', ticket: 9, ts: at }, { kind: 'reply', from: 'ada', re: 1, began: at + 300, ts: at + 500 }],
+  }
+  const ctx = { config: { data: {} }, hubs: new Map([['shop', hub]]) }
+  try {
+    const result = await Clique.prototype.skillUsage.call(ctx, { workspace: 'shop', detail: 'brand' })
+    assert.deepEqual(result.skills[0].recent.map((u) => u.task), [9, undefined, 7])
+  } finally { await ctx.skillCounts?.close() }
+})

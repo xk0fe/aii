@@ -281,7 +281,7 @@ function rvChanges(t, x, open) {
     ${!files.length && !loading.length ? '<p class="rv-none">No file changes were recorded.</p>' : ''}</section>`
 }
 
-function rvReceiptHTML(t, x, { agentOf, at, open, expanded }) {
+function rvReceiptHTML(t, x, { agentOf, at, open, expanded, skills = '' }) {
   const clean = { ...t, ...t.reviewText }
   const paths = new Set()
   const unique = (files) => files.filter((f) => !f.path || (!paths.has(f.path) && paths.add(f.path)))
@@ -290,7 +290,7 @@ function rvReceiptHTML(t, x, { agentOf, at, open, expanded }) {
   const result = unique([...(t.shown ?? []), ...(t.reviewFiles ?? []).filter((f) => !f.request), ...x.pulls.flatMap((p) => p.images ?? [])])
   clean.gallery = [...result, ...request]
   return rvHeadHTML(t, x, { agentOf, at }) + rvResult(clean, x, open.report, result) + rvChecks(clean, x, open.checked, expanded)
-    + rvChanges(t, x, open.files) + rvRequest(clean, request, open.request) + rvTimeHTML(t, x, agentOf, open.time)
+    + rvChanges(t, x, open.files) + skills + rvRequest(clean, request, open.request) + rvTimeHTML(t, x, agentOf, open.time)
 }
 // Under the receipt: what's missing goes back with Send back; Accept lands it. A landed one can be reopened.
 function rvBarHTML(t, x, tracked) {
