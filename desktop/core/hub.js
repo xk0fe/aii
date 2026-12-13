@@ -18,6 +18,7 @@ import { Schedules, inRepo } from './schedules.js'
 import { Memory, memoryPrompt, memoryNews, textsOf, keptBy } from './memory.js'
 import { addSpan, addStep, addFile, clearGitFiles, addCheck, addShare, addHelper, renameWho, inFolder, isCheck } from './tasktime.js'
 import { reviewTicket, readReviewPull } from './taskreview.js'
+import { recoverMerges } from './merges.js'
 import { Pulls } from './pulls.js'
 import { Changes } from './changes.js'
 import { SOURCES, NAME as SKILL_NAME, listSkills, resolveSkills, readSkill, pluginFor, skillsIndex, sourceDirs, addSkill, removeSkill } from './skills.js'
@@ -280,6 +281,11 @@ export class Hub extends EventEmitter {
     this.turnedAway = new Set() // "who:file" told this turn that a file is taken, so the chat says it once
     this.saving = Promise.resolve() // feed.jsonl appends, one after another (an answer must land after its card)
     this.tickets = new Tickets(this.at('tickets.json'))
+    recoverMerges(this.tickets)
+    // Older tracked messages already recorded their delivery ids.
+    for (const t of this.tickets.all) {
+      if (!t.origin && t.messages?.length) t.origin = this.taskOrigin(t.messages[0])
+    }
     // what each task changed, for its review (core/changes.js): kept as long as the task is on the board
     this.changes = new Changes(this.at('changes'))
     this.changes.sweep(this.tickets.all.map((t) => t.id))
@@ -323,6 +329,7 @@ export class Hub extends EventEmitter {
   dispose() {
     this.cfg.off('change', this.onConfig)
     this.cfg.off('problem', this.onProblem)
+    this.pulls?.merges.dispose()
     this.runner.dispose?.()
     clearInterval(this.stallTimer)
     clearInterval(this.threadTimer)
@@ -5125,7 +5132,8 @@ export class Hub extends EventEmitter {
   repository(ws, op, arg) {
     if (ws !== this.ws) throw new Error('The workspace changed. Open Tasks again.')
     this.pulls ??= new Pulls(this)
-    if (['comments', 'changes', 'image'].includes(op)) return this.pulls.action(op, arg)
+    if (['comments', 'changes', 'image', 'undo', 'resolution', 'method', 'later'].includes(op) ||
+        op === 'merge' && (!this.pullsPending || this.pullsRefreshing)) return this.pulls.action(op, arg)
     if (this.pullsPending) {
       if (op === 'refresh' && this.pullsRefreshing) return this.pullsPending
       throw new Error('A repository action is in progress. Try again in a moment.')
@@ -5140,6 +5148,23 @@ export class Hub extends EventEmitter {
 
   // Pin a message to a ticket without starting another agent on work already in flight. The ticket owns
   // the link, so removing it or trimming the history never leaves a dead shortcut on a message.
+  // Keep the small, shared request identity even after the original chat is archived.
+  taskOrigin(id) {
+    const seen = new Set()
+    let origin
+    while (id && !seen.has(id)) {
+      seen.add(id)
+      const m = this.feed.findLast((x) => x.id === id)
+      if (!m) break
+      const parent = m.ticket && this.tickets.all.find((t) => t.id === m.ticket)
+      if (parent) return parent.origin || { id: 'task:' + parent.id, title: parent.title, mine: parent.by === 'you' }
+      origin = { id: m.sendId || m.id, title: String(m.text || '').trim().split('\n')[0].slice(0, 140), mine: m.from === 'you' }
+      if (origin.mine) break
+      id = m.re
+    }
+    return origin
+  }
+
   trackMessage(ws, id, key) {
     if (ws !== this.ws) throw new Error('The workspace changed. Open the message again.')
     const e = this.feed.find((m) => m.id === id)
@@ -5156,6 +5181,7 @@ export class Hub extends EventEmitter {
     const ids = new Set(e.sendId && e.from === 'you'
       ? this.feed.filter((m) => m.from === 'you' && m.sendId === e.sendId).map((m) => m.id)
       : [id])
+    t.origin ??= this.taskOrigin(id)
     t.messages = [...new Set([...(t.messages ?? []), ...ids])]
     t.triaged = true
     if (key) {
@@ -5214,7 +5240,10 @@ export class Hub extends EventEmitter {
     await this.send({ from: 'you', to: same?.name ?? owner, text, ticket: t.id, title: t.title, type: t.kind,
       fresh: !same, pin: Boolean(same), mentions: false, images: t.images })
     t.contributors = team
-    if (!helper) t.owner = t.fixer = owner
+    if (!helper) {
+      t.owner = t.fixer = owner
+      t.sentBack = note.trim()
+    }
     this.tickets.note(t.id, 'you', `@${owner} · ${note.trim()}`)
     if (!helper) this.tickets.move(t.id, 'fixing', 'you', `sent it to @${owner}${same ? '' : ' in a new conversation'}`)
     this.postTask(t, 'you', helper ? 'note' : 'fixing', helper ? `@${owner} is helping` : owner)
@@ -5527,6 +5556,11 @@ export class Hub extends EventEmitter {
       case 'add': {
         const owner = flags.owner ? this.taskOwner(flags.owner, by) : null
         const n = this.tickets.add({ title: words[0], short: flags.short, summary: flags.summary, body: flags.details ?? words.slice(1).join(' '), by, owner, severity: priorityOf(flags.priority), kind: flags.kind ?? 'task' })
+        const origin = this.taskOrigin(this.agents.get(from)?.current)
+        if (origin) {
+          n.origin = origin
+          this.tickets.save()
+        }
         if (this.inScheduledRun(from)) (n.scheduled = true), this.tickets.save() // (see inScheduledRun)
         this.postTask(n, from, 'filed')
         return `added #${n.id}\n`
@@ -5680,7 +5714,7 @@ export class Hub extends EventEmitter {
     op = { works: 'accept', broken: 'sendBack' }[op] ?? op
     if (op === 'file') return this.fileTask(arg)
     const t = this.tickets.get(id)
-    if (t.repoRef?.number && !t.repoRef.closed && (['accept', 'sendBack', 'dispatch', 'dup'].includes(op) || op === 'move' && arg !== 'check')) {
+    if (t.repoRef?.number && !t.repoRef.closed && (['accept', 'sendBack', 'reviewFeedback', 'dispatch', 'dup'].includes(op) || op === 'move' && arg !== 'check')) {
       throw new Error('Open the pull request to send feedback or merge. Its status follows the repository.')
     }
     switch (op) {
@@ -5708,6 +5742,9 @@ export class Hub extends EventEmitter {
       case 'accept':
         this.tickets.move(t.id, 'done', 'you', t.kind === 'bug' ? 'checked it: works' : 'accepted it')
         return void this.postTask(t, 'you', 'done')
+      case 'reviewFeedback':
+        if (t.status !== 'check') throw new Error('This task is no longer in review.')
+        return this.reviewWork(t, t.fixer || t.owner, arg, relayed('task', ticketText(t)), false)
       case 'sendBack':
         if (arg?.trim()) this.tickets.note(t.id, 'you', `${t.kind === 'bug' ? 'still broken' : 'sent back'}: ${arg.trim()}`)
         if (t.fixer) return this.dispatch(t.id, { to: t.fixer, note: arg?.trim() })

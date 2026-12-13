@@ -57,20 +57,21 @@ const RECEIPT = icon('<path d="M4 2.5h8v11l-1.6-1-1.6 1-1.6-1-1.6 1-1.6-1z" fill
 const TK_ADD_TO = { new: 'Add a task', fixing: 'Start a new task' }
 
 // onAgent: the face of whoever is on a task, for your conversation with it; onTerminal: its Terminal button.
-function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
+function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent, onTerminal }) {
   headIn.insertAdjacentHTML('beforeend', pageHead({
     id: 'tasks',
-    titleHTML: `<div class="tk-tabs" role="tablist" aria-label="Tasks or pull requests">
-      <button id="tasks-tab" role="tab" aria-controls="tasks-page" title="Tasks (T)">${ICONS.task}Tasks<b></b></button>
-      <button id="pulls-tab" role="tab" aria-controls="pulls-page" data-pulls title="Pull requests (P)">${PULL_ICON}Pull requests<b></b></button>
-    </div>`,
+    titleHTML: `<span class="ib-space"></span><div class="ib-heading"><div class="tk-tabs" role="tablist" aria-label="Tasks or pull requests">
+      <button id="tasks-tab" role="tab" aria-controls="tasks-page" title="Work in progress">${ICONS.task}Tasks<b></b></button>
+      <button id="pulls-tab" role="tab" aria-controls="pulls-page" data-pulls title="Done, waiting for your review">${PULL_ICON}Pull requests<b></b></button>
+    </div><small class="ib-counts"></small></div>`,
     tools: `<div class="tk-actions">
+      <button class="btn" data-ib-mine aria-pressed="true">Mine ✓</button>
+      <button class="btn" data-ib-batch hidden></button>
       <div class="tk-search"></div><span class="tk-active"></span>
       <button class="btn" data-filter-btn title="Filter by kind or owner" aria-label="Filter" aria-haspopup="true" aria-expanded="false">${TK_FUNNEL}<span>Filter</span></button>
       <div class="seg tk-views" role="radiogroup" aria-label="View">
         <button role="radio" data-mode="board" title="Board (B)" aria-label="Board">${BOARD}<span>Board</span></button>
         <button role="radio" data-mode="list" title="List (L)" aria-label="List">${LIST}<span>List</span></button>
-        <button role="radio" data-mode="review" title="Review: what came back and where the time went (R)" aria-label="Review">${RECEIPT}<span>Review</span><b class="tk-waiting"></b></button>
       </div>
       <button class="btn primary" data-new-task title="New task (N)" aria-label="New task">${ICONS.plus}<span>New task</span></button>
       </div>
@@ -117,8 +118,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   const addGo = $('.tk-add-go')
   let state = null
   let tickets = []
-  let mode = store.get('clique.tasks.view') === 'list' ? 'list' : 'board' // or 'review', which isn't remembered
-  let back = mode // the view the review was opened from: Esc goes back to it
+  let mode = 'work'
   let reviewing = null // the task open in the review (its key)
   let rvFor = null // the task the review's note box was last drawn for
   // what the open task changed, line by line (see readChanges)
@@ -144,7 +144,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
 
   const agent = (n) => (n ? (state.agents.find((a) => a.name === n) ?? { name: n, seed: n.split('@')[0], on: false, status: 'off' }) : null)
   // Who is on a task right now: its owner, or the clone of it that took the task.
-  const worker = (t) => (t.fixer ? (state.agents.find((a) => (a.name === t.fixer || a.cloneOf === t.fixer) && String(a.ticket) === t.key) ?? agent(t.fixer)) : null)
+  const worker = (t) => (t.fixer ? (state.agents.find((a) => (a.name === t.fixer || a.cloneOf === t.fixer) && String(a.onTask ?? a.ticket) === t.key) ?? agent(t.fixer)) : null)
   const ticket = (key) => tickets.find((t) => t.key === key)
   const who = (n) => (n === 'you' ? 'You' : n === 'clique' ? PRODUCT_NAME : `@${esc(n)}`)
   // what went wrong goes to the window's note at the bottom (common.js notify), like everywhere else
@@ -161,9 +161,15 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   const tabs = $('.tk-tabs')
   const views = $('.tk-views')
   const more = $('[data-board-menu]')
-  let taskMode = mode // the Tasks tab remembers Review too, including its selected receipt
+  let mine = true, history = false, reviewed = false
+  let model
+  const folded = new Set()
+  const drafts = new Map()
+  const unsent = new Map()
+  const storageKey = (type) => 'clique.inbox.' + type + '.' + state.workspace?.id
+  const buildModel = () => inboxModel(tickets, mine, drafts, hasQuestion)
   const pulls = mountPulls($('.prs'), {
-    state: () => state, active: () => mode === 'pulls', button: $('[data-pulls]'),
+    state: () => state, active: () => mode === 'pulls', onSync: () => { if (shown) draw() },
     more, refresh: $('[data-pr=refresh]'), details: (id) => open(String(id), { panel: true }),
   })
   function openPulls(t) {
@@ -173,21 +179,26 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     closePop()
     if (selected) close()
     picked.clear()
-    if (mode !== 'pulls') taskMode = mode
     mode = 'pulls'
     pulls.select(t)
     draw()
   }
   function showTasks() {
-    if (mode !== 'pulls') return
-    closePop()
     if (selected) close()
-    mode = taskMode
-    first = true
-    draw()
+    closePop()
+    switchView('work')
   }
   $('#tasks-tab').addEventListener('click', showTasks)
-  $('[data-pulls]').addEventListener('click', () => openPulls())
+  $('[data-pulls]').addEventListener('click', () => openReview())
+  $('[data-ib-batch]').addEventListener('click', () => showBatch())
+  $('[data-ib-mine]').addEventListener('click', () => {
+    mine = !mine
+    reviewed = false
+    store.set(storageKey('mine'), String(mine))
+    picked.clear()
+    draw()
+    onCount?.()
+  })
 
   // Tab arrows move focus until Enter/Space commits. Radio arrows select immediately.
   function moveFocus(group, select) {
@@ -523,20 +534,19 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   })
 
   views.addEventListener('click', (e) => {
-    if (e.target.closest('.tk-waiting') || (mode === 'review' && e.target.closest('[data-mode=review]'))) return openWaiting()
     switchView(e.target.closest('[data-mode]')?.dataset.mode)
   })
   function switchView(m) {
     if (!m || m === mode) return
     if (m === 'review') return openReview()
-    if (mode === 'review') reviewing = clearedFor = null
+    if (mode === 'review') reviewing = null
     // the composer follows you across (a column on the board, a popover in the list) if you'd written something
     const lane = composeAt
     const keep = lane && drafted()
     closeComposer()
     receipt = null
-    mode = back = m
-    store.set('clique.tasks.view', m)
+    mode = m
+    picked.clear()
     first = true // no slide-in animation across the switch
     draw()
     if (keep) openComposer(lane)
@@ -661,7 +671,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
       <div class="tc-top">${KIND_ICON[t.kind]}<span class="tk-id">#${t.id}</span>${t.home ? `<span class="tk-home" title="On ${esc(t.homeName)}">${esc(t.homeName)}</span>` : ''}${t.dupOf ? `<span class="tk-home">same as #${t.dupOf}</span>` : ''}${isUrgent(t) ? urgentHTML : ''}</div>
       <div class="tc-title">${mentionText(t.title)}</div>
       ${sourceLabel(t)}${pics}${summary}
-      ${review && livePull(t) ? '<button class="btn sm" data-act="pull">Review request</button>' : review ? verdict : `<div class="tc-foot">${footHTML(t)}</div>`}
+      ${mergePending(t) ? '<span class="tk-state">Merging</span>' : review && livePull(t) ? '<button class="btn sm" data-act="pull">Review request</button>' : review ? verdict : `<div class="tc-foot">${footHTML(t)}</div>`}
     </article>`
   }
 
@@ -670,7 +680,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     const right =
       t.status === 'new' && ownerOff(t) ? offHTML(t)
       : t.status === 'new' && t.owner ? startHTML(t)
-      : t.status === 'fixing' ? stateHTML(t)
+      : mergePending(t) ? '<span class="tk-state">Merging</span>' : t.status === 'fixing' ? stateHTML(t)
       : livePull(t) ? '<button class="btn sm" data-act="pull">Review</button>'
       : t.status === 'check' ? `<button class="btn sm square" data-act="sendBack" title="Send back" aria-label="Send back">${BACK}</button><button class="btn sm brand-btn" data-act="accept">Accept</button>`
       : ''
@@ -694,7 +704,8 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     check: (x, y) => y.updated - x.updated,
     done: (x, y) => y.updated - x.updated,
   }
-  const grouped = () => Object.fromEntries(STATUS.map((s) => [s.id, tickets.filter((t) => t.status === s.id && matches(t)).sort(order[s.id])]))
+  const lanes = STATUS.slice(0, 2)
+  const grouped = () => Object.fromEntries(lanes.map((s) => [s.id, model.work.filter((t) => t.status === s.id && matches(t)).sort(order[s.id])]))
 
   // The tasks a lane shows (Done stops at DONE_SHOWN until you ask for more).
   const shownIn = (status, list) => (status === 'done' && !showAllDone ? list.slice(0, DONE_SHOWN) : list)
@@ -714,7 +725,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     const board = $('.tk-board')
     if (!board.children.length) {
       // the composer opens in .lane-compose, which no redraw touches
-      board.innerHTML = STATUS.map((s) => `
+      board.innerHTML = lanes.map((s) => `
         <section class="lane" data-lane="${s.id}">
           <header class="lane-head">${STATUS_ICON[s.id]}<b>${s.label}</b><span class="lane-count"></span><span class="grow"></span><span class="lane-act"></span>${laneAdd(s.id)}</header>
           <div class="lane-compose"></div>
@@ -723,7 +734,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
       for (const lane of board.querySelectorAll('.lane')) dropZone(lane, lane.dataset.lane)
     }
     board.classList.toggle('done-folded', !doneOpen)
-    for (const s of STATUS) {
+    for (const s of lanes) {
       const lane = board.querySelector(`[data-lane=${s.id}]`)
       let list = by[s.id]
       const hidden = s.id === 'done' && !showAllDone ? Math.max(0, list.length - DONE_SHOWN) : 0
@@ -737,7 +748,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   }
 
   function drawList(by) {
-    morph($('.tk-list'), STATUS.map((s) => {
+    morph($('.tk-list'), lanes.map((s) => {
       const list = by[s.id]
       const folded = s.id === 'done' && !doneOpen
       return `<section class="tl-group" data-lane="${s.id}">
@@ -754,6 +765,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     : mode === 'list' ? [...root.querySelectorAll('.tk-list .tr')] : []
 
   function draw() {
+    drawHead()
     const by = grouped()
     // Slide between positions in the same view only, skipping folded lanes.
     const before = new Map()
@@ -762,19 +774,25 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
       if (box.width) before.set(el.dataset.name, box)
     }
     root.classList.toggle('mode-list', mode === 'list')
-    root.classList.toggle('mode-review', mode === 'review')
+    root.classList.toggle('mode-review', mode === 'review' || mode === 'work')
     root.classList.toggle('mode-pulls', mode === 'pulls')
     syncViewControls()
     if (mode === 'pulls') {
       root.classList.remove('picking')
       return pulls.draw()
     }
-    for (const key of picked) if (!ticket(key)) picked.delete(key) // deleted, or gone from the board
+    if (mode === 'review' || mode === 'work') {
+      root.classList.remove('picking')
+      drawReview()
+      followPop()
+      return
+    }
+    for (const key of picked) if (!model.work.includes(ticket(key))) picked.delete(key) // deleted, or gone from the board
     root.classList.toggle('picking', picked.size > 0)
     drawFilters()
     drawBulk()
     const shown = Object.values(by).flat().length
-    const none = !tickets.length
+    const none = !model.work.length
     // nothing yet: the board's columns stay (so nothing jumps when the first task lands), and the clique waits with mugs
     const cliqueNow = state.agents.filter((a) => !a.cloneOf)
     // (common.css .empty-state); some, but none that match: what's narrowing it, and a way back to all of them
@@ -782,9 +800,8 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     morph($('.tk-empty'), none ? `<div class="empty-state">${cliqueNow.length ? mugsRoomHTML(cliqueNow.filter((a) => a.on).concat(cliqueNow.filter((a) => !a.on))) : ''}<h1 class="display">${cliqueNow.length ? 'We’re all here. What should we work on?' : 'Nothing to work on yet'}</h1><p class="lead">Add a task, or just ask in the chat: whoever’s free picks it up.</p><div class="acts"><button class="btn primary lg" data-add-to="new">${ICONS.plus}New task</button></div></div>`
       : !shown ? `<div class="empty-state small">${narrowed ? TK_FUNNEL : ICONS.search}<b>No tasks match</b><span>${narrowed && filter.q ? 'Nothing has those words with these filters on.' : narrowed ? 'Nothing open or done fits these filters.' : 'No task has those words.'}</span><div class="acts"><button class="btn" data-filter="clear:1">${narrowed ? 'Clear filters' : 'Clear the search'}</button></div></div>` : '')
     $('.tk-body').classList.toggle('empty', none || !shown)
-    if (mode !== 'review') used = null
-    if (mode === 'review') drawReview()
-    else if (mode === 'board') drawBoard(by)
+    used = null
+    if (mode === 'board') drawBoard(by)
     else drawList(by)
     const items = taskItems()
     if (!first) for (const el of items) {
@@ -813,8 +830,11 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   function syncViewControls() {
     if (displayedMode === mode) return
     displayedMode = mode
-    const inPulls = mode === 'pulls'
-    head.classList.toggle('in-pulls', inPulls)
+    const inPulls = mode === 'pulls' || mode === 'review'
+    head.classList.toggle('in-pulls', mode === 'pulls')
+    head.classList.toggle('ib-head', mode === 'work' || mode === 'review')
+    $('[data-pulls]').setAttribute('aria-controls', mode === 'pulls' ? 'pulls-page' : 'tasks-page')
+    $('#tasks-page').setAttribute('aria-labelledby', inPulls ? 'pulls-tab' : 'tasks-tab')
     more.title = inPulls ? 'More' : 'Workflow, and acting on many tasks at once'
     for (const tab of tabs.children) {
       const active = tab.hasAttribute('data-pulls') === inPulls
@@ -829,12 +849,17 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   }
 
   function drawHead() {
-    const review = reports().length
-    const open = tickets.filter((t) => t.status !== 'done').length
-    morph($('#tasks-tab b'), String(open || ''))
-    if (morph($('.tk-waiting'), String(review || ''))) {
-      views.querySelector('[data-mode=review]').setAttribute('aria-label', review ? `Review, ${review} waiting` : 'Review')
-    }
+    model = buildModel()
+    const ready = model.ready.length, work = model.work.length
+    morph($('#tasks-tab b'), String(work))
+    morph($('#pulls-tab b'), String(ready))
+    morph($('.ib-counts'), `${ready} ready to review · ${work} in progress`)
+    morph($('.ib-space'), `CLIque <span>/ ${esc(state.workspace?.name || 'Workspace')}</span>`)
+    $('[data-ib-mine]').setAttribute('aria-pressed', String(mine))
+    morph($('[data-ib-mine]'), mine ? 'Mine ✓' : 'Mine')
+    const batch = $('[data-ib-batch]')
+    batch.hidden = !model.pending.length
+    morph(batch, 'Feedback ' + model.pending.length)
   }
 
   // ---- picking several tasks, and the bar that acts on them all at once ----------------------------
@@ -914,12 +939,18 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   // or clearing the board in one go (work you finished somewhere else).
   function boardMenu(anchor) {
     const filtered = Boolean(filter.kind || filter.owner || filter.q)
-    const open = tickets.filter((t) => t.status !== 'done' && (!filtered || matches(t)))
-    const ready = tickets.filter((t) => t.status === 'new' && t.owner && !ownerOff(t) && matches(t))
+    const open = model.work.filter((t) => !filtered || matches(t))
+    const ready = model.work.filter((t) => t.status === 'new' && t.owner && !ownerOff(t) && matches(t))
     const done = tickets.filter((t) => t.status === 'done')
     const shown = onScreen()
     const flow = `Triage ${state.tasks.triage ? `@${state.tasks.triage}` : 'off'} · Auto-start ${state.tasks.autofix ? 'on' : 'off'}`
     menu(anchor, rules([
+      { value: 'work', label: 'Show as inbox', icon: ICONS.task, on: mode === 'work' },
+      { value: 'board', label: 'Show as board', icon: BOARD, on: mode === 'board' },
+      { value: 'list', label: 'Show as list', icon: LIST, on: mode === 'list' },
+      { value: 'repos', label: 'Repository browser', icon: PULL_ICON },
+      { value: 'sync', label: 'Refresh pull requests' },
+      '-',
       { value: 'flow', label: 'Workflow…', hint: flow, icon: GEAR, attr: 'data-flow' },
       '-',
       ...(ready.length > 1 ? [{ value: 'start', label: `Start the ${ready.length} ready`, hint: 'each in a new conversation', icon: ICONS.fresh }] : []),
@@ -928,6 +959,9 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
       '-',
       ...(done.length ? [{ value: 'clear', label: 'Clear Done', hint: 'deletes them', icon: ICONS.trash, danger: true }] : []),
     ]), (v) => {
+      if (['board', 'list', 'work'].includes(v)) return switchView(v)
+      if (v === 'repos') return openPulls()
+      if (v === 'sync') return pulls.sync()
       if (v === 'flow') workflow(anchor)
       if (v === 'start') bulk('start', ready.map((t) => t.key), null, { keep: true })
       if (v === 'pick') pickAll(shown, false)
@@ -1026,38 +1060,31 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     setTimeout(() => b.remove(), 900)
   }
 
-  // ---- the review: what came back, one task at a time, with its receipts (review.js) --------------------
-  // The tasks to review, then the ones that landed. Each opens with who was on it, where its time went
-  // (tasktime.js), what was asked, what changed and how it was checked. Accept and Send back are under it; J and K
-  // step through, A accepts, S writes what's missing, Esc goes back to the board. The search and the filters narrow
-  // it as they do the board.
-
+  // ---- Work and review inboxes ----------------------------------------------------------------
   const rv = $('.rv')
   // (the one that has waited longest for you first: the board's Review lane has the latest on top)
   const hasQuestion = (t) => t.status === 'fixing' && state.agents.find((a) => a.status === 'waiting' && String(a.onTask ?? a.ticket) === t.key)
   const waitingSince = (t) => hasQuestion(t)?.since ?? t.moves?.findLast((m) => m.to === 'check')?.at ?? t.updated
-  const reports = () => tickets.filter((t) => t.status === 'check')
-  const byWait = (x, y) => waitingSince(x) - waitingSince(y) || x.id - y.id
-  const reviewQueue = () => tickets.filter((t) => (t.status === 'check' || hasQuestion(t)) && matches(t))
-    .sort(byWait)
-  let clearedFor = null
-  function revealReview(t) {
-    clearedFor = null
-    if (matches(t)) return
-    clearFilters(true)
-    clearedFor = t.key
+  const reports = () => [...model?.ready || []]
+  const merges = mountMerge(rv, {
+    workspace: () => state.workspace.id, current: () => ticket(reviewing),
+    note: () => rv.querySelector('[data-rv-note]') || { value: unsent.get(inboxStamp(ticket(reviewing))) || '', focus: () => editFeedback(ticket(reviewing)) }, redraw: draw, refresh: () => pulls.sync(),
+    advance,
+  })
+  let editing, pickingAgent, feedbackError, sending
+  let lastOrder = []
+  const sequence = () => mode === 'work' ? model.work : model.ready
+  function advance(t) {
+    reviewed = true
+    const i = lastOrder.indexOf(t.key)
+    const next = lastOrder.slice(i + 1).concat(lastOrder.slice(0, i)).map(ticket).filter((v) => v && v.key !== t.key && model.ready.includes(v))
+    reviewing = (next.find((v) => t.origin?.id && v.home === t.home && v.origin?.id === t.origin.id) || next[0])?.key || null
+    rvView = 'receipt'
   }
   function openWaiting() {
-    const first = reports().sort(byWait)[0]
-    if (!first) return
-    revealReview(first)
-    rvView = 'receipt'
-    openReview(first.key)
-    rv.querySelector('.rv-groups').scrollTop = 0
-    rv.querySelector('.rv-scroll').scrollTop = 0
+    const first = reports().sort((a, b) => waitingSince(a) - waitingSince(b))[0]
+    if (first) openReview(first.key)
   }
-  const underwayList = () => tickets.filter((t) => t.status === 'fixing' && !livePull(t) && !hasQuestion(t) && matches(t)).sort((a, b) => b.updated - a.updated)
-  const landedList = () => tickets.filter((t) => t.status === 'done' && !t.dupOf && matches(t)).sort(order.done).slice(0, RV_LANDED)
   function timingOf(t) {
     const x = taskTiming(t, { agents: state.agents, presence: state.tasks.presence })
     const asker = hasQuestion(t)
@@ -1119,20 +1146,26 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     closePop()
     picked.clear()
     if (selected) (selected = panelFor = null), tp.classList.remove('open'), root.classList.remove('panel-open')
-    if (mode !== 'review') rvView = 'receipt'
-    if (mode === 'board' || mode === 'list') back = mode
-    mode = 'review'
-    if (key) reviewing = String(key)
+    const t = ticket(String(key))
+    if (t && mine && !inboxMine(t)) {
+      mine = false
+      drawHead()
+      onCount?.()
+    }
+    mode = t && ['new', 'fixing'].includes(t.status) ? 'work' : 'review'
+    rvView = 'receipt'
+    if (t) {
+      if (drafts.has(inboxStamp(t))) {
+        draw()
+        return showBatch()
+      }
+      reviewing = t.key
+      if (sendBack) editing = inboxStamp(t)
+    }
     first = true
     draw()
-    if (sendBack) setTimeout(() => rv.querySelector('[data-rv-note]')?.focus({ preventScroll: true }), 60)
-  }
-  function leaveReview() {
-    receipt = null
-    mode = back
-    reviewing = clearedFor = null
-    first = true
-    draw()
+    if (sendBack) focusFeedback()
+    rv.querySelector('.ib-row[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
   }
 
   let used = null
@@ -1147,51 +1180,80 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
           const faces = Object.keys(agents).map((n) => avatarHTML(agent(n), { size: 18 })).join('')
           return `<button class="sp-chip" data-used="${esc(name)}" data-source="${esc(source ?? '')}">${faces}${esc(name)}${count > 1 ? ' ×' + count : ''}</button>`
         })
-        request.html = `<section class="rv-sec"><h5 class="section-label">Skills used</h5><div class="sp-chips">${chips.join('')}</div></section>`
+        request.html = `<div><small>Skills used</small><div class="sp-chips">${chips.join('')}</div></div>`
         if (shown && rvFor === t.key && mode === 'review') drawReview()
       }).catch(() => {}) // A missing local history never blocks review.
     }
     return used.html
   }
 
+  function inboxEmpty() {
+    const { pending, merging, work } = model
+    const team = state.agents.filter((a) => !a.cloneOf)
+    let body
+    if (mode === 'work') body = `${mugsRoomHTML(team)}<h2>We’re all here. What should we work on?</h2><button class="btn primary" data-ib="new">New task</button>`
+    else if (pending.length) body = `<h2>Send your feedback?</h2><button class="btn brand-btn" data-ib="batch">Review feedback ${pending.length}</button>`
+    else if (reviewed || merging.length) body = `${team[0] ? avatarHTML(team[0], { size: 84 }) : ICONS.check}<h2>All reviewed</h2>
+      ${merging.length ? merging.length + ' merging in the background' : ''}`
+    else if (pulls.status().loading) return '<div class="ib-ghost shimmer"></div>'
+    else body = `<h2>Nothing to review</h2>${work.length ? `<button data-ib="tasks">${rvPlural(work.length, 'task')} in progress →</button>` : 'Nothing in progress either. Start one with New task.'}`
+    return `<div class="empty-state">${body}</div>`
+  }
+
   function drawReview() {
-    const review = reviewQueue()
-    const landed = landedList()
-    const underway = underwayList()
-    const all = [...review, ...underway, ...landed]
-    if (!all.some((t) => t.key === reviewing)) reviewing = all[0]?.key ?? null
-    if (reviewing !== clearedFor || filter.kind || filter.owner || filter.q) clearedFor = null
-    const items = (list) => list.map((t) => ({ t, x: timingOf(t) }))
-    const landedItems = items(landed)
-    if (!rv.firstElementChild) rv.innerHTML = '<nav class="rv-list" aria-label="Tasks by review status"></nav><div class="rv-main"><div class="rv-scroll"></div><footer class="rv-bar"></footer></div>'
-    morph(rv.querySelector('.rv-list'), rvListHTML({ review: items(review), underway: items(underway), landed: landedItems, current: reviewing, agentOf: rowAgent, clearedFor, tracked: livePull(ticket(reviewing)) }))
-    const t = reviewing ? ticket(reviewing) : null
+    const work = mode === 'work'
+    const items = sequence()
+    if (reviewing && !work && !items.some((t) => t.key === reviewing) && lastOrder.includes(reviewing)) {
+      const old = ticket(reviewing)
+      if (old && (old.status !== 'check' || mergePending(old))) advance(old)
+    }
+    const t = items.find((t) => t.key === reviewing) ?? items[0]
+    reviewing = t?.key ?? null
+    lastOrder = items.map((v) => v.key)
+    if (!rv.firstElementChild) rv.innerHTML = '<div class="ib-merging"></div><nav class="rv-list" aria-label="Inbox"></nav><div class="rv-main"><div class="rv-scroll" tabindex="-1"></div><footer class="rv-bar"></footer></div>'
+    morph(rv.querySelector('.ib-merging'), merges.line(model.merging))
+    morph(rv.querySelector('.rv-list'), inboxList(model, { work, agent, worker, key: reviewing, folded, history, sync: pulls.status() }))
     const scroll = rv.querySelector('.rv-scroll')
     const bar = rv.querySelector('.rv-bar')
     rv.classList.toggle('none', !t)
     if (!t) {
-      rvFor = null
+      rvFor = editing = null
       morph(bar, '')
-      return morph(scroll, `<div class="empty-state small">${RECEIPT}<b>Nothing to review</b><span>${filter.kind || filter.owner || filter.q ? 'Nothing that came back fits the search or the filters.' : 'What your agents finish comes here: who was on it, where the time went, what changed and how it was checked.'}</span></div>`)
+      return morph(scroll, inboxEmpty())
     }
     if (rvFor !== t.key) {
       expanded.clear()
-      openParts = { report: openParts.report }
+      openParts = {}
       rvGoto = null
+      rvView = 'receipt'
+      pickingAgent = feedbackError = null
     }
-    const x = reviewData(t)
-    const at = t.status === 'check' ? { index: review.indexOf(t), count: review.length } : null
-    // another task opens with its receipt; one that changed no file has nothing else
-    if (rvFor !== t.key || !x.files.length) rvView = 'receipt'
-    if (rvView === 'diff') readChanges(t, x.patch)
+    const stamp = inboxStamp(t)
+    if (editing !== stamp) editing = null
+    const a = worker(t) || agent(inboxOwner(t))
+    const top = inboxTop(t, a, items.indexOf(t), items.length)
+    const x = work ? timingOf(t) : reviewData(t)
+    if (work || !x.files.length) rvView = 'receipt'
     scroll.classList.toggle('diffing', rvView === 'diff')
-    morph(scroll, rvView === 'diff' ? rvDiffHTML(t, x, rvDiff?.key === t.key ? rvDiff.got : null, { agentOf: rowAgent, at, shut: rvDiff?.shut }) : rvReceiptHTML(t, x, { agentOf: rowAgent, at, open: openParts, expanded, skills: skillsUsed(t) }))
-    fxLoadTiles(scroll)
-    // what you were writing stays through a redraw; another task starts with an empty box, at its top
-    const typed = rvFor === t.key ? (bar.querySelector('[data-rv-note]')?.value ?? '') : ''
-    morph(bar, rvBarHTML(t, x, livePull(t)))
-    const box = bar.querySelector('[data-rv-note]')
-    if (box && box.value !== typed) (box.value = typed), fit(box)
+    if (work) {
+      morph(scroll, top + inboxWork(t, x, a))
+      morph(bar, '')
+    } else {
+      const card = merges.card(t)
+      const remote = t.home && t.repoRef?.number
+      const composer = editing && !remote ? inboxComposer(t, pickingAgent, state.agents, feedbackError, sending) : ''
+      if (rvView === 'diff') {
+        readChanges(t, x.patch)
+        morph(scroll, rvDiffHTML(t, x, rvDiff?.key === t.key ? rvDiff.got : null, { agentOf: rowAgent, shut: rvDiff?.shut }))
+      } else if (t.merge?.reason === 'resolution') morph(scroll, top + card + composer)
+      else morph(scroll, top + card + inboxReceipt(t, x, { agentOf: rowAgent, open: openParts, expanded, skills: skillsUsed(t), composer }))
+      fxLoadTiles(scroll)
+      const box = scroll.querySelector('[data-rv-note]')
+      if (box && box.value !== (unsent.get(stamp) || '')) box.value = unsent.get(stamp) || ''
+      const primary = remote ? `<a href="${esc(t.repoRef.url)}">Review request ↗</a>` : livePull(t) ? mergeButton(t.repoRef) : '<button class="btn brand-btn" data-rv="accept">Accept</button>'
+      morph(bar, merges.strip(t) + `<button class="btn" data-ib="skip">Skip ${rvKey('J')}</button><span class="grow"></span>
+        ${remote ? '' : `<button class="btn" data-ib="feedback">Leave feedback ${rvKey('F')}</button>`}${card ? '' : primary}`)
+    }
     if (rvFor !== t.key) scroll.scrollTop = 0
     rvFor = t.key
     // a file picked from the receipt's list: its block, once its lines are here
@@ -1249,55 +1311,205 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     rv.querySelector('.rv-scroll').scrollTop = 0
   }
 
-  // After Accept or Send back: the next one to review comes up (the one before it, at the end of the queue).
-  const nextToReview = (t) => {
-    const queue = reviewQueue()
-    const i = queue.indexOf(t)
-    return (queue[i + 1] ?? queue[i - 1])?.key ?? null
-  }
   async function acceptReview(t, btn) {
-    const next = nextToReview(t)
+    const ws = state.workspace.id
     if (btn) burst(btn)
-    await call('accept', t.key).catch(() => {})
-    if (next) reviewing = next
+    try { await call('accept', t.key) } catch { return }
+    if (ws !== state.workspace.id) return
+    if (reviewing === t.key) advance(t)
     draw()
   }
-  async function sendBackReview(t) {
+  const sheet = document.createElement('dialog')
+  sheet.className = 'ib-sheet'
+  sheet.setAttribute('aria-labelledby', 'ib-sheet-title')
+  document.body.append(sheet)
+  function persist() {
+    store.set(storageKey('feedback'), JSON.stringify([...drafts]))
+    model = buildModel()
+    onCount?.()
+  }
+  function focusFeedback() {
     const box = rv.querySelector('[data-rv-note]')
-    const next = nextToReview(t)
-    await call('sendBack', t.key, box?.value.trim() ?? '').catch(() => {})
-    if (box) (box.value = ''), box.blur() // out of the box: the next task comes up, and the keys are the review's again
-    notify(t.fixer ? `Sent #${t.id} back to @${t.fixer}` : `#${t.id} is open again`)
-    reviewing = next
+    box?.focus({ preventScroll: true })
+    box?.closest('.ib-editor').scrollIntoView({ block: 'nearest' })
+  }
+  function editFeedback(t, pick = false) {
+    if (t.home && t.repoRef?.number) return
+    editing = inboxStamp(t)
+    pickingAgent = pick
+    feedbackError = null
+    rvView = 'receipt'
     draw()
+    focusFeedback()
+  }
+
+  async function deliver(ws, t, note, to) {
+    const current = ticket(t.key)
+    if (state.workspace.id !== ws || !current || current.status !== 'check' || mergePending(current)
+        || inboxStamp(current) !== inboxStamp(t)) throw new Error('The review changed. Please check it again.')
+    if (!note?.trim()) throw new Error('Write feedback first.')
+    if (!livePull(t)) return clique.call('task', 'reviewFeedback', t.key, note)
+    const r = t.repoRef
+    const op = to ? 'send' : inboxPublic(t) ? 'publicFeedback' : 'sendBack'
+    return clique.call('repository', ws, op, { key: r.repo + '#' + r.number, sha: r.sha, base: r.base, as: r.account, note, to })
+  }
+  async function sendFeedback(t, batch) {
+    if (sending) return
+    const stamp = inboxStamp(t)
+    const note = unsent.get(stamp)?.trim()
+    const ws = state.workspace.id
+    if (!note) return focusFeedback()
+    const to = pickingAgent && rv.querySelector('.ib-editor select')?.value
+    if (pickingAgent && !to) return
+    sending = true
+    try {
+      if (batch) {
+        drafts.set(stamp, note)
+        persist()
+      } else await deliver(ws, t, note, to || undefined)
+      if (state.workspace.id !== ws) return
+      unsent.delete(stamp)
+      if (reviewing === t.key) advance(t)
+    } catch (err) {
+      if (editing === stamp && state.workspace.id === ws) feedbackError = errorLine(err)
+    } finally {
+      sending = false
+      draw()
+    }
+  }
+  function showBatch(message = '') {
+    const list = model.pending
+    if (!list.length) return sheet.close()
+    const ws = state.workspace.id
+    sheet.innerHTML = inboxSheet(list, drafts)
+    sheet.querySelector('[role=alert]').textContent = message
+    sheet.oninput = (e) => {
+      const t = list[e.target.dataset.edit]
+      if (t) {
+        drafts.set(inboxStamp(t), e.target.value)
+        persist()
+      }
+    }
+    sheet.onclick = async (e) => {
+      if (sending) return
+      if (e.target.hasAttribute('data-later')) return sheet.close()
+      const t = list[e.target.dataset.return]
+      if (t) {
+        const stamp = inboxStamp(t)
+        unsent.set(stamp, drafts.get(stamp))
+        drafts.delete(stamp)
+        persist()
+        sheet.close()
+        openReview(t.key, { sendBack: true })
+        return
+      }
+      if (!e.target.hasAttribute('data-send')) return
+      sending = true
+      for (const el of sheet.querySelectorAll('button, textarea')) el.disabled = true
+      let error = ''
+      try {
+        for (const item of list) {
+          const key = inboxStamp(item)
+          await deliver(ws, item, drafts.get(key))
+          if (ws !== state.workspace.id) return
+          drafts.delete(key)
+          persist()
+        }
+        reviewed = true
+      } catch (err) {
+        error = errorLine(err)
+      } finally {
+        sending = false
+        draw()
+        if (sheet.open && ws === state.workspace.id) showBatch(error)
+      }
+    }
+    sheet.oncancel = (e) => { if (sending) e.preventDefault() }
+    if (!sheet.open) sheet.showModal()
   }
   function stepReview(by) {
-    const keys = [...reviewQueue(), ...underwayList(), ...landedList()].map((t) => t.key)
-    if (!keys.length) return
-    reviewing = keys[Math.max(0, Math.min(keys.length - 1, keys.indexOf(reviewing) + by))]
+    const items = sequence()
+    if (!items.length) return
+    const i = items.findIndex((t) => t.key === reviewing)
+    reviewing = items[(i + by + items.length) % items.length].key
+    const group = model.batches.find((g) => g.items.some((t) => t.key === reviewing))
+    if (group) folded.delete(group.id)
     draw()
-    rv.querySelector('.rv-row.on')?.scrollIntoView({ block: 'nearest' })
+    rv.querySelector('.ib-row[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
   }
-  // The review's keys (the panel, a menu and the filters have had Esc first: see the keydown below).
   function reviewKey(e) {
-    if (fxViewer || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || selected || pop || filtersOpen()) return // (a menu's keys are its own)
-    if (e.key === 'Escape') return rvView === 'diff' ? showReceipt() : leaveReview() // (out of what changed first, then the board)
+    if (fxViewer || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || selected || pop || filtersOpen()) return
+    if (e.key === 'Escape') {
+      if (rvView === 'diff') return showReceipt()
+      editing = null
+      draw()
+      return rv.querySelector('.ib-row[aria-current=true]')?.focus()
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const k = e.key.toLowerCase()
-    const t = reviewing ? ticket(reviewing) : null
-    if (k === 'd' && t && reviewData(t).files.length) return void (e.preventDefault(), rvView === 'diff' ? showReceipt() : showDiff())
+    if (k === 'n') return void (e.preventDefault(), openComposer('new'))
     if (k === 'j' || e.key === 'ArrowDown') return void (e.preventDefault(), stepReview(1))
     if (k === 'k' || e.key === 'ArrowUp') return void (e.preventDefault(), stepReview(-1))
-    if ((k === 'a' || k === 's') && livePull(t) && t.status === 'check') return void (e.preventDefault(), openPulls(t))
-    if (k === 'a' && t?.status === 'check') return void (e.preventDefault(), acceptReview(t, rv.querySelector('[data-rv=accept]')))
-    if (k === 's' && t?.status === 'check') return void (e.preventDefault(), rv.querySelector('[data-rv-note]')?.focus())
+    const t = ticket(reviewing)
+    if (!t || mode !== 'review') return
+    if (k === 'd' && reviewData(t).files.length) return void (e.preventDefault(), rvView === 'diff' ? showReceipt() : showDiff())
+    if (k === 'f' || k === 's') return void (e.preventDefault(), editFeedback(t))
+    if (k === 'a' && !e.repeat) {
+      e.preventDefault()
+      rv.querySelector('[data-mg=accept], [data-rv=accept]')?.click()
+    }
   }
 
   rv.addEventListener('click', (e) => {
+    const el = e.target.closest('button')
+    if (!el) return
+    const d = el.dataset
+    if (d.group) {
+      folded.has(d.group) ? folded.delete(d.group) : folded.add(d.group)
+      return draw()
+    }
+    if (d.start) {
+      folded.delete(d.start)
+      return openReview(model.batches.find((g) => g.id === d.start).items[0].key)
+    }
+    if (d.archive) return open(d.archive, { panel: true })
+    if (d.rvOpen) {
+      const q = hasQuestion(ticket(d.rvOpen))
+      if (q) return onQuestion(q.name)
+      reviewing = d.rvOpen
+      draw()
+      return rv.querySelector('.rv-scroll').focus({ preventScroll: true })
+    }
+    const t = ticket(reviewing)
+    switch (d.ib) {
+      case 'history': history = !history; return draw()
+      case 'new': return openComposer()
+      case 'tasks': return showTasks()
+      case 'reviews': return openReview()
+      case 'batch': return showBatch()
+      case 'retry': receipt = null; pulls.sync(); return draw()
+      case 'prev': return stepReview(-1)
+      case 'skip':
+      case 'next': return stepReview(1)
+      case 'feedback': return editFeedback(t)
+      case 'picker': return editFeedback(t, true)
+      case 'cancel': editing = pickingAgent = null; unsent.delete(inboxStamp(t)); return draw()
+      case 'save':
+      case 'send': return sendFeedback(t, d.ib === 'save')
+      case 'enlarge': return rv.querySelector('.ib-proof .rv-tile')?.click()
+      case 'start': return call('dispatch', t.key).catch(() => {})
+      case 'message': return onAgent(inboxOwner(t))
+      case 'terminal': return onTerminal(worker(t)?.name || inboxOwner(t))
+      case 'stop': {
+        const a = worker(t) || agent(inboxOwner(t))
+        if (inboxActive(t, a)) stopNow(a.name)
+        return
+      }
+    }
+  })
+  rv.addEventListener('click', (e) => {
     const skill = e.target.closest('[data-used]')
     if (skill) return onSkill?.(skill.dataset.used, skill.dataset.source)
-    const row = e.target.closest('[data-rv-open]')
-    if (row) return void ((reviewing = row.dataset.rvOpen), draw())
     if (rvLink(e)) return // a link in what was asked or what came back: your browser (review.js)
     const t = reviewing ? ticket(reviewing) : null
     const toggle = e.target.closest('[data-rv-toggle]')
@@ -1317,8 +1529,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     if (op === 'receipt') return showReceipt()
     if (op === 'details') return open(t.key, { panel: true })
     if (op === 'accept') return acceptReview(t, b)
-    if (op === 'send-back') return sendBackReview(t)
-    if (op === 'answer') return onAgent(hasQuestion(t)?.name)
+    if (op === 'answer') return onQuestion(hasQuestion(t)?.name)
     if (op === 'reopen') return call('move', t.key, 'new').catch(() => {})
   })
   // a file's block folded or unfolded (toggle doesn't bubble: caught on its way down). Its lines are drawn only while
@@ -1337,10 +1548,14 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     else rvDiff.shut.add(f.file)
     draw()
   }, true)
-  rv.addEventListener('input', (e) => e.target.matches('[data-rv-note]') && fit(e.target))
+  rv.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-rv-note]')) return
+    unsent.set(editing, e.target.value)
+    fit(e.target)
+  })
   rv.addEventListener('keydown', (e) => {
     if (!e.target.matches('[data-rv-note]')) return
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) (e.preventDefault(), rv.querySelector('[data-rv=send-back]')?.click())
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) (e.preventDefault(), rv.querySelector('[data-ib=send]')?.click())
     if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), e.target.blur()) // out of the box; Esc again is the board
   })
 
@@ -1351,14 +1566,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   // panel: the panel all the same (the review's Details: its description, notes and history).
   function open(key, { sendBack = false, panel = false } = {}) {
     const t = ticket(String(key))
-    if (!panel && t && (t.status === 'check' || hasQuestion(t))) {
-      revealReview(t)
-      rvView = 'receipt'
-      return openReview(key, { sendBack })
-    }
-    if (!panel && livePull(t)) return openPulls(t)
-    // (one the review doesn't list, an older landed task, a duplicate, one the filters leave out, opens in the panel too)
-    if (!panel && [...reviewQueue(), ...landedList()].some((t) => t.key === String(key))) return openReview(key, { sendBack })
+    if (!panel && t && t.status !== 'done' && (mode !== 'board' && mode !== 'list' || t.status === 'check')) return openReview(key, { sendBack })
     selected = key
     sendingBack = sendBack
     editingBody = false
@@ -1625,7 +1833,7 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   })
 
   document.addEventListener('keydown', (e) => {
-    if (!root.offsetParent) return
+    if (!root.offsetParent || sheet.open) return
     if (e.key === 'Escape' && pop) return closePop()
     if (e.key === 'Escape' && filtersOpen()) return void (closeFilters(), fbtn.focus({ preventScroll: true }))
     if (e.key === 'Escape' && selected && !e.target.matches?.('.tp-details')) return close()
@@ -1649,8 +1857,8 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
       }
     }
     if (mode === 'pulls') return pulls.key(e)
-    if (mode === 'review') return reviewKey(e)
     if (e.key === 'Escape' && composeAt) return closeComposer()
+    if (mode === 'review' || mode === 'work') return reviewKey(e)
     if (e.key === 'Escape' && picked.size) return unpick()
     // ⌘A outside a text field: pick every task shown
     if (e.key === 'a' && (e.metaKey || e.ctrlKey) && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) {
@@ -1672,18 +1880,31 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
   return {
     render(next) {
       if (state && state.workspace?.id !== next.workspace?.id) {
-        selected = panelFor = reviewing = clearedFor = null
+        selected = panelFor = reviewing = null
         tp.classList.remove('open')
         root.classList.remove('panel-open')
         picked.clear()
         receipt = null
-        taskMode = back
+        mode = 'work'
+        lastOrder = []
+        history = reviewed = false
+        sheet.close()
+        folded.clear()
+        unsent.clear()
         rvDiff = rvFor = null
       }
+      const changed = !state || state.workspace?.id !== next.workspace?.id
       state = next
       tickets = next.tasks?.tickets ?? []
+      if (changed) {
+        mine = store.get(storageKey('mine')) !== 'false'
+        drafts.clear()
+        try {
+          for (const [k, text] of JSON.parse(store.get(storageKey('feedback')) || '[]')) drafts.set(k, text)
+        } catch { drafts.clear() }
+      }
       pulls.update(shown)
-      drawHead()
+      if (!shown) drawHead()
       if (shown) {
         draw()
         if (selected) drawPanel()
@@ -1708,7 +1929,11 @@ function mountTasks(root, { headIn = root, onSkill, onAgent, onTerminal }) {
     open: (key) => (state ? open(String(key)) : setTimeout(() => open(String(key)), 300)),
     openWaiting,
     focus: () => openComposer('new'),
-    search: () => mode === 'pulls' ? pulls.search() : search.open(),
+    search: () => {
+      if (mode === 'pulls') return pulls.search()
+      if (mode === 'work' || mode === 'review') switchView('list')
+      search.open()
+    },
     close: () => selected && close(),
     // Needs You already counts blocking questions. Only add completed reports there.
     reviewCount: () => reports().length,

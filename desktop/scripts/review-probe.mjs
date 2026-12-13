@@ -1,6 +1,6 @@
 // The Tasks review, driven in the real dashboard on the demo clique (screenshot-preload.cjs: nothing starts, ~/.clique
 // is untouched), with a real keyboard: a task that came back opens there with its receipts, J and K step through it, A
-// accepts, S writes what's missing, Esc goes back; D shows what it changed, line by line; several agents each have a
+// accepts, F writes what's missing, Esc focuses the list; D shows what it changed, line by line; several agents each have a
 // row; a task nothing was timed for says so.
 // Prints ok / FAIL lines and exits 1 when one failed. Run: npm run probe:review
 // (electron scripts/review-probe.mjs [another desktop folder]: the same checks against another checkout's UI.)
@@ -49,10 +49,10 @@ async function open({ width = 1280, height = 820 } = {}) {
     window.__p = {
       sent, opened, q,
       wait: (ms = 80) => new Promise((r) => setTimeout(r, ms)),
-      mode: () => (q('.tasks-view').classList.contains('mode-review') ? 'review' : q('.tasks-view').classList.contains('mode-list') ? 'list' : 'board'),
-      current: () => q('.rv-row.on')?.dataset.rvOpen ?? null,
-      rows: () => [...document.querySelectorAll('.rv-row')].map((r) => r.dataset.rvOpen),
-      title: () => q('.rv-title')?.textContent ?? null,
+      mode: () => (q('.tasks-view').classList.contains('mode-review') ? (q('#pulls-tab').getAttribute('aria-selected') === 'true' ? 'review' : 'work') : q('.tasks-view').classList.contains('mode-list') ? 'list' : 'board'),
+      current: () => q('.ib-row[aria-current=true]')?.dataset.rvOpen ?? null,
+      rows: () => [...document.querySelectorAll('.ib-row')].map((r) => r.dataset.rvOpen),
+      title: () => q('.ib-top h1')?.textContent ?? null,
       lanes: () => [...document.querySelectorAll('.rv-lane')].map((l) => [l.querySelector('.rv-lane-name').textContent, l.querySelector('.rv-lane-who small').textContent].join(' ').replace(/\\s+/g, ' ').trim()),
       status: (id) => window.__cliqueState.tasks.tickets.find((t) => t.id === id)?.status,
       panel: () => q('.tp').classList.contains('open'),
@@ -88,19 +88,23 @@ app.whenReady().then(async () => {
     const { js, key } = await open()
 
     // ---- getting there ----
-    check('Tasks opens on the board, with a count on Review while tasks wait', await js(`return [mode(), q('.tk-waiting').textContent]`), ['board', '2'])
+
+    check('opens on work, with counts for each tab', await js(`return [mode(),q('#pulls-tab b').textContent,rows().includes('5')]`), ['work','2',false])
+    check('work has four steps and a crossover', await js(`return [document.querySelectorAll('.ib-steps li').length,!!q('[data-ib=reviews]')]`),[4,true])
+    await js(`q('[data-board-menu]').click(); q('.tk-pop [data-i="1"]').click(); await wait()`)
+    check('the board includes only work', await js(`return [mode(), !!q('.tc[data-name="5"]'), !!q('.tc[data-name="7"]')]`),['board',false,true])
     // Sample any movement halfway through. A card sliding in from a hidden List
     // row is back in the right place by the time the animation finishes.
-    check('List → Board keeps Review in bounds, and incoming chat preserves cards and scroll', await js(`
+    check('List → Board keeps work in bounds, and incoming chat preserves cards and scroll', await js(`
       const state = window.__cliqueState
       const tickets = [...state.tasks.tickets]
-      const review = tickets.find(t => t.id === 5)
+      const review = tickets.find(t => t.id === 7)
       for (let id = 100; id < 108; id++) tickets.push({ ...review, id, key: String(id), updated: review.updated - id })
       const push = feed => window.__cliqueEmit('state', { ...state, feed, tasks: { ...state.tasks, tickets } })
       q('.tk-views [data-mode=list]').click()
       push(state.feed)
       q('.tk-views [data-mode=board]').click()
-      const card = q('.tk-board .tc[data-name="5"]'), lane = card.closest('.lane-list')
+      const card = q('.tk-board .tc[data-name="7"]'), lane = card.closest('.lane-list')
       const sample = (selector = '.tc') => {
         const board = q('.tk-board')
         const moves = board.getAnimations({ subtree: true }).filter(a => a.effect.target.matches('.tc'))
@@ -110,25 +114,27 @@ app.whenReady().then(async () => {
         return boxes
       }
       const bounds = lane.getBoundingClientRect()
-      const [box] = sample('.tc[data-name="5"]')
+      const [box] = sample('.tc[data-name="7"]')
       lane.scrollTop = 48
       const before = sample()
       push([...state.feed, { id: 'incoming', kind: 'reply', from: 'Milo', to: 'you', text: 'Hello', ts: Date.now() }])
-      const stable = card === q('.tk-board .tc[data-name="5"]') && JSON.stringify(before) === JSON.stringify(sample())
+      const stable = card === q('.tk-board .tc[data-name="7"]') && JSON.stringify(before) === JSON.stringify(sample())
       const scroll = lane.scrollTop
       window.__cliqueEmit('state', state)
       return [box.width > 0 && box.left >= bounds.left && box.right <= bounds.right, stable, scroll]`), [true, true, 48])
-    await js(`q('.tc[data-name="5"]').click(); await wait(200)`)
+    await key('p')
     check('a task that came back opens in the review, not the panel', await js(`return [mode(), current(), title(), panel()]`), ['review', '5', 'Dark mode for settings', false])
-    check('the one that has waited longest is first; landed ones follow, duplicates left out', await js(`return rows()`), ['5', '4', '7', '6', '3', '1', '15'])
+
+    check('reviews exclude work and folded history', await js(`return rows()`), ['5','4'])
+    check('facts include changes, worked and cost', await js(`return [...document.querySelectorAll('.ib-facts small')].map(el=>el.textContent)`),['Checks','Changes','Worked','Cost'])
+    await js(`q('[data-rv-toggle=more]').click(); q('[data-rv-toggle=time]').click(); await wait()`)
     check('several agents on one task each have a row: who did it, who helped, who triaged', await js(`return lanes()`), ['Milo did it', 'Ada helped', 'June triaged it'])
     check('where the time went adds up to the whole task', await js(`
       const t = window.__cliqueState.tasks.tickets.find((x) => x.id === 5)
       const x = taskTiming(t, { agents: window.__cliqueState.agents })
       return [Math.round(Object.values(x.phases).reduce((n, v) => n + v, 0) / 60000) === Math.round(x.total / 60000), Math.round(x.phases.you / 60000), x.worked > 0 && x.away > 0]`), [true, 11, true])
-    check('lead with the report and keep away time separate', await js(`return [q('.rv-lead').textContent.startsWith('Done: '), q('.rv-legend').textContent.includes('not counted')]`), [true, true])
-    await js(`q('[data-rv-toggle=report]').click(); await wait()`)
-    await js(`window.__cliqueState.tasks.tickets.find((t) => t.id === 5).fix += ' See [the notes](https://example.com/dark-mode).'; window.__cliqueEmit('state', window.__cliqueState); await wait(200); q('.rv-say a[href]').click(); await wait(100)`)
+    check('lead with the report and keep away time separate', await js(`return [!q('.ib-summary').textContent.startsWith('Done: '), q('.rv-legend').textContent.includes('not counted')]`), [true, true])
+    await js(`window.__cliqueState.tasks.tickets.find((t) => t.id === 5).fix += ' See [the notes](https://example.com/dark-mode).'; window.__cliqueEmit('state', window.__cliqueState); await wait(200); q('.ib-detail a[href]').click(); await wait(100)`)
     check('a link in what came back opens in your browser, and the review stays where it is', await js(`return [opened, current(), mode()]`), [['https://example.com/dark-mode'], '5', 'review'])
 
     // Review thumbnails have no intrinsic size until their image loads.
@@ -138,10 +144,10 @@ app.whenReady().then(async () => {
       t.images = [image('tasks-light')]
       window.__cliqueEmit('state', s); await wait(200)`)
     check('both galleries are visible, with four result images and a fifth button', await js(`
-      const tiles = [...document.querySelectorAll('.rv-result .rv-tile')]
-      return [tiles.length, tiles[0].offsetHeight, tiles[0].offsetWidth > 80, tiles[4].textContent,
+      const tiles = [...document.querySelectorAll('.ib-proof .rv-tile')]
+      return [tiles.length, tiles[0].offsetHeight > 110, tiles[0].offsetWidth > 80, tiles[4].textContent,
         q('.rv-request .rv-tile').offsetHeight, q('.rv-request .rv-tile').offsetWidth > 80,
-        !q('.rv [aria-expanded=undefined]')]`), [5, 140, true, '+2', 96, true, true])
+        !q('.rv [aria-expanded=undefined]')]`), [5, true, true, '+2', 96, true, true])
     await js(`q('.rv-more').focus()`)
     await key('Enter', { text: '\r' })
     check('Enter opens the viewer on image five', await js(`return q('.fxv .fx-name')?.textContent`), 'image 4')
@@ -157,24 +163,12 @@ app.whenReady().then(async () => {
     // ---- the keyboard ----
     await key('j')
     check('J is the next one', await js(`return [current(), title()]`), ['4', 'Totals round wrong with 3 items'])
-    await key('Down')
-    check('the down arrow reaches work under way', await js(`return [status(current() * 1), Boolean(q('[data-rv=accept]'))]`), ['fixing', false])
-    await key('Down')
-    await key('Down')
-    check('the down arrow reaches the landed ones', await js(`return current()`), '3')
-    check('a landed task has no Accept, and can be reopened', await js(`return [Boolean(q('[data-rv=accept]')), Boolean(q('[data-rv=reopen]'))]`), [false, true])
-    await key('a')
-    check('A does nothing on a landed task', await js(`return [current(), status(3)]`), ['3', 'done'])
-    await key('k')
-    await key('k')
-    await key('k')
     await key('k')
     check('K goes back up', await js(`return current()`), '5')
-    await key('k')
-    check('...and stops at the top', await js(`return current()`), '5')
 
+    await js(`q('[data-rv-toggle=more]').click(); await wait()`)
     // ---- what changed, line by line ----
-    const view = `q('.rv-tabs .on')?.dataset.rv`
+    const view = `q('.rv-tabs .on')?.dataset.rv || 'receipt'`
     check('the receipt lists each file with what came and went in it', await js(`return [...document.querySelectorAll('.rv-file')].slice(0, 2).map((f) => f.textContent.replace(/\\s+/g, ' ').trim())`), ['settings/Appearance.tsx+7 −1', 'styles/tokens.css+9'])
     await key('d')
     await sleep(350)
@@ -199,8 +193,8 @@ app.whenReady().then(async () => {
     check('a task that changed no file has only its receipt', await js(`return [Boolean(q('.rv-tabs')), Boolean(q('.df-file')), mode(), current()]`), [false, false, 'review', '5'])
     await js(`Object.assign(window.__cliqueState.tasks.tickets.find((x) => x.id === 5).time, window.__kept); window.__cliqueEmit('state', window.__cliqueState); await wait(200)`)
 
-    await key('s')
-    check("S puts you in the box for what's missing", await js(`return document.activeElement.matches('[data-rv-note]')`), true)
+    await key('f')
+    check("F puts you in the box for what's missing", await js(`return document.activeElement.matches('[data-rv-note]')`), true)
     for (const c of 'a jk') await key(c === ' ' ? 'Space' : c, { text: c })
     check('typing there is only typing: nothing is accepted, nothing moves', await js(`return [document.activeElement.value, current(), status(5)]`), ['a jk', '5', 'check'])
     await js(`window.__cliqueState.agents[0].activity = 'Edit api/cart.ts'; window.__cliqueEmit('state', window.__cliqueState); await wait(150)`)
@@ -217,70 +211,38 @@ app.whenReady().then(async () => {
     await sleep(300)
     check('Esc closes the panel first', await js(`return [panel(), mode(), current()]`), [false, 'review', '5'])
 
-    // ---- send back, accept ----
-    await js(`const box = q('[data-rv-note]'); box.focus(); box.value = 'The order history page is still light.'; box.dispatchEvent(new Event('input', { bubbles: true })); await wait()`)
-    await key('Enter')
-    await sleep(250)
-    check('Enter in the box sends it back with what you wrote, and the next one comes up', await js(`return [sent.at(-1), status(5), current(), rows()]`), [['sendBack', '5', 'The order history page is still light.'], 'fixing', '4', ['4', '5', '7', '6', '3', '1', '15']])
-    check('the box is empty for the next task', await js(`return q('[data-rv-note]').value`), '')
+
+    await js(`q('[data-ib=save]').click(); await wait()`)
+    check('batching advances without sending', await js(`return [rows(),current(),status(5)]`),[['4'],'4','check'])
+    await js(`q('[data-ib-batch]').click(); await wait()`)
+    check('the sheet retains the draft',await js(`return q('.ib-sheet textarea').value`),'a jk')
+    await js(`q('[data-return]').click(); await wait(160)`)
+    check('return to review restores the composer',await js(`return [current(),q('[data-rv-note]').value]`),['5','a jk'])
+    await js(`const call = clique.call; clique.call = (act,op,k,v) => act==='task' && op==='reviewFeedback' ? call(act,'sendBack',k,v) : call(act,op,k,v)
+      q('[data-ib=send]').click(); await wait(300)`)
+    check('a report goes back privately', await js(`return [status(5), current(), rows()]`), ['fixing','4',['4']])
     await key('a')
-    await sleep(350)
-    check('A accepts it: it lands, and stays open as landed when nothing else waits', await js(`return [sent.at(-1).slice(0, 2), status(4), current(), Boolean(q('[data-rv=reopen]')), q('.tk-waiting').textContent]`), [['accept', '4'], 'done', '4', true, ''])
-    check('no review count remains after the last acceptance', await js(`return !!q('.tk-waiting').offsetWidth`), false)
-    check('nothing waits now, and the list says so', await js(`return q('.rv-group .rv-none')?.textContent`), 'Nothing needs you.')
-    await js(`q('[data-rv=reopen]').click(); await wait(250)`)
-    check('Reopen takes a landed task back to To do', await js(`return [status(4), rows().includes('4')]`), ['new', false])
-
-    // ---- leaving, and coming back ----
-    await key('Escape')
-    check('Esc goes back to the board', await js(`return mode()`), 'board')
-    await key('r')
-    check('R opens the review from the board', await js(`return mode()`), 'review')
-    await js(`q('.tk-views [data-mode=list]').click(); await wait(200)`)
-    check('the view switch leaves it for the list', await js(`return [mode(), localStorage.getItem('clique.tasks.view')]`), ['list', 'list'])
-    await js(`q('.tk-views [data-mode=review]').click(); await wait(200)`)
-    await key('Escape')
-    check('Esc goes back to the view it was opened from', await js(`return mode()`), 'list')
-    await js(`q('.tk-views [data-mode=review]').click(); await wait(200)`)
-    win.webContents.reload()
-    await new Promise((r) => win.webContents.once('did-finish-load', r))
-    await sleep(700)
-    check('the review is not what Tasks opens on next time', await win.webContents.executeJavaScript(`document.querySelector('.tasks-view').classList.contains('mode-review')`), false)
-
-    // ---- edges: a clone, a task nothing was timed for, nothing at all, a narrow window ----
+    await sleep(300)
+    check('A accepts the last report', await js(`return [status(4), current(), q('#pulls-tab b').textContent, q('.rv-scroll h2').textContent]`), ['done',null,'0','All reviewed'])
+    await js(`q('[data-ib=history]').click(); await wait()`)
+    check('history includes the accepted item', await js(`return !!q('[data-archive="4"]')`),true)
+    await key('t')
+    check('sent back is now only on Tasks', await js(`return [mode(),rows().includes('5'),rows().includes('4')]`),['work',true,false])
     const b = await open()
-    await b.js(`q('.done-folded [data-lane=done]')?.click(); await wait(250); q('.tc[data-name="2"]').click(); await wait(400)`)
-    check('a landed task the review does not list (a duplicate) opens in the panel, as itself', await b.js(`return [mode(), panel(), q('.tp .tk-id')?.textContent]`), ['board', true, '#2'])
+    await b.js(`tasks.open('2'); await wait(400)`)
+    check('a landed task the review does not list (a duplicate) opens in the panel, as itself', await b.js(`return [mode(), panel(), q('.tp .tk-id')?.textContent]`), ['work', true, '#2'])
     await b.key('Escape')
     await sleep(300)
-    await b.js(`q('.tk-views [data-mode=review]').click(); await wait(200); q('[data-filter-btn]').click(); await wait(150)`)
-    await b.key('a')
-    await b.key('Down')
-    check("with the filters open the keys are the menu's: nothing is accepted, nothing moves", await b.js(`return [status(5), current()]`), ['check', '5'])
-    await b.key('Escape')
-    check('Esc closes the filters first, and the review stays', await b.js(`return [mode(), q('[data-filter-pop]').classList.contains('hidden')]`), ['review', true])
-    await b.js(`q('[data-filter-btn]').click(); await wait(120); q('[data-filter="kind:bug"]').click(); await wait(200)`)
-    check('the filters narrow the review as they do the board', await b.js(`return rows()`), ['4', '7', '6', '3'])
-    await b.js(`q('.tk-views [data-mode=list]').click(); q('.tk-views [data-mode=review]').click(); await wait()`)
-    check('switching back to Review preserves its filter', await b.js(`return rows()`), ['4','7','6','3'])
-    await b.key('p')
-    await b.key('t')
-    check('a trip to Pull requests keeps the filtered review', await b.js(`return [mode(), rows(), current()]`), ['review', ['4','7','6','3'], '4'])
-    await b.js(`q('.tk-waiting').click(); await wait()`)
-    check('the count explains a filter that hid the oldest review', await b.js(`return [current(), q('.rv-groups [role=status]')?.textContent]`), ['5','Filters cleared to show #5'])
-    await b.key('Escape')
-    await b.js(`q('.tk-views [data-mode=review]').click(); await wait(200); q('.rv-row[data-rv-open="1"]').click(); await wait(200)`)
+
+    await b.js(`const s = window.__cliqueState, t = s.tasks.tickets.find(t=>t.id===1); t.status='check'; window.__cliqueEmit('state',s); await wait(200); tasks.open('1'); q('[data-rv-toggle=worked]').click(); await wait()`)
     check('a clone has its own row under its original, numbered', await b.js(`return lanes()`), ['Milo did it', 'Milo2 a clone', 'Theo helped', 'June triaged it'])
     check('sent back once is said', await b.js(`return [...document.querySelectorAll('.rv-took span')].map((s) => s.textContent).includes('sent back once')`), true)
-    await b.js(`const t = window.__cliqueState.tasks.tickets.find((x) => x.id === 3); delete t.time; delete t.moves; window.__cliqueEmit('state', window.__cliqueState); await wait(150); q('.rv-row[data-rv-open="3"]').click(); await wait(200)`)
-    check('a task from before the time was kept says so, and still shows what came back', await b.js(`return [/Working time wasn't recorded/.test(q('.rv-time').textContent), Boolean(q('.rv-lead')), q('.rv-row[data-rv-open="3"] .rv-row-n').textContent]`), [true, true, ''])
-    await b.js(`const s = window.__cliqueState; s.tasks.tickets = s.tasks.tickets.filter((t) => t.status === 'new'); window.__cliqueEmit('state', window.__cliqueState); await wait(200)`)
-    check('with nothing that came back, the review says what will come here', await b.js(`return [q('.rv').classList.contains('none'), q('.rv .empty-state b')?.textContent, getComputedStyle(q('.rv-bar')).display]`), [true, 'Nothing to review', 'none'])
 
+    await b.js(`const s = window.__cliqueState; s.tasks.tickets = s.tasks.tickets.filter(t=>t.status==='new'); window.__cliqueEmit('state',s); await wait(200)`)
+    check('there is a way back to work', await b.js(`return [q('.rv-scroll h2').textContent,!!q('.rv-scroll [data-ib=tasks]')]`),['Nothing to review',true])
     const n = await open({ width: 760, height: 700 })
-    await n.js(`q('.tk-views [data-mode=review]').click(); await wait(250)`)
-    check('in a narrow window the list steps aside and the receipt is one column', await n.js(`return [getComputedStyle(q('.rv-list')).display, getComputedStyle(q('.rv-scroll')).flexDirection, q('.rv-scroll').scrollWidth <= q('.rv-scroll').clientWidth]`), ['none', 'column', true])
-
+    await n.key('p')
+    check('a narrow window keeps both tabs usable',await n.js(`return [mode(),!!q('.rv-list').offsetWidth, q('.rv-scroll').scrollWidth <= q('.rv-scroll').clientWidth]`),['review',true,true])
     // The waiting counts include tracked PRs. Returning from the PR must keep the same task.
     const flow = await open()
     await flow.js(`const s = window.__cliqueState
@@ -308,15 +270,13 @@ app.whenReady().then(async () => {
         return call(act, op, id, arg)
       }
       window.__cliqueEmit('state',s); await wait()
-      q('.tk-views [data-mode=review]').click(); await wait(200)
-      q('.rv-row[data-rv-open="3"]').click(); await wait()
-      q('.tk-waiting').click(); await wait(200)`)
-    check('from Landed the open count selects the oldest review including tracked requests', await flow.js(`return [q('.tk-waiting').textContent.trim(), current(), !!q('[data-rv=pull]'), !!q('[data-rv=accept]')]`), ['2','5',true,false])
+      tasks.openWaiting(); await wait(200)`)
+    check('the open count selects the oldest review including tracked requests', await flow.js(`return [q('#pulls-tab b').textContent.trim(), current(), !!q('[data-rv=pull]'), !!q('[data-rv=accept]')]`), ['2','5',true,false])
     check('skeletons and errors have the same height, without loading text or original requests', await flow.js(`
       const a = q('.rv-tile.failed'), b = q('.rv-tile.shimmer')
-      return [a?.offsetHeight, b?.offsetHeight, b?.textContent, a?.title.includes('Offline'), originals]`), [140,140,'',true,[]])
+      return [a?.offsetHeight > 110, b?.offsetHeight === a?.offsetHeight, b?.textContent, a?.title.includes('Offline'), originals]`), [true,true,'',true,[]])
     await flow.js(`window.ready = true; finish(); q('.rv-tile.failed').click(); await wait(300)`)
-    check('Retry replaces the error in place, no thumbnail is a link', await flow.js(`return [document.querySelectorAll('.rv-result .rv-tile img').length, !!q('.rv-result a .rv-tile'), originals]`), [3,false,[]])
+    check('Retry replaces the error in place, no thumbnail is a link', await flow.js(`return [document.querySelectorAll('.ib-proof .rv-tile img').length, !!q('.ib-proof a .rv-tile'), originals]`), [3,false,[]])
     await flow.js(`q('.rv-tile:nth-child(2)').focus()`)
     await flow.key('Enter', { text:'\r' })
     check('the viewer reads only this original and the next, and never launches a browser on entry', await flow.js(`return [q('.fxv')?.getAttribute('aria-label'), q('.fxv .fx-what small')?.textContent, originals, opened, q('[data-fxv=show]')?.hidden]`), ["Two, rex's comment on PR #45, 2 of 3","rex's comment on PR #45" ,[1,2],[],true])
@@ -335,13 +295,16 @@ app.whenReady().then(async () => {
       window.__cliqueEmit('state',s); await wait()
       q('.nav-needs .need-badge').click(); await wait(180)`)
     check('after questions, Needs You opens the oldest task', await flow.js(`return [!!q('.tasks-view').offsetWidth, current()]`), [true,'5'])
+    await flow.js(`window.mergeCalls = []; const call = clique.call; clique.call = async (...args) => args[0] === 'repository' && args[2] === 'merge' ? mergeCalls.push(args[3].sha) : call(...args)`)
     await flow.key('a')
     await sleep(300)
-    check('A opens the tracked PR with merge checks', await flow.js(`return [q('.tasks-view').classList.contains('mode-pulls'), !!q('.pr-row[aria-current=true]'), status(5)]`), [true,true,'check'])
+    check('A accepts the reviewed head without a dialog', await flow.js('return mergeCalls'), ['abc'])
+    await flow.js(`tasks.open('5'); q('[data-rv=pull]').click(); await wait(300)`)
+    check('Review request opens the tracked PR with merge checks', await flow.js(`return [q('.tasks-view').classList.contains('mode-pulls'), !!q('.pr-row[aria-current=true]'), status(5)]`), [true,true,'check'])
     await flow.key('Escape')
     check('Escape keeps the Pull requests tab open', await flow.js(`return q('.tasks-view').classList.contains('mode-pulls')`), true)
     await flow.key('t')
-    check('T returns from Pull requests to the review', await flow.js(`return [mode(), current()]`), ['review','5'])
+    check('T returns from Pull requests to work', await flow.js(`return [mode(), rows().includes('5')]`), ['work',false])
     await flow.js(`window.__cliqueEmit('focus','task:4'); await wait(160)`)
     check('a notification opens its own task', await flow.js(`return current()`), '4')
     await flow.js(`window.__cliqueEmit('focus',':needs'); await wait(160)`)

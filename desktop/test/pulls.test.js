@@ -33,13 +33,16 @@ beforeEach(() => {
       if (!requests) throw new Error('offline')
       return requests
     },
+    writer: async () => ({ forge: hub.pulls.items.get(pick.key).forge, account: 'writer' }),
+    status: async (p) => ({ ...p }),
     verify: async () => {},
     comment: async (p, text) => writes.push([p.number, text]),
-    merge: async (p) => writes.push([p.number, p.sha]),
+    merge: async (p) => { writes.push([p.number, p.sha]); return '1234567' },
   }))
   on = (op, arg = pick) => hub.repository(hub.ws, op, arg)
 })
 afterEach(async () => {
+  hub.pulls.merges.dispose()
   await hub.saving
   for (const a of hub.agents.values()) for (const k of ['ack', 'timer', 'readyTimer']) clearTimeout(a[k])
   for (const k of ['convoTimer', 'statsTimer', 'ticketsTimer', 'runtimeTimer']) clearTimeout(hub[k])
@@ -155,11 +158,11 @@ test('stale cache starts fresh. A helper gets its own brief on the same task wit
   assert.deepEqual(hub.tickets.get(1).contributors, ['ada', 'bee'])
 })
 
-test('public comment, conflict guard, stale head and workspace checks, confirmed merge', async () => {
-  requests = [{ ...pull, conflict: true }]
+test('public comment, checks guard, stale head and workspace checks, confirmed merge', async () => {
+  requests = [{ ...pull, checks: 'failed' }]
   await on('refresh')
   assert.throws(() => hub.repository('other', 'merge', pick), /workspace changed/)
-  await assert.rejects(on('merge'), /needs attention/)
+  await assert.rejects(on('merge'), /Review the checks/)
   await assert.rejects(on('comment', { ...pick, sha: 'other', note: 'Hi' }), /changed/)
   assert.deepEqual(writes, [])
   await on('comment', { ...pick, note: 'Looks good' })
@@ -168,7 +171,10 @@ test('public comment, conflict guard, stale head and workspace checks, confirmed
   requests = [pull]
   await on('refresh')
   await on('merge')
+  assert.equal(hub.tickets.get(1).status, 'check')
+  await runQueued()
   assert.equal(hub.tickets.get(1).status, 'done')
+  assert.match(hub.tickets.get(1).log.at(-1).text, /Merged by you as writer · squash · 1234567/)
   assert.deepEqual(writes[1], [17, 'abc'])
   await assert.rejects(on('merge'), /changed/)
 })
@@ -283,7 +289,9 @@ test('local Accept and bulk Close leave an open request intact, and failed write
   await hub.bulk('close', ['1', '2'])
   const item = hub.pulls.items.get(pick.key)
   item.forge.merge = async () => { throw new Error('merge denied') }
-  await assert.rejects(on('merge'), /merge denied/)
+  await on('merge')
+  await runQueued()
+  assert.equal(hub.tickets.get(1).merge.reason, 'rejected')
   assert.equal(hub.tickets.get(1).status, 'check')
   assert.equal(hub.tickets.get(2).status, 'check')
   assert.equal(hub.pulls.items.has(pick.key), true)
@@ -300,4 +308,279 @@ test('a PR takes over the chat task that originated it and includes evidence fro
   const discussion = await on('comments')
   assert.equal(discussion[0].images[0].alt, 'after')
   assert.equal(discussion[0].author, 'someone')
+})
+
+async function runQueued() {
+  const q = hub.pulls.merges
+  const job = q.jobs.get(1)
+  clearTimeout(job.timer)
+  await q.run(job)
+}
+
+test('Undo before five seconds cancels without even checking access, including across refresh', async () => {
+  await on('refresh')
+  const t = hub.tickets.get(1)
+  const item = hub.pulls.items.get(pick.key)
+  let calls = 0
+  item.forge.writer = async () => { calls++ }
+  const before = Date.now()
+  const m = await on('merge')
+  assert.ok(m.until >= before + 5000)
+  assert.equal(t.status, 'check')
+  assert.equal(t.merge.state, 'merging')
+  const job = hub.pulls.merges.jobs.get(t.id)
+  await assert.rejects(on('merge'), /already merging/)
+  await on('refresh')
+  assert.equal(await on('undo', { ticket: 1 }), true)
+  await hub.pulls.merges.run(job)
+  assert.equal(calls, 0)
+  assert.equal(t.merge, undefined)
+  assert.deepEqual(writes, [])
+})
+
+test('remember the allowed method per repository and never write before explicit auto-merge approval', async () => {
+  requests = [{ ...pull, methods: ['merge', 'rebase'], checks: 'pending' }]
+  await on('refresh')
+  await assert.rejects(on('method', { ...pick, method: 'squash' }), /available/)
+  await on('method', { ...pick, method: 'rebase' })
+  await on('refresh')
+  const t = hub.tickets.get(1)
+  assert.equal(t.repoRef.method, 'rebase')
+  assert.equal(hub.tickets.get(2).repoRef.method, 'squash')
+  await assert.rejects(on('merge'), /Review/)
+  assert.equal(hub.pulls.merges.jobs.size, 0)
+  const f = hub.pulls.items.get(pick.key).forge
+  f.merge = async (p, method) => { writes.push(method) }
+  await on('merge', { ...pick, auto: true })
+  await runQueued()
+  assert.equal(t.merge.progress, 'Waiting for checks…')
+  assert.deepEqual(writes, [])
+  f.status = async () => pull
+  await runQueued()
+  assert.deepEqual(writes, ['rebase'])
+  assert.equal(t.status, 'done')
+})
+
+test('the account with push is scoped to provider calls. Prefer it on the next attempt, never switch or expose tokens', async () => {
+  const calls = []
+  const original = process.env.GH_TOKEN
+  const f = new Forge(repo, async (bin, args, opts) => {
+    assert.equal(bin, 'gh')
+    assert.ok(!args.includes('switch'))
+    assert.doesNotMatch(args.join(' '), /secret/)
+    if (args[0] === 'auth') {
+      assert.ok(opts.localAuth && !opts.token)
+      if (args[1] === 'status') return JSON.stringify([{ login: 'writer', active: false }, { login: 'reader', active: true }])
+      assert.equal(args[1], 'token')
+      const user = args[args.indexOf('--user') + 1]
+      calls.push(user)
+      return 'secret-' + user
+    }
+    if (args.includes('repos/org/web')) return JSON.stringify({ permissions: { push: opts.token === 'secret-writer' } })
+    assert.equal(opts.token, 'secret-writer')
+    if (args.includes('fail')) throw new Error(opts.token)
+    return JSON.stringify(opts.body ? { merged: true, sha: '123' } : { state: 'open', head: { sha: 'abc' }, base: { ref: 'main' } })
+  })
+  const { forge, account } = await f.writer()
+  assert.equal(account, 'writer')
+  assert.equal(await forge.merge(pull), '123')
+  await assert.rejects(forge.api('fail'), (err) => !err.message.includes('secret'))
+  await f.writer(account)
+  assert.equal(process.env.GH_TOKEN, original)
+  assert.deepEqual(calls, ['reader', 'writer', 'writer'])
+  assert.doesNotMatch(JSON.stringify(forge), /secret/)
+})
+
+for (const reason of ['network', 'review', 'checks', 'access', 'conflict', 'changed']) {
+  test(reason + ' returns to Needs you without a merge or an unhandled error', async () => {
+    await on('refresh')
+    const t = hub.tickets.get(1)
+    const f = hub.pulls.items.get(pick.key).forge
+    let hits = 0
+    if (reason === 'access') f.writer = async () => ({ tried: ['reader', 'other'], read: ['reader', 'other'] })
+    f.status = async () => {
+      hits++
+      if (reason === 'network') throw new Error('HTTP 502')
+      return { ...pull, ...({
+        review: { review: 'REVIEW_REQUIRED' }, checks: { checks: 'failed', failed: ['lint'] },
+        conflict: { conflict: true }, changed: { sha: 'unreviewed' },
+      })[reason] }
+    }
+    await on('merge')
+    await runQueued()
+    if (reason === 'network') {
+      await runQueued()
+      await runQueued()
+      assert.equal(hits, 3)
+    }
+    assert.equal(t.status, 'check')
+    assert.equal(t.merge.state, 'needs')
+    assert.equal(t.merge.reason, reason)
+    assert.doesNotMatch(t.merge.message, /gh auth|HTTP/)
+    assert.deepEqual(writes, [])
+    assert.equal(hub.pulls.merges.jobs.size, 0)
+  })
+}
+
+test('updating a behind branch only follows the expected merge commit and checks again', async () => {
+  await on('refresh')
+  const t = hub.tickets.get(1)
+  const f = hub.pulls.items.get(pick.key).forge
+  f.status = async () => ({ ...pull, behind: true, baseSha: 'base' })
+  f.update = async (p) => { assert.equal(p.sha, 'abc') }
+  await on('merge')
+  await runQueued()
+  f.status = async () => ({ ...pull, sha: 'updated', checks: 'failed', failed: ['Windows'] })
+  f.api = async () => ({ parents: [{ sha: 'abc' }, { sha: 'base' }] })
+  await runQueued()
+  await runQueued()
+  assert.match(t.merge.message, /Checks failed after updating to main: Windows/)
+  assert.equal(t.repoRef.sha, 'updated')
+  assert.deepEqual(writes, [])
+})
+
+test('public Send back posts the same note on the PR and to the task agent', async () => {
+  await on('refresh')
+  hub.tickets.get(1).fixer = 'ada'
+  await on('sendBack', { ...pick, note: 'Cover the menu' })
+  assert.deepEqual(writes, [[17, 'Cover the menu']])
+  assert.match(hub.agents.get('ada').inbox[0].text, /Cover the menu/)
+})
+
+for (const edited of [true, false]) {
+  test('conflict goes to the owner and waits for the actual turn, code changed = ' + edited, async () => {
+    await on('refresh')
+    const t = hub.tickets.get(1)
+    t.fixer = 'ada'
+    const f = hub.pulls.items.get(pick.key).forge
+    f.status = async () => ({ ...pull, conflict: true })
+    await on('merge')
+    await runQueued()
+    const a = hub.agents.get('ada')
+    assert.match(a.inbox[0].text, /#17 conflicts with main/)
+    assert.equal(t.merge.state, 'merging')
+    const files = edited ? [{ file: 'menu.js' }] : []
+    hub.pulls.merges.resolution = async () => files
+    f.status = async () => ({ ...pull, sha: 'rebased' })
+    a.inbox = []
+    hub.changed()
+    await runQueued()
+    if (edited) {
+      assert.equal(t.merge.reason, 'resolution')
+      assert.equal(t.status, 'check')
+      assert.deepEqual(await on('resolution', { ticket: 1, sha: 'rebased' }), files)
+      assert.deepEqual(writes, [])
+    } else {
+      assert.equal(t.status, 'done')
+      assert.deepEqual(writes, [[17, 'rebased']])
+    }
+  })
+}
+
+test('compare the real rebased tree to Git’s merge, isolating the hand-edited resolution', async () => {
+  const { resolution } = await import('../core/resolution.js')
+  const cwd = fs.mkdtempSync(path.join(dir, 'conflict-'))
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Example', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim()
+  const commit = (file, text) => {
+    fs.writeFileSync(path.join(cwd, file), text + '\n')
+    git('add', '.')
+    git('commit', '-qm', 'step')
+    return git('rev-parse', 'HEAD')
+  }
+  git('init', '-q', '-b', 'main')
+  const ancestor = commit('settings', 'initial')
+  git('switch', '-q', '-c', 'feature')
+  commit('unchanged', 'reviewed')
+  const old = commit('settings', 'my change')
+  git('switch', '-q', 'main')
+  commit('separate', 'base change')
+  const base = commit('settings', 'their change')
+  git('switch', '-q', '-c', 'resolved')
+  commit('unchanged', 'reviewed')
+  const head = commit('settings', 'both changes')
+  const diff = await resolution(cwd, old, base, head)
+  assert.deepEqual(diff.map((f) => f.file), ['settings'])
+  assert.ok(diff[0].hunks[0].lines.some(([sign, text]) => sign === '+' && text === 'both changes'))
+  assert.deepEqual(await resolution(cwd, ancestor, base, base), [])
+  assert.equal(git('status', '--porcelain'), '')
+})
+
+test('restart does not replay a merge or allow unseen resolution changes', async () => {
+  const { recoverMerges } = await import('../core/merges.js')
+  await on('refresh')
+  await on('merge')
+  hub.pulls.merges.dispose()
+  const book = new Tickets(hub.tickets.file)
+  book.get(2).merge = { state: 'needs', reason: 'resolution' }
+  recoverMerges(book)
+  assert.equal(book.get(1).merge.reason, 'interrupted')
+  assert.equal(book.get(2).merge.reason, 'changed')
+  assert.deepEqual(writes, [])
+})
+
+test('a draft and an unsent comment require explicit choices before any public write', async () => {
+  requests = [{ ...pull, draft: true }]
+  await on('refresh')
+  const f = hub.pulls.items.get(pick.key).forge
+  f.ready = async () => { writes.push('ready') }
+  await assert.rejects(on('merge'), /draft/)
+  await on('merge', { ...pick, ready: true, note: 'Looks good', post: true })
+  assert.deepEqual(writes, [])
+  await runQueued()
+  assert.deepEqual(writes, [[17, 'Looks good'], 'ready'])
+  f.status = async () => pull
+  await runQueued()
+  assert.deepEqual(writes, [[17, 'Looks good'], 'ready', [17, 'abc']])
+  assert.equal(hub.config.repos[repo.id].account, 'writer')
+  assert.equal(JSON.parse(fs.readFileSync(CONFIG)).repos[repo.id].account, 'writer')
+})
+
+test('a single request split by an agent has a durable shared origin', () => {
+  hub.feed.push({ id: 'bubble', sendId: 'request', from: 'you', text: 'Checkout polish\nMore details' },
+    { id: 'handoff', from: 'bee', re: 'bubble' })
+  hub.agents.get('ada').current = 'handoff'
+  for (const title of ['Tests', 'Checkout']) hub.taskCommand('ada', ['add', title])
+  for (const t of new Tickets(hub.tickets.file).all) assert.deepEqual(t.origin, { id: 'request', title: 'Checkout polish', mine: true })
+  assert.equal(hub.tickets.all.length, 2)
+})
+
+test('review requests use all signed-in accounts and public feedback requires the displayed identity', async () => {
+  requests = [{ ...pull, author: 'else', reviewers: ['second'], assignees: ['hub-user'] }]
+  const forge = hub.pulls.forge(repo)
+  forge.accounts = async () => ['hub-user', 'second']
+  forge.as = async (name) => name === 'second' && forge
+  const original = hub.pulls.forge
+  hub.pulls.forge = (r) => r === repo ? forge : original(r)
+  hub.config.repos = { [repo.id]: { account: 'second' } }
+  await on('refresh')
+  const t = hub.tickets.get(1)
+  assert.equal(t.repoRef.requested, true)
+  assert.equal(t.repoRef.assigned, true)
+  assert.equal(t.repoRef.authored, false)
+  assert.equal(t.repoRef.account, 'second')
+  const note = 'Cover the cart too'
+  await assert.rejects(on('publicFeedback', { ...pick, note, as: 'other' }), /changed/)
+  assert.deepEqual(writes, [])
+  await on('publicFeedback', { ...pick, note, as: 'second' })
+  assert.deepEqual(writes, [[17, note]])
+  assert.equal(t.sentBack, note)
+  assert.equal(t.status, 'fixing')
+  assert.equal(t.fixer, undefined)
+  await on('refresh')
+  assert.equal(t.status, 'fixing')
+  requests[0].sha = 'second-head'
+  await on('refresh')
+  assert.equal(t.status, 'check')
+})
+
+test('the last verified head still supports the merge queue through an outage', async () => {
+  await on('refresh')
+  requests = null
+  hub.pulls.items.clear() // restart while offline
+  const result = await on('refresh')
+  assert.ok(result.items.some((p) => p.key === pick.key))
+  await on('merge')
+  assert.equal(hub.tickets.get(1).merge.state, 'merging')
+  await on('undo', { ticket: 1 })
+  assert.deepEqual(writes, [])
 })

@@ -143,7 +143,7 @@ app.whenReady().then(async () => {
       assert.ok(await js("return !!q('[data-sp=duplicate]') && !q('.sp-code')"))
       await shot('plugin', theme)
       await click('[data-place=tasks]')
-      await click('.tk-views [data-mode=review]')
+      await click('#pulls-tab')
       assert.ok(await js("return !!q('[data-used]')"))
       await js("q('[data-used]').scrollIntoView({block:'center'})")
       await shot('review', theme)

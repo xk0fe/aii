@@ -3,7 +3,7 @@
 /* global store, segmented, clique, esc, md, openLink, morph, notify, errorLine, ICONS, rvFileHTML, ago, keys */
 const PULL_ICON = '<svg class="ti" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3.5" cy="3.5" r="1.8"/><circle cx="3.5" cy="12.5" r="1.8"/><circle cx="12.5" cy="12.5" r="1.8"/><path d="M3.5 5.5v5M12.5 10.5V6a2.5 2.5 0 0 0-2.5-2.5H8M9.8 1.7 8 3.5l1.8 1.8"/></svg>'
 
-function mountPulls(root, { state, active, button, details, refresh, more }) {
+function mountPulls(root, { state, active, onSync, details, refresh, more }) {
   const refreshIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"><path d="M13.5 7A5.6 5.6 0 1 0 12 12M13.5 3v4h-4"/></svg>'
   root.innerHTML = `
     <div class="pr-tools">
@@ -56,10 +56,9 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
   const authoredByMe = (p) => Boolean(p.number && p.author && data.viewers?.[p.host]?.toLowerCase() === p.author.toLowerCase())
   const openCount = () => data?.items.filter((p) => p.number).length ?? 0
   let cached
-  function showCount(failed = false) {
-    morph(button.querySelector('b'), String(cached?.count || ''))
-    const time = cached && new Date(cached.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    button.title = failed && time ? `As of ${time} · couldn't refresh` : time ? `Pull requests (P) · As of ${time}` : 'Pull requests (P)'
+  let failed = false
+  function showCount(error = false) {
+    failed = error
   }
   function saveCount() {
     if (data.incomplete) return showCount(true)
@@ -89,6 +88,10 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     }
     tickets.clear()
     for (const t of state().tasks?.tickets ?? []) if (!t.home) tickets.set(t.id, t)
+    if (data?.items.some((p) => p.number && tickets.get(p.ticket)?.repoRef?.closed)) {
+      data.items = data.items.filter((p) => !p.number || !tickets.get(p.ticket)?.repoRef?.closed)
+      saveCount()
+    }
     // Both tabs need the queue count. Only the details depend on active().
     if (tasksVisible && ws && (!lastSync || Date.now() - lastSync >= 90000)) sync()
   }
@@ -114,7 +117,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
       project.hidden = data.repos.length < 2
     } catch (err) {
       if (mine === pending) {
-        data = { items: [], repos: [], issues: [errorLine(err)] }
+        data = { items: [], repos: [], ...data, incomplete: true, issues: [errorLine(err)] }
         showCount(true)
       }
     } finally {
@@ -125,10 +128,26 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
         refresh.disabled = false
         refresh.title = 'Refresh'
         draw()
+        onSync?.()
       }
     }
   }
 
+  const merging = () => [...tickets.values()].filter(mergePending)
+  const current = () => {
+    const p = selected()
+    const t = tickets.get(p?.ticket)
+    return p?.number && t && { ...t, repoRef: { ...p, ...t.repoRef } }
+  }
+  const merges = mountMerge(root, {
+    current, workspace: () => ws, note: () => $('[data-feedback]'), refresh: sync,
+    redraw: () => { signature = null; draw() },
+    advance(t) {
+      drafts.delete(selection)
+      const next = queue().find((p) => p.ticket !== t.id && !working(p))
+      go(next?.key)
+    },
+  })
   const working = (p) => tickets.get(p.ticket)?.status === 'fixing'
   const needs = (p) => p.conflict || p.checks === 'failed' || p.blocked || p.review === 'CHANGES_REQUESTED'
   const match = (p) => {
@@ -136,6 +155,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     if (Boolean(p.number) !== (kind === 'pull') || project.value && p.repo !== project.value) return false
     if (mineActive && !authoredByMe(p)) return false
     const t = tickets.get(p.ticket)
+    if (mergeHidden(t) && p.number) return false
     if (q && ![`#${p.number}`, p.title, p.project, p.branch, p.author, t?.owner, ...(t?.contributors ?? [])].join(' ').toLowerCase().includes(q)) return false
     return !p.number || !status.value || {
       review: !working(p) && !p.draft, conflict: p.conflict, working: working(p), failed: p.checks === 'failed', draft: p.draft,
@@ -145,6 +165,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
   const selected = () => data?.items.find((p) => p.key === selection)
   const badge = (p) => {
     if (!p.number) return p.ticket ? 'Tracked' : p.active ? 'Checked out' : 'Local'
+    if (tickets.get(p.ticket)?.merge?.state === 'needs') return 'Needs you'
     if (working(p)) return 'With agent'
     if (p.conflict) return 'Conflicts'
     if (p.draft) return 'Draft'
@@ -213,7 +234,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     const t = tickets.get(p?.ticket)
     // Most state pushes just tick an agent's clock. Keep the review, scroll position and caret intact.
     const sig = JSON.stringify([kind, selection, input.value, project.value, status.value, mineActive, tab, !!busy, !!pending,
-      agentNames(), [...tickets.values()].map((x) => [x.id, x.status, x.updated, x.owner])])
+      agentNames(), [...tickets.values()].map((x) => [x.id, x.status, x.updated, x.owner, x.merge, x.repoRef?.method, x.repoRef?.sha])])
     if (signature === sig) return
     signature = sig
     const total = openCount()
@@ -222,18 +243,20 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     segmented($('.pr-tabs'), (el) => el.dataset.kind === kind)
     status.hidden = kind === 'branch'
     const { mineCount, switchHint } = drawAuthors(hosts, known)
-    morph($('.pr-queue'), rows.map(row).join(''))
+    const pendingMerges = kind === 'pull' ? merging() : []
+    morph($('.pr-queue'), rows.map(row).join('') + mergeRows(pendingMerges))
+    root.classList.toggle('has-merges', !!pendingMerges.length)
     root.classList.toggle('empty', !p)
     more.classList.toggle('no-request-actions', !p?.url && !p?.ticket)
     if (!p) {
-      const empty = pending ? 'Reading repositories…' : wanted ? 'This item is outside the current queue' : !data?.repos.length ? 'No repositories to show'
+      const empty = pendingMerges.length ? `All reviewed. ${pendingMerges.length} merging in the background.` : pending ? 'Reading repositories…' : wanted ? 'This item is outside the current queue' : !data?.repos.length ? 'No repositories to show'
         : mineActive && !mineCount ? 'No open requests by ' + known.map((h) => '@' + esc(data.viewers[h])).join(' or ')
         : input.value || status.value && kind === 'pull' || project.value ? 'Nothing matches' : kind === 'pull' ? 'No open requests' : 'No local feature branches'
       const hint = wanted ? 'Refresh the repositories or open the linked task for its history.' : !data?.repos.length ? 'Use a workspace folder or agent folder with a Git repository.'
         : mineActive ? ['Turn off Mine to include other authors.', switchHint].filter(Boolean).join(' ')
         : kind === 'pull' ? 'Review requests from GitHub and GitLab here. You can also track a local branch.' : 'Local branches outside the default branch appear here until they have an open request.'
       loaded = null
-      morph($('.pr-head'), `<div class="empty-state small">${PULL_ICON}<b>${empty}</b>${pending ? '' : `<span>${hint}</span>`}${wanted && !pending ? '<button class="btn" data-pr="missing">Open task</button><button class="btn" data-pr="all">Show queue</button>' : ''}</div>`)
+      morph($('.pr-head'), `<div class="empty-state small">${PULL_ICON}<b>${empty}</b>${pending || pendingMerges.length ? '' : `<span>${hint}</span>`}${wanted && !pending ? '<button class="btn" data-pr="missing">Open task</button><button class="btn" data-pr="all">Show queue</button>' : ''}</div>`)
       content.replaceChildren()
       bar.replaceChildren()
       return
@@ -248,7 +271,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
       ${p.ticket ? `<button class="btn sm" data-pr="details">${ICONS.task}Task #${p.ticket}</button>` : ''}
       ${p.url ? `<a class="link" href="${esc(p.url)}">${p.host === 'gitlab.com' ? 'GitLab' : 'GitHub'} ↗</a>` : ''}`)
     const team = [...new Set([t?.fixer, t?.owner, ...(t?.contributors ?? [])].filter(Boolean))]
-    morph($('.pr-head'), `
+    morph($('.pr-head'), `${merges.line(pendingMerges)}${merges.card(t)}
       <div class="rv-crumb">${PULL_ICON}<b>${esc(p.project)}${p.number ? ' #' + p.number : ''}</b>
         ${p.author ? `<span>@${esc(p.author)}</span>` : ''}<span>${esc(ago(p.updated))}</span></div>
       <h2 class="rv-title">${esc(p.number ? p.title : p.branch)}</h2>
@@ -261,6 +284,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
         ${team.length ? `<span>${team.map((n) => '@' + esc(n)).join(' · ')}</span>` : ''}</div>
       ${p.number ? `<div class="pr-views">${[['overview', 'Overview'], ['changes', 'Files' + (p.files == null ? '' : ' ' + p.files)], ['comments', 'Discussion']].map(([k, label]) =>
         `<button data-tab="${k}" aria-pressed="${tab === k}">${label}</button>`).join('')}</div>` : ''}`)
+    content.hidden = t?.merge?.reason === 'resolution'
     if (loaded?.key !== p.key || loaded?.sha !== p.sha || loaded?.updated !== p.updated || loaded?.tab !== tab || loaded?.body !== p.body) {
       loaded = { ...p, tab }
       scroll.scrollTop = 0
@@ -333,8 +357,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
       const names = agentNames()
       const t = tickets.get(p.ticket)
       const original = [t?.fixer, t?.owner].find((n) => names.includes(n))
-      const mergeable = !p.draft && !needs(p) && p.checks !== 'pending' && p.sha
-      morph(bar, `<textarea class="rv-note field" data-feedback rows="2" aria-label="Feedback" placeholder="Feedback for an agent or a comment on the request…"></textarea>
+      morph(bar, `${merges.strip(current())}<textarea class="rv-note field" data-feedback rows="2" aria-label="Feedback" placeholder="Feedback for an agent or a comment on the request…"></textarea>
         <div class="pr-actions">
           <select data-to aria-label="Send to agent">
             <option value="">${original ? 'Auto · @' + esc(original) : 'Auto assign'}</option>
@@ -344,7 +367,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
           <span class="grow"></span>
           <button class="btn" data-pr="comment" title="Post this comment publicly on the request">Post comment</button>
           <button class="btn ${p.conflict ? 'primary' : ''}" data-pr="send" title="${esc(keys('Send privately to an agent (⌘Enter)'))}" ${names.length ? '' : 'disabled'}>${p.conflict && !d.note.trim() ? 'Resolve conflicts' : 'Send to agent'}</button>
-          <button class="btn brand-btn" data-pr="merge" ${mergeable ? '' : 'disabled'}>Squash &amp; merge…</button>
+          ${working(p) || t?.merge?.state === 'needs' ? '' : mergeButton(current()?.repoRef ?? p, true)}
         </div>
         ${!names.length ? '<p class="rv-none">Turn on an agent in this workspace to send feedback.</p>' : ''}`)
       $('[data-feedback]').value = d.note
@@ -376,7 +399,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     const rows = queue()
     const i = rows.indexOf(p)
     const next = (rows[i + 1] ?? rows[i - 1])?.key
-    if (op === 'merge' && !confirm(`Squash and merge ${p.project} #${p.number} into ${p.base}?\n\n${p.title}\n${p.branch} · ${p.sha.slice(0, 8)}${d.note ? '\n\nYour draft comment will not be posted.' : ''}`)) return
+    if (op === 'merge') return
     if (op === 'comment' && !confirm(`Post this comment on ${p.project} #${p.number}?\n\n${d.note}`)) return
     if (pending) return notify('Still refreshing. Try again in a moment.')
     const mine = busy = {}
@@ -396,13 +419,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
         if (here) { tab = 'comments'; loaded = null }
         return
       }
-      if (op === 'merge') {
-        data.items = data.items.filter((x) => x.key !== p.key)
-        saveCount()
-        notify(`Squashed and merged #${p.number}`)
-      } else {
-        notify(`Sent #${p.number} to @${result.owner} ${result.resumed ? 'in the same conversation' : 'in a fresh conversation'}`)
-      }
+      notify(`Sent #${p.number} to @${result.owner} ${result.resumed ? 'in the same conversation' : 'in a fresh conversation'}`)
       drafts.delete(p.key)
       if (here && next) go(next)
     } catch (err) {
@@ -469,6 +486,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
     const k = e.key.toLowerCase()
     if (k === 'j' || k === 'arrowdown') step(1)
     else if (k === 'k' || k === 'arrowup') step(-1)
+    else if (k === 'a' && !e.repeat) $('[data-mg=accept]')?.click()
     else if (k === 's') $('[data-feedback]')?.focus()
     else if (k === 'd') $('[data-tab=' + (tab === 'changes' ? 'overview' : 'changes') + ']')?.click()
     else if (k === '/') input.focus()
@@ -477,7 +495,8 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
   }
 
   return {
-    update, draw, key, search: () => input.focus(),
+    status: () => ({ loading: pending && !data, failed, at: cached?.at }),
+    update, draw, key, sync, search: () => input.focus(),
     more(anchor, menu) {
       const p = selected()
       if (!p) return
