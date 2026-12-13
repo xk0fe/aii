@@ -123,6 +123,8 @@ function mountVibeWorkspaces(root, { floating, choose, create, focus }) {
     if (toggle || ev.key === 'Escape') {
       if (mode) close(true)
       else open('keyboard')
+    } else if (ev.key === 'Enter' && panel.contains(ev.target)) {
+      if (!ev.repeat) ev.target.closest('button')?.click()
     } else if (ev.key === 'Tab' || ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(ev.key)) {
       mode = 'keyboard'
       panel.classList.add('keyboard')

@@ -79,6 +79,8 @@ async function run() {
       await check('no mode switch before opting in', '!q(".mode-seg")')
       await js(setup)
       await check('opt-in stays in IDE', '!q(".vb-ide").hidden && !document.body.classList.contains("vibe-on")')
+      await key('E', cmd)
+      await check('workspace shortcut is inactive in IDE', 'q("#vb-workspaces").hidden')
       if (platform === 'win32') await check('space for native buttons', 'innerWidth - q(".vb-ide").getBoundingClientRect().right >= 138')
       for (const [place, menu] of [['tasks', '[data-board-menu]'], ['clique', '[data-act=more]'], ['chat', '[data-head=channel]']]) {
         await js(`goPlace('${place}')`)
@@ -90,6 +92,10 @@ async function run() {
       }
       await click('.vb-ide [data-vmode=vibe]')
       await check('composer has focus', 'document.activeElement === q(".vb-box textarea")')
+      await key('E', cmd)
+      await check('workspace shortcut opens the list on ' + platform, '!q("#vb-workspaces").hidden && document.activeElement.dataset.vWorkspace === "storefront"')
+      await key('Escape')
+      await check('workspace shortcut restores the composer', 'document.activeElement === q(".vb-box textarea")')
       await key('\\', cmd)
       await check('shortcut returns to IDE', 'q(".vibe").hidden')
       await js('q(".vb-ide [aria-checked=true]").focus()')
