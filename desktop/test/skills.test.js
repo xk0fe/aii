@@ -417,3 +417,40 @@ test('an agent edits a copy, then only the reviewed revision can be applied', ()
   assert.match(fs.readFileSync(live, 'utf8'), /Hello world/)
   assert.equal(fs.existsSync(copy), false)
 })
+
+test('moving a CLIque folder preserves assignments with one config save and no duplicate grant', () => {
+  const dir = make('clique', 'move-me', 'Move me')
+  start([{ name: 'ada', skills: ['move-me'] }, { name: 'rex', skills: ['move-me'], provider: 'codex' }])
+  const page = new SkillPage(hub)
+  const old = page.scan().skills.find((s) => s.name === 'move-me')
+  const save = hub.saveConfig.bind(hub)
+  let n = 0
+  hub.saveConfig = () => { n++; save() }
+  page.add(page.preview({ dir, project: WORK, move: old.id }))
+  assert.equal(n, 1)
+  const moved = page.scan().skills.find((s) => s.name === 'move-me')
+  assert.deepEqual(moved.auto, ['ada'])
+  assert.deepEqual(moved.given, ['rex'])
+  assert.equal(hub.agents.get('ada').skills, undefined)
+  assert.equal(hub.agents.get('rex').skills, undefined)
+  assert.equal(fs.existsSync(dir), false)
+  fs.rmSync(moved.dir, { recursive: true })
+})
+
+test('failed changes preserve the live files and a failed agent send removes its copy', () => {
+  const dir = make('clique', 'guard', 'Guard', { 'file.txt': 'unchanged' })
+  start([{ name: 'ada' }])
+  const page = new SkillPage(hub)
+  const { id } = page.scan().skills.find((s) => s.name === 'guard')
+  const { version } = page.action('detail', { id })
+  const changes = [{ file: 'file.txt', text: 'first change' }, { file: 'file.txt/invalid', text: 'second change' }]
+  assert.throws(() => page.action('save', { id, version, changes }))
+  assert.equal(fs.readFileSync(path.join(dir, 'file.txt'), 'utf8'), 'unchanged')
+  hub.send = () => { throw new Error('Cannot send') }
+  assert.throws(() => page.action('ask', { id, agent: 'ada', prompt: 'Edit this' }), /Cannot send/)
+  assert.equal(page.drafts.size, 0)
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(path.join(dir, 'SKILL.md'), path.join(dir, 'link'))
+    assert.throws(() => page.action('detail', { id }), /link/)
+  }
+})

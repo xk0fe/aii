@@ -10,7 +10,6 @@ const idOf = (dir) => createHash('sha256').update(dir).digest('hex').slice(0, 20
 const inside = (root, dir) => dir === root || dir.startsWith(root + path.sep)
 const label = (id) => SOURCES.find((s) => s.id === id)?.label
 const special = (s) => ['project', 'plugins'].includes(s.from) || !!s.grant
-const byName = (a, b) => a.name.localeCompare(b.name)
 
 function children(dir) {
   try { return fs.readdirSync(dir).filter((f) => NAME.test(f)).map((f) => readSkill(path.join(dir, f))).filter(Boolean) }
@@ -31,7 +30,7 @@ export class SkillPage {
     const agents = [...h.agents.values()].filter((a) => !a.cloneOf).map((a) => ({
       name: a.name, cli: h.providerOf(a)?.cli ?? 'claude', cwd: path.resolve(expand(a.cwd || h.space.folder)), system: a.system,
     }))
-    const projects = [...new Set([h.space.folder, ...agents.map((a) => a.cwd)].filter(Boolean).map((p) => path.resolve(expand(p))))]
+    const projects = [...new Set([h.space.folder, ...agents.filter((a) => !a.system).map((a) => a.cwd)].filter(Boolean).map((p) => path.resolve(expand(p))))]
     this.projects = projects
     const all = []
     for (const root of projects) for (const source of ['claude', 'agents']) {
@@ -105,8 +104,9 @@ export class SkillPage {
     if (pending.size) h.saveConfig()
   }
 
-  restart(s) {
+  restart(s, alreadyRestarting = new Set()) {
     for (const name of [...s.given, ...s.auto]) {
+      if (alreadyRestarting.has(name)) continue
       const a = this.hub.agents.get(name)
       if (a && this.hub.runner.running(name)) this.hub.relaunchWhenFree(a)
     }
@@ -137,20 +137,27 @@ export class SkillPage {
     if (old) agents = [...new Set([...agents, ...old.given])]
     replace(p.dest, files, p.previous)
     this.adding = null
-    if (old) {
-      this.assign(old.given.map((agent) => ({ agent, id: old.id, on: false })))
-      removeSkill(old.name, this.opts)
-    }
+    if (old) removeSkill(old.name, this.opts)
     this.scan()
     const s = this.get(idOf(p.dest))
-    this.assign(agents.filter((n) => !s.auto.includes(n) && !s.given.includes(n)).map((agent) => ({ agent, id: s.id, on: true })))
-    if (p.previous || s.from === 'project') this.restart(s)
+    const changes = agents.filter((n) => !s.auto.includes(n) && !s.given.includes(n)).map((agent) => ({ agent, id: s.id, on: true }))
+    // Moving an assignment from a global name to a project path is one
+    // config write, including for agents that now get it automatically.
+    if (old) {
+      this.catalog.set(old.id, old)
+      for (const agent of old.given) changes.unshift({ agent, id: old.id, on: false })
+    }
+    try { this.assign(changes) }
+    finally { if (old) this.catalog.delete(old.id) }
+    if (p.previous || s.from === 'project') this.restart(s, new Set(changes.map((c) => c.agent)))
     return s.id
   }
 
   ask(s, { agent, prompt }) {
     let d = this.drafts.get(s.id)
     if (!prompt?.trim()) throw new Error('Describe the change you want.')
+    const a = this.hub.agents.get(d?.agent ?? agent)
+    if (!a || a.off || a.cloneOf) throw new Error('Choose an available agent.')
     if (!d) {
       const dir = path.join(this.opts.run ?? path.join(HOME, 'run'), 'skill-edits', randomUUID())
       const files = tree(s.dir)
@@ -159,12 +166,20 @@ export class SkillPage {
       this.drafts.set(s.id, d)
     }
     if (d.msg && this.hub.busyWith(d.msg)) throw new Error('The agent is still editing.')
-    const a = this.hub.agents.get(d.agent)
-    if (!a || a.off || a.cloneOf) throw new Error('Choose an available agent.')
     const text = `Edit the copy of ${s.name} in ${d.dir}. Edit only the files in that folder. Don’t touch the live skill. Keep name: ${path.basename(s.dir)} in SKILL.md.\n\n${prompt.trim()}`
-    this.hub.send({ from: 'you', to: d.agent, text, mentions: false, re: d.msg?.id })
-    d.msg = this.hub.feed.findLast((m) => m.kind === 'msg' && m.from === 'you' && m.text === text)
-    if (!d.msg) throw new Error('Couldn’t send the request.')
+    try {
+      const last = this.hub.feed.at(-1)
+      this.hub.send({ from: 'you', to: d.agent, text, mentions: false, re: d.msg?.id })
+      const msg = this.hub.feed.findLast((m) => m.kind === 'msg' && m.from === 'you' && m.text === text)
+      if (!msg || msg === last) throw new Error('Couldn’t send the request.')
+      d.msg = msg
+    } catch (error) {
+      if (!d.msg) {
+        this.drafts.delete(s.id)
+        fs.rmSync(d.dir, { recursive: true, force: true })
+      }
+      throw error
+    }
     return { agent: d.agent, working: true }
   }
 

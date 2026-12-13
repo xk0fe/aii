@@ -1054,7 +1054,8 @@ function drawSaverModes() {
 let saversKey = ''
 function drawSavers(force = false) {
   if (!state.savers) return
-  const key = JSON.stringify(state.savers)
+  const uses = skillPage.uses()
+  const key = JSON.stringify([state.savers, uses])
   if (!force && key === saversKey) return
   saversKey = key
   const { list, on, forced } = state.savers
@@ -1064,7 +1065,11 @@ function drawSavers(force = false) {
       <span class="sv-about">${esc(s.about)}</span>
       ${saverCount(s.id)}
       <input type="checkbox" class="switch" data-sv="${esc(s.id)}" ${on[s.id] ? 'checked' : ''} ${forced ? 'disabled' : ''} aria-label="${esc(s.label)}">
-    </label>`).join(''))
+    </label>`).join('') + `
+    <div class="sv"><b>Skills</b>
+      <span class="sv-about">Counted from existing logs in this workspace. Tracking adds nothing to an agent’s prompt.</span>
+      <span class="sv-count ${uses ? '' : 'none'}">${uses ? plural(uses, 'use') + ' in the last 30 days' : 'No data yet'}</span>
+    </div>`)
   morph(saversDialog.querySelector('.sv-modes'), drawSaverModes())
   for (const sw of saversDialog.querySelectorAll('[data-sv]')) sw.checked = Boolean(on[sw.dataset.sv]) // a property morph leaves be
   saversDialog.querySelector('.sv-forced').textContent = forced ? 'CLIQUE_SAVERS is set, so it decides which are on.' : ''
@@ -1553,6 +1558,7 @@ async function switchTo(id) {
   const from = list.findIndex((w) => w.current)
   const to = list.findIndex((w) => w.id === id)
   if (to < 0 || (to === from && !list[to].parked)) return
+  if (skillPage.dirty()) return skillPage.leave(() => switchTo(id))
   const unsaved = collection.unsaved()
   if (unsaved && !confirm(`Discard your changes to ${unsaved}?`)) return
   const go = async () => {

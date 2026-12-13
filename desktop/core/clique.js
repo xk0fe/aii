@@ -1364,9 +1364,15 @@ export class Clique extends EventEmitter {
             const cli = h.providerOf(a)?.cli ?? 'claude'
             if (!['claude', 'codex'].includes(cli)) continue
             active.push({ session: h.sessions[a.name], file: a.transcript?.path, cli, workspace: h.ws, agent: h.baseOf(a.name) })
+            // The hub writes a span when the status changes. Include the
+            // unfinished part of a turn without advancing its clock.
+            if (a.status === 'working' && a.since) {
+              const on = a.taskNow === undefined ? h.taskFor(a) : a.taskNow
+              if (on?.kind === 'work') spans.push({ w: h.baseOf(a.name), at: a.since, ms: Date.now() - a.since, workspace: h.ws, task: on.id })
+            }
           }
           for (const t of h.tickets.all) for (const span of t.time?.spans ?? []) {
-            if (span.k === 'work') spans.push({ ...span, workspace: h.ws, task: t.id })
+            if (span.k === 'work') spans.push({ ...span, w: t.time.of?.[span.w] ?? span.w, workspace: h.ws, task: t.id })
           }
           for (const { dir, name, from } of h.skillPage?.catalog.values() ?? []) if (dir) skills.push({ dir, name, from })
         }

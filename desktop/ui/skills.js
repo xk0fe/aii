@@ -17,7 +17,7 @@ function mountSkills(root, { headIn, openTask }) {
   let state, ws, data, selected, files, proposal, usage, requested, timer
   let visible = false, grid = false, tab = 'Overview', filter = 'All', sort = 'Name', counting = false
   let file = 'SKILL.md', draft = new Map(), ask = false, queue = 0, reads = 0
-  let prompt = '', editorAgent, editingProposal = false
+  let prompt = '', editorAgent, countRequest = 0
   const api = (op, arg) => clique.call('skillPage', ws, op, arg)
   const active = () => data?.skills.find((s) => s.id === selected)
   const agent = (name) => state.agents.find((a) => a.name === name && !a.home) ?? { name }
@@ -46,7 +46,6 @@ function mountSkills(root, { headIn, openTask }) {
     draft.clear()
     file = 'SKILL.md'
     prompt = ''
-    editingProposal = false
     ask = data?.drafts.includes(selected) ?? false
     clearTimeout(timer)
   }
@@ -75,16 +74,23 @@ function mountSkills(root, { headIn, openTask }) {
   }
 
   async function countUses(origin) {
-    const cached = await api('usage', { cached: true, detail: active()?.name })
-    if (origin !== ws) return
-    usage = cached
-    updateCounts()
-    try { usage = await api('usage', { detail: active()?.name }) }
-    catch (e) { usage = { ...cached, error: errorLine(e) } }
-    if (origin !== ws) return
+    const request = ++countRequest
+    const stale = () => origin !== ws || request !== countRequest
+    try {
+      const cached = await api('usage', { cached: true, detail: active()?.name })
+      if (stale()) return
+      usage = cached
+      updateCounts()
+      const next = await api('usage', { detail: active()?.name })
+      if (stale()) return
+      usage = next
+    } catch (e) {
+      if (stale()) return
+      usage = { ...usage, error: errorLine(e) }
+    }
     counting = false
     updateCounts()
-    if (tab === 'Usage') await recent()
+    if (tab === 'Usage' && !usage.error) await recent()
   }
 
   function updateCounts() {
@@ -107,9 +113,9 @@ function mountSkills(root, { headIn, openTask }) {
     const read = ++reads
     if (grid || !s) { right.innerHTML = ''; return }
     if (s.dir && !files) {
-      try { files = await api('detail', { id: s.id }) }
-      catch (e) { files = { error: errorLine(e), files: [] } }
-      if (read !== reads || active() !== s) { if (read === reads) files = null; return }
+      const next = await api('detail', { id: s.id }).catch((e) => ({ error: errorLine(e), files: [] }))
+      if (read !== reads || active() !== s) return
+      files = next
     }
     drawDetail()
     if (tab === 'Usage') await recent()
@@ -429,16 +435,18 @@ function mountSkills(root, { headIn, openTask }) {
     return leave(async () => {
       grid = false
       selected = id
+      if (tab === 'Edit' && needsWarning(active())) tab = 'Overview'
       reset()
       drawList()
       right.scrollTop = 0
       await detail()
     }, false)
   }
+  const needsWarning = (s) => !['clique', 'project', 'plugins'].includes(s.from) && !store.get('skills.warned.' + s.from)
   async function switchTab(next) {
     const s = active()
     if (!s || tab === next) return
-    if (next === 'Edit' && !['clique', 'project', 'plugins'].includes(s.from) && !store.get('skills.warned.' + s.from)) {
+    if (next === 'Edit' && needsWarning(s)) {
       const warning = `This is ${s.label}’s own folder. Every ${s.from === 'claude' ? 'Claude' : s.label} agent on this ${ON_WINDOWS ? 'PC' : 'Mac'} uses it.`
       if (await question(warning, ['Cancel', 'Edit']) !== 'Edit') return
       store.set('skills.warned.' + s.from, '1')
@@ -514,7 +522,6 @@ function mountSkills(root, { headIn, openTask }) {
           if (f.text !== null && original(f.file) !== f.text) draft.set(f.file, f.text)
         }
         for (const f of files.files) if (!proposal.files.some((p) => p.file === f.file)) draft.set(f.file, null)
-        editingProposal = true
         ask = false
         file = [...draft.keys()].find((p) => draft.get(p) !== null) ?? 'SKILL.md'
         drawList()
@@ -597,6 +604,7 @@ function mountSkills(root, { headIn, openTask }) {
   })
 
   return {
+    uses: () => usage?.skills?.reduce((n, s) => n + s.count, 0) ?? 0,
     dirty, leave: (fn) => run(() => leave(fn)), addFor: (forAgent) => add(null, { forAgent }),
     open(name) {
       requested = name
@@ -605,7 +613,7 @@ function mountSkills(root, { headIn, openTask }) {
       folded.clear()
       grid = false
       tab = 'Overview'
-      if (visible) run(() => load())
+      if (visible && data) run(() => load({ count: true }))
     },
     render(next) {
       state = next
@@ -615,6 +623,8 @@ function mountSkills(root, { headIn, openTask }) {
       pending.clear()
       reset()
       data = usage = selected = null
+      grid = false
+      tab = 'Overview'
       left.innerHTML = right.innerHTML = bar.innerHTML = ''
       if (visible && ws) run(() => load({ count: true }))
     },
@@ -622,7 +632,7 @@ function mountSkills(root, { headIn, openTask }) {
       if (visible === on) return
       visible = on
       if (on && ws) run(() => load({ count: true }))
-      if (!on) { ++queue; clearTimeout(timer) }
+      if (!on) { ++queue; ++countRequest; clearTimeout(timer) }
     },
   }
 }

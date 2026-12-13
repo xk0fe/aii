@@ -21,6 +21,7 @@ function size(files) {
 }
 
 export function tree(dir) {
+  if (!fs.lstatSync(dir).isDirectory()) throw new Error('Choose the original folder instead of a link.')
   const files = new Map()
   let entries = 0
   function walk(root, prefix) {
@@ -95,32 +96,49 @@ export function differences(before, after) {
   return out
 }
 
-// Stage the entire replacement beside its destination, on the same filesystem.
-// A failed write cannot leave half an edit in the live folder.
+// Stage beside the destination. For a new skill one rename publishes the
+// directory. For an existing one, replace each changed file atomically so
+// readers never lose SKILL.md, or unrelated files and their metadata.
 export function replace(dir, files, expected) {
   const parent = path.dirname(dir)
   fs.mkdirSync(parent, { recursive: true })
   const tmp = fs.mkdtempSync(path.join(parent, '.skill-'))
-  const saved = path.join(parent, '.previous-' + randomUUID())
   try {
     for (const [file, { data, mode }] of files) {
       valid(file)
       const target = path.join(tmp, file)
       fs.mkdirSync(path.dirname(target), { recursive: true })
       fs.writeFileSync(target, data, { flag: 'wx', mode })
+      fs.chmodSync(target, mode)
     }
-    const old = fs.lstatSync(dir, { throwIfNoEntry: false })
-    if (old && !old.isDirectory()) throw new Error('Duplicate linked skills to CLIque before editing.')
-    if ((old ? revision(tree(dir)) : null) !== expected) throw new Error('The skill changed on disk. Reopen it and review the changes first.')
-    if (old) {
-      fs.chmodSync(tmp, old.mode & 0o777)
-      fs.renameSync(dir, saved)
-    }
-    try { fs.renameSync(tmp, dir) }
-    catch (error) {
-      if (old) fs.renameSync(saved, dir)
+    const old = fs.lstatSync(dir, { throwIfNoEntry: false }) ? tree(dir) : null
+    if ((old && revision(old)) !== expected) throw new Error('The skill changed on disk. Reopen it and review the changes first.')
+    if (!old) return fs.renameSync(tmp, dir)
+    const changed = []
+    try {
+      for (const [file, { data, mode }] of files) {
+        if (old.get(file)?.data.equals(data) && old.get(file).mode === mode) continue
+        const target = path.join(dir, file)
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.renameSync(path.join(tmp, file), target)
+        changed.push(file)
+      }
+      for (const file of old.keys()) if (!files.has(file)) {
+        fs.unlinkSync(path.join(dir, file))
+        changed.push(file)
+      }
+    } catch (error) {
+      for (const file of changed.reverse()) {
+        const target = path.join(dir, file)
+        const prior = old.get(file)
+        if (!prior) fs.unlinkSync(target)
+        else {
+          const restore = path.join(tmp, randomUUID())
+          fs.writeFileSync(restore, prior.data, { mode: prior.mode })
+          fs.renameSync(restore, target)
+        }
+      }
       throw error
     }
-    if (old) fs.rmSync(saved, { recursive: true, force: true })
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
 }

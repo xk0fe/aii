@@ -16,7 +16,7 @@ export function calls(line, cli, dirs = new Map()) {
   let row
   try { row = JSON.parse(line) } catch { return [] }
   const found = []
-  const at = Date.parse(row.timestamp)
+  const at = Date.parse(row?.timestamp)
   if (!Number.isFinite(at)) return found
   function read(file) {
     if (typeof file !== 'string') return
@@ -36,7 +36,7 @@ export function calls(line, cli, dirs = new Map()) {
   if (cli === 'claude' && row.type === 'assistant') {
     const parts = row.message?.content
     if (Array.isArray(parts)) for (const c of parts) {
-      if (c.type !== 'tool_use') continue
+      if (c?.type !== 'tool_use') continue
       if (c.name === 'Read') read(c.input?.file_path)
       const name = c.input?.skill
       if (c.name === 'Skill' && typeof name === 'string' && safeName.test(name)) {
@@ -61,7 +61,7 @@ export function calls(line, cli, dirs = new Map()) {
   }
   function shell(args) {
     const cmd = args?.cmd ?? args?.command
-    const text = Array.isArray(cmd) ? cmd.join(' ') : cmd
+    const text = Array.isArray(cmd) ? cmd.includes('-lc') || cmd.includes('-c') ? cmd.at(-1) : cmd.join(' ') : cmd
     if (typeof text === 'string') {
       const commands = text.replace(/\bfor (\w+) in ([^;\n]+);?\s*do\s+(?:cat|head|tail|sed)\s+[^;\n]*\$\1\b/g, 'cat $2')
       for (const part of commands.split(/[\n;|&]/)) {
