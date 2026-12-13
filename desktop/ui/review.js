@@ -181,12 +181,12 @@ function rvGallery(t, files, request = false) {
   return `<div class="rv-gallery">${filesHTML({ id, files, gallery: t.gallery, offset: request ? t.gallery.length - files.length : 0, tiles: request ? 96 : 140 })}</div>`
 }
 
-function rvReport(text) {
+function rvReport(text, capitalize = false) {
   const clean = (text || '').replace(/(?:\[[^\]\n]*\]\()?https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\)?(?: is open for review\.?)?/gi, '').trim()
   const first = clean.match(/^[\s\S]*?(?:[.!?](?=\s|$)|\n|$)/)?.[0] ?? ''
   const line = first.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`#]/g, '').replace(/^[-\s]+|^Done(?: again)?:\s*/i, '').trim()
   const lead = first.replace(/^[-\s]+|^Done(?: again)?:\s*/i, '')
-  return { line: mentionSummary(lead, line.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())), rest: clean.slice(first.length).trim() }
+  return { line: mentionSummary(lead, capitalize ? line : line.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())), rest: clean.slice(first.length).trim() }
 }
 
 function rvChangesCount(a, d) {
@@ -282,7 +282,11 @@ function rvChanges(t, x, open) {
     ${!files.length && !loading.length ? '<p class="rv-none">No file changes were recorded.</p>' : ''}</section>`
 }
 
-function rvReceiptHTML(t, x, { agentOf, at, open, expanded, skills = '' }) {
+function rvFullReport(t) {
+  return t.fix ? `<div class="bubble rv-md">${md(t.fix)}</div>` : ''
+}
+
+function rvAttachments(t, x) {
   const clean = { ...t, ...t.reviewText }
   const paths = new Set()
   const unique = (files) => files.filter((f) => !f.path || (!paths.has(f.path) && paths.add(f.path)))
@@ -290,6 +294,11 @@ function rvReceiptHTML(t, x, { agentOf, at, open, expanded, skills = '' }) {
     ...(t.reviewFiles ?? []).filter((f) => f.request)])
   const result = unique([...(t.shown ?? []), ...(t.reviewFiles ?? []).filter((f) => !f.request), ...x.pulls.flatMap((p) => p.images ?? [])])
   clean.gallery = [...result, ...request]
+  return { clean, result, request }
+}
+
+function rvReceiptHTML(t, x, { agentOf, at, open, expanded, skills = '' }) {
+  const { clean, result, request } = rvAttachments(t, x)
   return rvHeadHTML(t, x, { agentOf, at }) + rvResult(clean, x, open.report, result) + rvChecks(clean, x, open.checked, expanded)
     + rvChanges(t, x, open.files) + skills + rvRequest(clean, request, open.request) + rvTimeHTML(t, x, agentOf, open.time)
 }

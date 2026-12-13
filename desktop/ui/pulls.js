@@ -3,7 +3,7 @@
 /* global store, segmented, clique, esc, md, openLink, morph, notify, errorLine, ICONS, rvFileHTML, ago, keys */
 const PULL_ICON = '<svg class="ti" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3.5" cy="3.5" r="1.8"/><circle cx="3.5" cy="12.5" r="1.8"/><circle cx="12.5" cy="12.5" r="1.8"/><path d="M3.5 5.5v5M12.5 10.5V6a2.5 2.5 0 0 0-2.5-2.5H8M9.8 1.7 8 3.5l1.8 1.8"/></svg>'
 
-function mountPulls(root, { state, active, button, details, refresh, more }) {
+function mountPulls(root, { state, active, onSync, details, refresh, more }) {
   const refreshIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"><path d="M13.5 7A5.6 5.6 0 1 0 12 12M13.5 3v4h-4"/></svg>'
   root.innerHTML = `
     <div class="pr-tools">
@@ -56,10 +56,9 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
   const authoredByMe = (p) => Boolean(p.number && p.author && data.viewers?.[p.host]?.toLowerCase() === p.author.toLowerCase())
   const openCount = () => data?.items.filter((p) => p.number).length ?? 0
   let cached
-  function showCount(failed = false) {
-    morph(button.querySelector('b'), String(cached?.count || ''))
-    const time = cached && new Date(cached.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    button.title = failed && time ? `As of ${time} · couldn't refresh` : time ? `Pull requests (P) · As of ${time}` : 'Pull requests (P)'
+  let failed = false
+  function showCount(error = false) {
+    failed = error
   }
   function saveCount() {
     if (data.incomplete) return showCount(true)
@@ -118,7 +117,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
       project.hidden = data.repos.length < 2
     } catch (err) {
       if (mine === pending) {
-        data = { items: [], repos: [], issues: [errorLine(err)] }
+        data = { items: [], repos: [], ...data, incomplete: true, issues: [errorLine(err)] }
         showCount(true)
       }
     } finally {
@@ -129,6 +128,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
         refresh.disabled = false
         refresh.title = 'Refresh'
         draw()
+        onSync?.()
       }
     }
   }
@@ -495,6 +495,7 @@ function mountPulls(root, { state, active, button, details, refresh, more }) {
   }
 
   return {
+    status: () => ({ loading: pending && !data, failed, at: cached?.at }),
     update, draw, key, sync, search: () => input.focus(),
     more(anchor, menu) {
       const p = selected()

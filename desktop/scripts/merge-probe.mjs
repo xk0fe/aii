@@ -80,6 +80,10 @@ app.whenReady().then(async () => {
       await js(`(${fixtures.toString()})(${before})`)
       await click('[data-place=tasks]')
       await click('[data-pulls]')
+      if (!before) {
+        await click('[data-board-menu]')
+        await click('.tk-pop [data-i="3"]')
+      }
       await click('[data-pr=refresh]')
       await pause(260)
       if (before) {
@@ -94,8 +98,8 @@ app.whenReady().then(async () => {
       assert.equal(await js("return q('[data-pr=merge]').textContent"), 'Accept and merge')
       await shot('pulls')
       await click('#tasks-tab')
-      await click('.tk-views [data-mode=review]')
-      await click('.rv-row[data-rv-open="5"]')
+      await click('#pulls-tab')
+      await click('.ib-row[data-rv-open="5"]')
       await click('.rv .mg-menu summary')
       await shot('methods')
       await click('.rv [data-method=rebase]')
@@ -110,11 +114,11 @@ app.whenReady().then(async () => {
       assert.equal(await js('return writes.length'), 1)
       await click('.rv [data-mg=auto]')
       assert.equal(await js('return writes.at(-1).arg.auto'), true)
-      assert.equal(await js("return q('.rv-row.on').dataset.rvOpen"), '4')
+      assert.equal(await js("return q('.ib-row[aria-current=true]').dataset.rvOpen"), '4')
       await shot('next')
-      await click('.rv .mg-row [data-mg=undo]')
-      assert.equal(await js("return q('.tk-waiting').textContent"), '2')
-      await click('.rv-row[data-rv-open="5"]')
+      await click('.rv .mg-line [data-mg=undo]')
+      assert.equal(await js("return q('#pulls-tab b').textContent"), '2')
+      await click('.ib-row[data-rv-open="5"]')
       await js("targetTask.updated++; Object.assign(targetTask.repoRef, {checks:'passed', running: []}); renderTask()")
       for (const [reason, message] of [
         ['access', 'None of your GitHub accounts can change xk0fe/aii. Tried minin-golfdaddy and xk0fe: both can only read.'],
@@ -133,14 +137,15 @@ app.whenReady().then(async () => {
           await js("terminalEvent('exit', 0)")
           await pause()
           assert.equal(await js('return writes.at(-1).op'), 'merge')
-          await click('.rv .mg-row [data-mg=undo]')
-          await click('.rv-row[data-rv-open="5"]')
+          await click('.rv .mg-line [data-mg=undo]')
+          await click('.ib-row[data-rv-open="5"]')
         }
       }
       assert.equal(await js("return document.querySelectorAll('.rv [data-resolution]').length"), 1)
       await js("Object.assign(targetTask,{status:'done',updated:Date.now()-120000,merge:{state:'landed',at:Date.now()-120000,method:'squash',account:'xk0fe'}});targetTask.repoRef.closed = true;renderTask()")
       await pause()
-      assert.match(await js("return q('.rv-landed').textContent"), /Merged · squash · as xk0fe/)
+      await click('[data-ib=history]')
+      assert.match(await js("return q('.rv-groups').textContent"), /Merged · squash · as xk0fe/)
       await shot('landed')
       await js(`const s = window.__cliqueState
         s.tasks.tickets = [targetTask]
@@ -150,10 +155,10 @@ app.whenReady().then(async () => {
         renderTask()`)
       await pause()
       await click('.rv [data-mg=accept]')
-      assert.match(await js("return q('.rv .rv-scroll').textContent"), /All reviewed. 1 merging/)
-      assert.equal(await js("return q('.tk-waiting').textContent"), '')
-      await click('.rv .mg-row [data-mg=undo]')
-      assert.equal(await js("return q('.tk-waiting').textContent"), '1')
+      assert.match(await js("return q('.rv .rv-scroll').textContent"), /All reviewed\s+1 merging/)
+      assert.equal(await js("return q('#pulls-tab b').textContent"), '0')
+      await click('.rv .mg-line [data-mg=undo]')
+      assert.equal(await js("return q('#pulls-tab b').textContent"), '1')
       console.log(theme + ' ok')
     }
     assert.deepEqual(errors, [])

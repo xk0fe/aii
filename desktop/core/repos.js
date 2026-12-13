@@ -84,6 +84,8 @@ const OPEN = `query($owner:String!, $name:String!, $endCursor:String) {
     squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed
     pullRequests(states:[OPEN], first:50, after:$endCursor, orderBy:{field:CREATED_AT,direction:ASC}) {
       nodes { number title body headRefName headRefOid baseRefName isCrossRepository author { login }
+        assignees(first:100) { nodes { login } }
+        reviewRequests(first:100) { nodes { requestedReviewer { ... on User { login } } } }
         updatedAt additions deletions changedFiles isDraft mergeable mergeStateStatus reviewDecision
         commits(last:1) { nodes { commit { statusCheckRollup { state contexts(first:50) { nodes {
           ... on CheckRun { name status conclusion }
@@ -110,6 +112,8 @@ export function github(p) {
   const checks = p.commits?.nodes[0]?.commit.statusCheckRollup?.state
   return {
     number: p.number, title: p.title, body: p.body || '', author: p.author?.login, updated: Date.parse(p.updatedAt),
+    assignees: p.assignees?.nodes.map((a) => a.login) ?? [],
+    reviewers: p.reviewRequests?.nodes.map((r) => r.requestedReviewer?.login).filter(Boolean) ?? [],
     branch: p.headRefName, base: p.baseRefName, sha: p.headRefOid, fork: p.isCrossRepository,
     ...checkNames(p.commits?.nodes[0]?.commit.statusCheckRollup?.contexts?.nodes),
     added: p.additions, removed: p.deletions, files: p.changedFiles,
@@ -213,24 +217,35 @@ export class Forge {
   }
 
   // A scoped adapter keeps credentials out of the inbox, config, command line and error details.
+  async accounts() {
+    if (this.lab) return [await this.login()]
+    const rows = JSON.parse(await this.exec('gh', ['auth', 'status', '--json', 'hosts', '--jq',
+      '[.hosts["github.com"][]? | {login,active}]', '--hostname', 'github.com'], { localAuth: true }))
+    return rows.sort((a, b) => Number(b.active) - Number(a.active)).map((x) => x.login)
+  }
+
+  async as(account) {
+    if (!account) return null
+    if (this.lab) return await this.login() === account ? this : null
+    const token = await this.exec('gh', ['auth', 'token', '--user', account, '--hostname', 'github.com'], { localAuth: true }).catch(() => '')
+    if (!token) return null
+    return new Forge(this.repo, async (bin, args, opts) => {
+      try {
+        return await this.exec(bin, args, { ...opts, token })
+      } catch (err) {
+        throw new Error(err.message.replaceAll(token, '[redacted]'))
+      }
+    })
+  }
+
   async writer(preferred) {
     if (this.lab) return { forge: this, account: await this.login() }
-    const host = ['--hostname', 'github.com']
-    const auth = (...args) => this.exec('gh', ['auth', ...args, ...host], { localAuth: true })
-    const rows = JSON.parse(await auth('status', '--json', 'hosts', '--jq', '[.hosts["github.com"][]? | {login,active}]'))
-    const tried = [...new Set([preferred, ...rows.sort((a, b) => Number(b.active) - Number(a.active)).map((x) => x.login)].filter(Boolean))]
+    const tried = [...new Set([preferred, ...await this.accounts()].filter(Boolean))]
     let network
     const read = []
     for (const account of tried) {
-      const token = await auth('token', '--user', account).catch(() => '')
-      if (!token) continue
-      const forge = new Forge(this.repo, async (bin, args, opts) => {
-        try {
-          return await this.exec(bin, args, { ...opts, token })
-        } catch (err) {
-          throw new Error(err.message.replaceAll(token, '[redacted]'))
-        }
-      })
+      const forge = await this.as(account)
+      if (!forge) continue
       try {
         const repo = await forge.api(forge.root)
         if (repo.permissions?.push) return { forge, account }

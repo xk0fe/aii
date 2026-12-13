@@ -49,11 +49,12 @@ function mountMerge(root, { workspace, current, note, advance, redraw, refresh }
     return `<div class="mg-strip" role="status"><span>${esc(text)}</span>${button(actions[0], actions[1], true)}${button(actions[2], actions[3])}</div>`
   }
   function line(list) {
-    const latest = list.filter((t) => t.merge.until > Date.now() + 1000).sort((a, b) => b.merge.until - a.merge.until)[0]
+    const deadlines = list.map((t) => t.merge.until).filter((at) => at > Date.now())
     clearTimeout(timer)
-    if (!latest) return ''
-    timer = setTimeout(redraw, latest.merge.until - 1000 - Date.now() + 10)
-    return `<div class="mg-line" role="status">#${latest.repoRef.number} is merging in the background · ${mergeUndo(latest)}</div>`
+    if (deadlines.length) timer = setTimeout(redraw, Math.min(...deadlines) - Date.now() + 10)
+    if (!list.length) return ''
+    return `<div class="mg-line" role="status">${list.map((t) =>
+      `#${t.repoRef.number} merging ${mergeUndo(t)}`).join(' · ')}</div>`
   }
 
   function card(t) {

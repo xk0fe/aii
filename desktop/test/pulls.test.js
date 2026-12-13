@@ -534,3 +534,53 @@ test('a draft and an unsent comment require explicit choices before any public w
   assert.equal(hub.config.repos[repo.id].account, 'writer')
   assert.equal(JSON.parse(fs.readFileSync(CONFIG)).repos[repo.id].account, 'writer')
 })
+
+test('a single request split by an agent has a durable shared origin', () => {
+  hub.feed.push({ id: 'bubble', sendId: 'request', from: 'you', text: 'Checkout polish\nMore details' },
+    { id: 'handoff', from: 'bee', re: 'bubble' })
+  hub.agents.get('ada').current = 'handoff'
+  for (const title of ['Tests', 'Checkout']) hub.taskCommand('ada', ['add', title])
+  for (const t of new Tickets(hub.tickets.file).all) assert.deepEqual(t.origin, { id: 'request', title: 'Checkout polish', mine: true })
+  assert.equal(hub.tickets.all.length, 2)
+})
+
+test('review requests use all signed-in accounts and public feedback requires the displayed identity', async () => {
+  requests = [{ ...pull, author: 'else', reviewers: ['second'], assignees: ['hub-user'] }]
+  const forge = hub.pulls.forge(repo)
+  forge.accounts = async () => ['hub-user', 'second']
+  forge.as = async (name) => name === 'second' && forge
+  const original = hub.pulls.forge
+  hub.pulls.forge = (r) => r === repo ? forge : original(r)
+  hub.config.repos = { [repo.id]: { account: 'second' } }
+  await on('refresh')
+  const t = hub.tickets.get(1)
+  assert.equal(t.repoRef.requested, true)
+  assert.equal(t.repoRef.assigned, true)
+  assert.equal(t.repoRef.authored, false)
+  assert.equal(t.repoRef.account, 'second')
+  const note = 'Cover the cart too'
+  await assert.rejects(on('publicFeedback', { ...pick, note, as: 'other' }), /changed/)
+  assert.deepEqual(writes, [])
+  await on('publicFeedback', { ...pick, note, as: 'second' })
+  assert.deepEqual(writes, [[17, note]])
+  assert.equal(t.sentBack, note)
+  assert.equal(t.status, 'fixing')
+  assert.equal(t.fixer, undefined)
+  await on('refresh')
+  assert.equal(t.status, 'fixing')
+  requests[0].sha = 'second-head'
+  await on('refresh')
+  assert.equal(t.status, 'check')
+})
+
+test('the last verified head still supports the merge queue through an outage', async () => {
+  await on('refresh')
+  requests = null
+  hub.pulls.items.clear() // restart while offline
+  const result = await on('refresh')
+  assert.ok(result.items.some((p) => p.key === pick.key))
+  await on('merge')
+  assert.equal(hub.tickets.get(1).merge.state, 'merging')
+  await on('undo', { ticket: 1 })
+  assert.deepEqual(writes, [])
+})
