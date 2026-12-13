@@ -90,3 +90,61 @@ test('a project skill and a namesake added in CLIque keep their own counts', (t)
   const result = indexer(path.join(dir, 'db.json'))({ active: [{ file: log, cli: 'claude' }], skills: [known] })
   assert.deepEqual(Object.fromEntries(result.skills.map((s) => [s.source, s.count])), { project: 1, clique: 2 })
 })
+
+test('Codex resolves each literal command from its own workdir or the current turn', () => {
+  const context = { cwd: '/bench/project' }
+  const dirs = new Map([
+    ['/bench/skills/bench-note', { skill: 'bench-note', source: 'clique' }],
+    ['/bench/project/.agents/skills/demo', { skill: 'demo', source: 'project' }],
+    ['/other/skills/demo', { skill: 'demo', source: 'other' }],
+  ])
+  const wrapped = (input) => calls(codex({ type: 'custom_tool_call', name: 'exec', input }), 'codex', dirs, context)
+  const uses = wrapped(`
+    await tools.exec_command({cmd:"cat ../skills/bench-note/SKILL.md"})
+    await tools.exec_command({workdir: '/other/skills/demo', cmd: "head -30 SKILL.md"})
+    await tools.exec_command({"cmd":"cat ./SKILL.md", "workdir":".agents/skills/demo"})
+    await tools.exec_command({cmd:"cat .agents/skills/demo/SKILL.md"})
+  `)
+  assert.deepEqual(uses.map((u) => u.source), ['clique', 'other', 'project', 'project'])
+  assert.equal(context.cwd, '/bench/project')
+  assert.deepEqual(wrapped(`// tools.exec_command({cmd:"cat ../skills/bench-note/SKILL.md"})
+    text('tools.exec_command({cmd:"cat ../skills/bench-note/SKILL.md"})')
+    const example = {cmd:"cat ../skills/bench-note/SKILL.md"}
+    await tools.exec_command({cmd:"cat ../skills/bench-note/SKILL.md", workdir:"/elsewhere"})`), [])
+  const call = (name, args) => calls(codex({ type: 'function_call', name, arguments: JSON.stringify(args) }), 'codex', dirs, context)
+  assert.equal(call('read_file', { path: '../skills/bench-note/SKILL.md' })[0].skill, 'bench-note')
+  assert.equal(call('shell', { command: ['sh', '-lc', 'cat "SKILL.md"'], cwd: '/other/skills/demo' })[0].source, 'other')
+  context.cwd = 'C:\\repo\\project'
+  dirs.set('C:/repo/skills/demo', { skill: 'demo', source: 'windows' })
+  assert.equal(call('exec_command', { cmd: 'Get-Content ..\\skills\\demo\\SKILL.md' })[0].source, 'windows')
+})
+
+test('Codex cursors keep cwd per log through partial lines, restarts and upgrades, and reset on rotation', (t) => {
+  const dir = temp(t), file = path.join(dir, 'db.json')
+  const logs = ['one', 'two'].map((name) => path.join(dir, name + '.jsonl'))
+  const active = logs.map((file) => ({ file, cli: 'codex', agent: 'dex', workspace: 'cli' }))
+  const skills = ['first', 'second'].map((name) => ({ dir: '/' + name + '/skills/note', from: 'clique', name }))
+  const ctx = (cwd, type = 'turn_context') => JSON.stringify({ type, payload: { cwd } })
+  const read = codex({ type: 'custom_tool_call', name: 'exec', input: 'await tools.exec_command({cmd:"cat ../skills/note/SKILL.md"})' })
+  const refresh = () => indexer(file)({ active, skills })
+  fs.writeFileSync(logs[0], ctx('/first/project', 'session_meta') + '\n' + read)
+  fs.writeFileSync(logs[1], ctx('/second/project') + '\n')
+  assert.equal(refresh().total, 0)
+  fs.appendFileSync(logs[0], '\n')
+  fs.appendFileSync(logs[1], read + '\n')
+  assert.deepEqual(refresh().skills.map((s) => s.name).sort(), ['first', 'second'])
+  fs.appendFileSync(logs[0], ctx('/second/project') + '\n' + read + '\n')
+  assert.equal(refresh().skills.find((s) => s.name === 'second').count, 2)
+  const db = JSON.parse(fs.readFileSync(file))
+  delete db.files[logs[0]].cwd
+  db.uses = db.uses.filter((u) => u.skill !== 'first')
+  db.uses.push({ ...db.uses[0], log: db.files[logs[0]].id, at: now - 35 * 86400000 })
+  fs.writeFileSync(file, JSON.stringify(db))
+  assert.equal(refresh().total, 4)
+  assert.equal(refresh().total, 4)
+  assert.equal(refresh().skills.find((s) => s.name === 'second').previous, 1)
+  fs.renameSync(logs[0], logs[0] + '.old')
+  fs.writeFileSync(logs[0], read + '\n')
+  assert.equal(refresh().total, 1)
+  assert.equal(JSON.parse(fs.readFileSync(file)).files[logs[0]].cwd, null)
+})

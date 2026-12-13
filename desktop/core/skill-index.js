@@ -6,20 +6,67 @@ import { sessionId, markAt, eachLine } from './history.js'
 const DAY = 86400000
 const LIMIT = 50000
 const chunk = Buffer.allocUnsafe(1024 * 1024)
+const turnContext = Buffer.from('"turn_context"')
+const sessionMeta = Buffer.from('"session_meta"')
 const tool = Buffer.from('"Skill"')
 const skillFile = Buffer.from('SKILL.md')
 const key = (s) => s.replaceAll('\\', '/').replace(/^~\//, '').replace(/\/+$/, '')
 const safeName = /^[\w.:-]{1,180}$/
 
+// Resolve against the transcript's directory, never the indexer's own working directory.
+// A linked or copied transcript may use Windows paths even when this worker runs on macOS.
+function resolveFrom(cwd, file) {
+  if (!cwd || typeof file !== 'string' || /^([\\/]|[A-Za-z]:[\\/]|~[\\/])/.test(file)) return file
+  const paths = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(cwd) ? path.win32 : path.posix
+  return paths.join(cwd, file)
+}
+
+// A single exec input may contain several commands, each with its own workdir.
+// Only collect literal fields inside the relevant call. Never execute transcript text.
+function* execCommands(input) {
+  // Treat eval(load('helper')) as a single token. Those helpers take the command first.
+  const tokens = input.match(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|eval\(load\(["'][\w.-]+["']\)\)|\w+|[^\s]/g) ?? []
+  const literal = (s) => {
+    if (!s || !/^["'`]/.test(s)) return
+    return s.slice(1, -1).replace(/\\(["'`\\nrt])/g, (_, c) => ({ n: '\n', r: '\r', t: '\t' })[c] ?? c)
+  }
+  for (let i = 0; i < tokens.length; i++) {
+    const wrapper = tokens[i].startsWith('eval(')
+    if (!wrapper && tokens[i] !== 'exec_command') continue
+    if (tokens[i + 1] !== '(') continue
+    const args = {}
+    if (wrapper) args.cmd = literal(tokens[i + 2])
+    let depth = 1
+    for (i += 2; i < tokens.length; i++) {
+      const token = tokens[i]
+      if (token === '(') depth++
+      if (token === ')') depth--
+      if (!depth) break
+      if (depth !== 1 || tokens[i + 1] !== ':') continue
+      const field = literal(token) ?? token
+      if (['cmd', 'workdir', 'cwd'].includes(field)) args[field] = literal(tokens[i + 2])
+    }
+    if (args.cmd) yield args
+  }
+}
+
 // Inspect calls, never tool results, quoted instructions, or the user's text.
-export function calls(line, cli, dirs = new Map()) {
+export function calls(line, cli, dirs = new Map(), context = {}) {
   let row
   try { row = JSON.parse(line) } catch { return [] }
+  if (cli === 'codex') {
+    if (row?.type === 'turn_context' || row?.type === 'session_meta') {
+      if (typeof row.payload?.cwd === 'string') context.cwd = row.payload.cwd
+      return []
+    }
+    if (row?.type !== 'response_item') return []
+  }
   const found = []
   const at = Date.parse(row?.timestamp)
   if (!Number.isFinite(at)) return found
-  function read(file) {
+  function read(file, cwd) {
     if (typeof file !== 'string') return
+    file = resolveFrom(cwd, file)
     const dir = key(file).replace(/\/SKILL\.md$/, '')
     if (dir === key(file)) return
     const known = dirs.get(dir) ?? dirs.get(dir.replace(/^\.\//, ''))
@@ -46,34 +93,31 @@ export function calls(line, cli, dirs = new Map()) {
     }
   }
   const p = row.payload
-  // Newer Codex wraps shell calls inside exec. Extract literal command
-  // strings without ever evaluating JavaScript from a transcript.
   if (cli === 'codex' && p?.type === 'custom_tool_call' && p.name === 'exec' && typeof p.input === 'string') {
-    for (const m of p.input.matchAll(/(?:\bcmd["']?\s*:\s*|eval\(load\(["'][\w.-]+["']\)\)\s*\(\s*)(["'\x60])((?:\\.|(?!\1)[^\\])*)\1/g)) {
-      shell({ cmd: m[2].replace(/\\(["'\x60\\])/g, '$1') })
-    }
+    for (const args of execCommands(p.input)) shell(args)
   }
   if (cli === 'codex' && p?.type === 'function_call' && /^(?:exec_command|shell|shell_command|read_file|read|functions\.(?:exec_command|read_file))$/.test(p.name)) {
     let args
     try { args = typeof p.arguments === 'string' ? JSON.parse(p.arguments) : p.arguments } catch { return found }
-    read(args?.path ?? args?.file_path)
     shell(args)
   }
   function shell(args) {
+    const override = args?.workdir || args?.cwd
+    const cwd = typeof override === 'string' ? resolveFrom(context.cwd, override) : context.cwd
+    read(args?.path ?? args?.file_path, cwd)
     const cmd = args?.cmd ?? args?.command
     const text = Array.isArray(cmd) ? cmd.includes('-lc') || cmd.includes('-c') ? cmd.at(-1) : cmd.join(' ') : cmd
     if (typeof text === 'string') {
       const commands = text.replace(/\bfor (\w+) in ([^;\n]+);?\s*do\s+(?:cat|head|tail|sed)\s+[^;\n]*\$\1\b/g, 'cat $2')
       for (const part of commands.split(/[\n;|&]/)) {
         if (!/^\s*(?:cat|head|tail|sed|less|more|bat|type|Get-Content|git show)\s/i.test(part)) continue
-        for (const m of part.matchAll(/"([^"]*?[\\/]SKILL\.md)"|'([^']*?[\\/]SKILL\.md)'|([^\s"'<>]+[\\/]SKILL\.md)\b/g)) {
+        for (const m of part.matchAll(/"((?:[^"]*?[\\/])?SKILL\.md)"|'((?:[^']*?[\\/])?SKILL\.md)'|(?:^|\s)((?:[^\s"'<>]+[\\/])?SKILL\.md)\b/g)) {
           const raw = m[1] || m[2] || m[3]
           const file = /^\s*git show\s/.test(part) ? raw.replace(/^[^:]+:(?=\.)/, '') : raw
           const brace = /\{([\w.,-]+)\}/.exec(file)
-          if (brace) for (const name of brace[1].split(',')) read(file.replace(brace[0], name))
-          else read(file)
+          if (brace) for (const name of brace[1].split(',')) read(file.replace(brace[0], name), cwd)
+          else read(file, cwd)
         }
-        if (args.workdir && /(?:^|\s)SKILL\.md\b/.test(part)) read(path.join(args.workdir, 'SKILL.md'))
       }
     }
   }
@@ -87,18 +131,25 @@ function load(file) {
   } catch {}
   return { version: 1, files: {}, uses: [] }
 }
+
+// An existing Codex cursor without a working directory predates relative path tracking.
+const needsReplay = (cli, old) => cli === 'codex' && old && !Object.hasOwn(old, 'cwd')
+
 function scan(file, desc, st, old, dirs, since) {
   const fd = fs.openSync(file, 'r')
   try {
-    const resume = old && old.ino === st.ino && old.offset <= st.size && old.marker === markAt(fd, old.offset)
+    const continuous = old && old.ino === st.ino && old.offset <= st.size && old.marker === markAt(fd, old.offset)
+    const replay = continuous && needsReplay(desc.cli, old)
+    const resume = continuous && !replay
     const uses = []
-    const needles = desc.cli === 'claude' ? [skillFile, tool] : [skillFile]
+    const context = desc.cli === 'codex' ? { cwd: resume ? old.cwd : null } : {}
+    const needles = desc.cli === 'claude' ? [skillFile, tool] : [skillFile, turnContext, sessionMeta]
     const offset = eachLine(fd, resume ? old.offset : 0, needles, (row) => {
-      for (const u of calls(row.toString(), desc.cli, dirs)) {
+      for (const u of calls(row.toString(), desc.cli, dirs, context)) {
         if (u.at >= since) uses.push({ ...u, agent: desc.agent, workspace: desc.workspace, log: desc.id })
       }
     }, chunk)
-    return { resume, uses, state: { ...desc, offset, ino: st.ino, size: st.size, mtime: st.mtimeMs, marker: markAt(fd, offset) } }
+    return { resume, replay, uses, state: { ...desc, ...context, offset, ino: st.ino, size: st.size, mtime: st.mtimeMs, marker: markAt(fd, offset) } }
   } finally { fs.closeSync(fd) }
 }
 
@@ -175,6 +226,7 @@ export function indexer(file) {
       for (const { file, cli, workspace, agent } of active ?? []) if (file) files.set(file, { cli, workspace, agent })
       const since = Date.now() - 30 * DAY
       const reset = new Set()
+      const replayed = new Set()
       const added = []
       let dirty = false
       for (const [name, desc] of files) {
@@ -182,9 +234,10 @@ export function indexer(file) {
           const st = fs.statSync(name)
           const old = db.files[name]
           if (!st.isFile() || !old && st.mtimeMs < since) continue
-          if (old && old.ino === st.ino && old.size === st.size && old.mtime === st.mtimeMs) continue
+          if (old && old.ino === st.ino && old.size === st.size && old.mtime === st.mtimeMs && !needsReplay(desc.cli, old)) continue
           const info = scan(name, { ...desc, id: old?.id ?? (db.next = (db.next ?? 0) + 1) }, st, old, dirs, since)
-          if (old && !info.resume) reset.add(old.id)
+          if (info.replay) replayed.add(old.id)
+          else if (old && !info.resume) reset.add(old.id)
           db.files[name] = info.state
           for (const use of info.uses) added.push(use)
           dirty = true
@@ -192,7 +245,9 @@ export function indexer(file) {
       }
       dirsSeen = rootsKey
       ids = next
-      if (dirty) db.uses = db.uses.filter((u) => !reset.has(u.log)).concat(added).sort((a, b) => a.at - b.at).slice(-LIMIT)
+      // Backfill only covers 30 days. Preserve the prior period when upgrading an intact log.
+      if (dirty) db.uses = db.uses.filter((u) => !reset.has(u.log) && (!replayed.has(u.log) || u.at < since))
+        .concat(added).sort((a, b) => a.at - b.at).slice(-LIMIT)
       const byAgent = new Map()
       for (const s of spans) {
         const id = s.workspace + ':' + s.w
