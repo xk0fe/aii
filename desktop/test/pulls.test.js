@@ -27,6 +27,7 @@ beforeEach(() => {
   requests = [pull]
   writes = []
   hub.pulls = new Pulls(hub, async () => [repo, second], (r) => ({
+    login: async () => r === second ? 'lab-user' : 'hub-user',
     list: async () => {
       if (r === second) return [{ ...pull, branch: 'app' }]
       if (!requests) throw new Error('offline')
@@ -68,6 +69,7 @@ test('100+ requests are stable independent tasks, with no auto-start or feed flo
   await on('refresh')
   const data = await on('refresh')
   assert.equal(data.incomplete, false)
+  assert.deepEqual(data.viewers, { 'github.com': 'hub-user', 'gitlab.com': 'lab-user' })
   assert.equal(data.items.length, 121)
   assert.equal(hub.feed.length, 0)
   assert.equal(hub.tickets.all.length, 121)
@@ -195,11 +197,43 @@ test('each forge sends the reviewed SHA and squash method. A changed head or unc
   }
 })
 
+test('Mine reads one login per host on each refresh and an unavailable login never hides requests from sync', async () => {
+  const another = { ...repo, ...remoteOf('git@github.com:org/api.git') }
+  let calls = 0
+  hub.pulls = new Pulls(hub, async () => [repo, another], () => ({
+    list: async () => [{ ...pull, author: 'someone-else' }],
+    login: async () => { if (++calls === 1) throw new Error('offline'); return 'me' },
+  }))
+  const first = await on('refresh')
+  assert.equal(first.viewers['github.com'], null)
+  assert.equal(first.incomplete, false)
+  assert.equal(calls, 1)
+  assert.equal(first.items.length, 2)
+  const next = await on('refresh')
+  assert.equal(next.viewers['github.com'], 'me')
+  assert.equal(calls, 2)
+  assert.equal(hub.tickets.open().length, 2)
+  assert.equal(next.items.every(p => p.author === 'someone-else'), true)
+})
+
+test('Mine uses the GitLab account of the same host as its merge requests', async () => {
+  const f = new Forge(second, async (bin, args) => {
+    assert.equal(bin, 'glab')
+    assert.deepEqual(args, ['api', '--hostname', 'gitlab.com', 'user'])
+    return JSON.stringify({ username: 'me' })
+  })
+  assert.equal(await f.login(), 'me')
+})
+
 test('API shapes, paginated GitHub list, unified diff, Markdown and HTML evidence', async () => {
   const p = { number: 1, title: 'One', mergeable: 'CONFLICTING', commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] } }
-  const page = (number, hasNextPage) => ({ data: { repository: { pullRequests: { nodes: [{ ...p, number }], pageInfo: { hasNextPage } } } } })
-  const f = new Forge(repo, async () => JSON.stringify([page(1, true), page(2, false)]))
+  const page = (number, hasNextPage) => ({ data: { viewer: { login: 'iris' }, repository: { pullRequests: { nodes: [{ ...p, number }], pageInfo: { hasNextPage } } } } })
+  const f = new Forge(repo, async (bin, args) => {
+    assert.match(args.join(' '), /viewer \{ login \}/)
+    return JSON.stringify([page(1, true), page(2, false)])
+  })
   assert.deepEqual((await f.list()).map((x) => x.number), [1, 2])
+  assert.equal(await f.login(), 'iris')
   assert.equal(github(p).checks, 'failed')
   assert.equal(github(p).conflict, true)
   assert.equal(gitlab({ detailed_merge_status: 'conflict' }).conflict, true)

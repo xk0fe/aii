@@ -71,6 +71,7 @@ export async function repositories(folder, others) {
 }
 
 const OPEN = `query($owner:String!, $name:String!, $endCursor:String) {
+  viewer { login }
   repository(owner:$owner, name:$name) {
     pullRequests(states:[OPEN], first:50, after:$endCursor, orderBy:{field:CREATED_AT,direction:ASC}) {
       nodes { number title body headRefName headRefOid baseRefName isCrossRepository author { login }
@@ -138,7 +139,13 @@ export class Forge {
     const [owner, name] = this.repo.name.split('/')
     const pages = JSON.parse(await this.exec('gh', ['api', '--hostname', 'github.com', 'graphql', '--paginate', '--slurp', '-f', `query=${OPEN}`, '-f', `owner=${owner}`, '-f', `name=${name}`]))
     if (pages.at(-1)?.data?.repository?.pullRequests?.pageInfo?.hasNextPage !== false || pages.some((p) => p.errors)) throw new Error('Could not read all pull requests.')
+    // The identity that actually read these pages, including a gh account override.
+    this.viewer = pages[0].data.viewer?.login
     return pages.flatMap((p) => p.data.repository.pullRequests.nodes.map(github))
+  }
+
+  async login() {
+    return this.lab ? (await this.api('user')).username : this.viewer
   }
 
   async comments(n) {
