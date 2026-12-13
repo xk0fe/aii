@@ -43,7 +43,8 @@ OK the design or tell her what to change, and she writes dex's spec. She's now o
     'The perf numbers are in. Perf is checking the logs. Ask @perf for the breakdown, Rex for a review or @ada for the docs.',
   ].map((text, i) => ({ id: 'sample' + i, from: 'q', to: 'you', kind: 'reply', ts: ago(14 - i * 6), text }))
   window.__cliqueEmit('state', s)
-  goPlace('chat')
+  if (typeof goPlace === 'function') goPlace('chat')
+  else setOpen(true)
 }
 
 app.whenReady().then(async () => {
@@ -134,6 +135,28 @@ app.whenReady().then(async () => {
       win.webContents.debugger.detach()
       console.log(theme, 'ok')
     }
+    await load(path.join(root, 'ui'))
+    await js("chip('perf').dispatchEvent(new MouseEvent('click', {bubbles:true, shiftKey:true}))")
+    assert.ok(await js("return composer.target()==='perf' && docked()"))
+    await js(`goPlace('chat')
+      s.mentionAgents.push({...s.mentionAgents[0],name:'June',on:true,status:'idle'})
+      s.feed.push({...s.feed[0], id:'cross', text:'Ask @June about the docs.'})
+      window.__cliqueEmit('state', s)
+      chip('June').click()`)
+    await pause(950)
+    assert.equal(await js("return composer.target()"), 'June')
+    assert.equal(await js("return q('.mention-back button').textContent"), 'Back to Storefront')
+    await js("q('.mention-back button').click()")
+    await pause(950)
+    assert.equal(await js("return s.workspace.id"), 'storefront')
+    win.setContentSize(520, 800)
+    await win.loadFile(path.join(root,'ui/overlay.html'))
+    await pause(600)
+    await js(`(${setup.toString()})()`)
+    await pause(500)
+    await js("chip('dex').click()")
+    assert.equal(await js('return composer.target()'), 'dex')
+    console.log('terminal, workspace switch, Back and floating chat ok')
     assert.deepEqual(errors, [])
   } catch (e) {
     console.error(e)
