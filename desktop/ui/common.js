@@ -1061,14 +1061,43 @@ function openLink(ev) {
 // The text is escaped first, so whatever an agent writes can't inject HTML.
 // The feed redraws every message whenever one arrives, so each text is converted once.
 const mdDone = new Map()
-function md(src) {
-  const key = String(src ?? '')
+let mentionRoster = null
+let mentionRevision = 0
+function messageHTML(src, id, plain) {
+  const text = String(src ?? '')
+  const key = (plain ? 'p' : 'm') + (id ?? '') + ':' + text
   let html = mdDone.get(key)
   if (html === undefined) {
     if (mdDone.size > 1000) mdDone.clear()
-    mdDone.set(key, (html = renderMarkdown(key)))
+    html = plain ? esc(text) : renderMarkdown(text)
+    if (mentionRoster) html = mentionHTML(html, mentionRoster, plain)
+    mdDone.set(key, html)
   }
   return html
+}
+function md(src, id) { return messageHTML(src, id, false) }
+function mentionText(text) { return messageHTML(text, null, true) }
+
+// Match before stripping formatting. A summary mustn't turn a code span, a link
+// label or a file_name into prose, or lowercase a cue at the start of a report.
+function mentionSummary(source, fallback) {
+  if (!mentionRoster?.possible(source)) return esc(fallback)
+  const key = 'summary:' + source
+  if (mdDone.has(key)) return mdDone.get(key)
+  const html = md(source)
+  if (!html.includes('class="mention"')) return esc(fallback)
+  const tpl = document.createElement('template')
+  tpl.innerHTML = html
+  function words(node) {
+    if (node.nodeType === 3) return esc(node.data)
+    if (node.matches?.('button.mention')) return node.outerHTML
+    if (node.nodeName === 'PRE') return '[code] '
+    const space = /^(P|LI|BR|DIV|TD|TH|H[1-6])$/.test(node.nodeName) ? ' ' : ''
+    return [...node.childNodes].map(words).join('') + space
+  }
+  const out = words(tpl.content).trim()
+  mdDone.set(key, out)
+  return out
 }
 
 function renderMarkdown(src) {
@@ -1084,7 +1113,6 @@ function renderMarkdown(src) {
       .replace(/__(?=\S)(.+?)__/g, '<b>$1</b>')
       .replace(/(^|[\s(])[*_](?=\S)([^*_]+?)[*_](?=[\s).,!?:;]|$)/g, '$1<i>$2</i>')
       .replace(/~~(.+?)~~/g, '<s>$1</s>')
-      .replace(/(?<![\w.@/'-]|&#\d+;)@([\w-]+(?:@[\w-]+)?)(?![\w@/'-]|\.\w|&#39;)/g, (m, n) => (NOT_NAMES.has(n.toLowerCase()) ? m : `<span class="mention" data-m="${n.toLowerCase()}">@${n}</span>`))
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>')
       .replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,!?:;])/g, '$1<a href="$2">$2</a>')
       .replace(/\u0001(\d+)\u0001/g, (_, i) => `<code>${codes[i]}</code>`)
@@ -1234,12 +1262,12 @@ function askBlocks(text) {
   return found ? blocks : null
 }
 // ...and those as HTML: plain words, nothing in them read as Markdown ("*.md and *.json" stays as asked)
-const askHTML = (blocks) => blocks.map((b) => (b.steps ? `<ol>${b.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : `<p>${esc(b.text)}</p>`)).join('')
+const askHTML = (blocks) => blocks.map((b) => (b.steps ? `<ol>${b.steps.map((x) => `<li>${mentionText(x)}</li>`).join('')}</ol>` : `<p>${mentionText(b.text)}</p>`)).join('')
 // A question's words where it stands in full: as they always were, or with its steps as a list. after: a line that
 // follows them ("And 2 more questions.").
 const askWords = (text, after = '') => {
   const blocks = askBlocks(text)
-  return blocks ? askHTML(after ? [...blocks, { text: after }] : blocks) : esc(after ? `${text} ${after}` : text)
+  return blocks ? askHTML(after ? [...blocks, { text: after }] : blocks) : mentionText(after ? `${text} ${after}` : text)
 }
 
 // One line of a message, for "replying to" quotes.
@@ -1327,7 +1355,7 @@ function convoHead(a, { elsewhere = 0, alert = false } = {}) {
   const where = a.home ? `<span class="ch-where"> · ${esc(a.homeName ?? a.home)}</span>` : ''
   return `<button class="ch-back${alert ? ' alert' : elsewhere ? ' fresh' : ''}" data-convo-back title="Back to everyone${back ? ` (${back})` : ''}" aria-label="Back to everyone${back ? `: ${back}` : ''}">${ICONS.back}</button>
     <button class="ch-face" data-convo-term style="--c:${agentColor(a)}" title="Open ${esc(displayName(a))}'s terminal" aria-label="Open ${esc(displayName(a))}'s terminal">${avatarHTML(a, { size: 30 })}${orbitHTML(a)}</button>
-    <span class="ch-who" title="${esc([a.area, a.cloneOf && `a clone of ${a.cloneOf}`].filter(Boolean).join(' · '))}"><b>${esc(plainName(a))}${cloneTag(a)}</b><span class="ch-line ${line.cls}">${esc(line.text)}${where}</span></span>`
+    <span class="ch-who" title="${esc([a.area, a.cloneOf && `a clone of ${a.cloneOf}`].filter(Boolean).join(' · '))}"><b>${esc(plainName(a))}${cloneTag(a)}</b><span class="ch-line ${line.cls}">${mentionText(line.text)}${where}</span></span>`
 }
 
 // The header in a view: set() with the composer's target, render() with each state.
@@ -1864,11 +1892,7 @@ function feedItem(e, prev, ctx) {
     : answers.length
     ? `<button class="replied" data-jump="${answers[0].id}" title="Jump to the reply">${ICONS.thread}<span>${[...new Set(answers.map((r) => (r.from === 'you' ? 'You' : `@${at(r.from)}`)))].join(', ')} ${answers.some((r) => r.kind === 'reply' || r.from === 'you') ? 'replied' : answers.some((r) => r.kind === 'ask' && !r.ask?.spend) ? 'has a question' : answers.some((r) => r.kind === 'ask') ? 'checks in' : 'handed it on'}</span></button>`
     : ''
-  // @names in the text take their agent's color; one nobody here has stays a plain word
-  const text = md(e.text).replace(/<span class="mention" data-m="([^"]+)">([^<]*)<\/span>/g, (_, n, at) => {
-    const a = mentioned(n, Object.values(byName))
-    return a ? `<span class="mention" style="--c:${agentColor(a)}">${at}</span>` : at
-  })
+  const text = md(e.text, e.id)
   // what agents say to each other stays out of the way of what's for you: it folds sooner, in a quieter colour
   const between = e.from !== 'you' && e.kind !== 'reply' && e.kind !== 'ask'
   const bubble = `${quote}${pics}<div class="bubble ${open.has(e.id) ? 'open' : ''}${between ? ' between' : ''}${e.empty ? ' wordless' : ''}" data-id="${e.id}">${text}${hands.length ? `<div class="canvas-by">with ${andList(hands.map(name))}</div>` : ''}</div>${files}`
@@ -2190,9 +2214,9 @@ function askCard(e, draft = {}, { queue = false } = {}) {
     const parts = s.who?.length > 1 ? `${s.who.map(part).join(' · ')} · in ${took}` : `In ${took}`
     const more = s.at ? `Allows another ${meterText(s.unit, s.at)}, then asks again` : ''
     return `<div class="ask-card spend" data-ask="${e.id}">
-      <div class="ask-title">${ICONS.coin}<span>${esc(q.title)}</span></div>
+      <div class="ask-title">${ICONS.coin}<span>${mentionText(q.title)}</span></div>
       <div class="ask-detail ask-parts">${parts}</div>
-      <div class="ask-detail">${esc(q.detail ?? '')}</div>
+      <div class="ask-detail">${mentionText(q.detail ?? '')}</div>
       <div class="ask-actions"><button class="btn primary" data-answer="allow" title="${esc(more)}">Keep going</button><button class="btn deny" data-answer="deny" title="Drops what is waiting and interrupts the turns still running">Stop</button></div>
       <div class="ask-error"></div>
     </div>`
@@ -2201,7 +2225,7 @@ function askCard(e, draft = {}, { queue = false } = {}) {
   if (q.trust) {
     const cli = { claude: 'Claude Code', codex: 'Codex' }[e.cli] ?? 'It'
     return `<div class="ask-card trust" data-ask="${e.id}">
-      <div class="ask-title">${ICONS.folder}<span>${esc(q.title)}</span></div>
+      <div class="ask-title">${ICONS.folder}<span>${mentionText(q.title)}</span></div>
       <div class="ask-detail ask-path" title="${esc(q.detail)}">${esc(shortPath(q.detail))}</div>
       <div class="ask-actions"><button class="btn primary" data-answer="allow" title="${cli} can then read, edit and run files there">Trust</button><button class="btn deny" data-answer="deny" title="${cli} quits, and ${name} stays stopped until you start it again">Don't trust</button>${elsewhere}</div>
       <div class="ask-error"></div>
@@ -2219,8 +2243,8 @@ function askCard(e, draft = {}, { queue = false } = {}) {
   // the ways to allow it for good fold into one menu: Always allow ⌄
   const always = q.always?.length ? `<button class="btn has-menu" data-always="${esc(e.id)}" title="Allow, and don't ask again" aria-haspopup="menu">Always allow${ICONS.chevron}</button>` : ''
   return `<div class="ask-card" data-ask="${e.id}">
-    <div class="ask-title">${icon}<span>${esc(q.title ?? 'Use a tool')}</span></div>
-    ${code}${q.detail ? `<div class="ask-detail">${esc(q.detail)}</div>` : ''}
+    <div class="ask-title">${icon}<span>${mentionText(q.title ?? 'Use a tool')}</span></div>
+    ${code}${q.detail ? `<div class="ask-detail">${mentionText(q.detail)}</div>` : ''}
     <div class="ask-actions"><button class="btn primary" data-answer="allow">Allow</button><button class="btn deny" data-answer="deny">Deny</button>${always}</div>
     ${note(`Or tell ${name} what to do instead`)}
     ${elsewhere ? `<div class="ask-foot">${elsewhere}</div>` : ''}
@@ -2256,7 +2280,7 @@ function sayLine({ agent, ask }) {
     return askWords(first, q.questions?.length > 1 ? `And ${plural(q.questions.length - 1, 'more question')}.` : '')
   }
   if (q.type === 'plan') return 'I have a plan. Can I go ahead?'
-  if (q.say) return esc(q.say) // an agent tool says it in its own words: "Can I add a #design channel?"
+  if (q.say) return mentionText(q.say) // an agent tool says it in its own words: "Can I add a #design channel?"
   if (q.code) return `Can I run <code>${esc(q.code.split('\n')[0].trim())}</code>?`
   const title = String(q.title ?? '').trim()
   return /^(run|edit|write|read|use|open|fetch|create|delete|change|search|move|install|make|add|remove|update|start|stop|send|call)\b/i.test(title) ? `Can I ${esc(lowerFirst(title))}?` : 'Can I go ahead?'
@@ -2879,7 +2903,7 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
     if (!needs.some((n) => needKey(n) === expanded)) expanded = needs[0] ? needKey(needs[0]) : null
     // a question answered elsewhere (or gone) takes its open Always allow menu with it
     if (alwaysMenu && (!queued.has(alwaysMenu.id) || queued.get(alwaysMenu.id).answer)) (alwaysMenu.menu.close(), (alwaysMenu = null))
-    const next = JSON.stringify([expanded, needs.map((n) => [n.agent.name, n.agent.activity, n.agent.avatar, n.ask?.id])])
+    const next = JSON.stringify([mentionRevision, expanded, needs.map((n) => [n.agent.name, n.agent.activity, n.agent.avatar, n.ask?.id])])
     // how long each one has waited ticks in place, without a redraw
     for (const t of queue.querySelectorAll('.nq-ago[data-since]')) {
       const now = ago(Number(t.dataset.since))
@@ -3010,6 +3034,7 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
       const hasCard = new Set(view.items.filter((e) => e.kind === 'thread').map((e) => e.thread))
       // (headSays: a conversation's header says what its agent is doing, so it has no line of its own here)
       const busy = words.length ? [] : typingParts(atWork, asks, { all: typingAll, clique: agents, queue: !inline, cards: inline, quiet: headSays ? convo : null, threads: (id) => (id && hasCard.has(threadKey(id, view.as)) ? threadKey(id, view.as) : null) })
+      next += ':' + mentionRevision
       let added = false
       if (!view.items.length) next += busy.length ? ':busy' : `:empty:${agents.find((a) => a.name === talkingTo)?.on}:${!convo && !words.length && (!channel || channel === 'general') ? welcome?.() ?? '' : ''}` // the empty-feed hint shows only when nobody's busy
       if (next !== key) {
@@ -3021,7 +3046,9 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
         const aimedAt = jumpTo && placeOf(jumpTo)
         // (a recording that's playing, a page that's running: carried over as they are, ui/files.js)
         const live = typeof fxHold === 'function' ? fxHold(list) : null
+        const profile = mentionRoster?.hold?.(list)
         list.innerHTML = view.items.length || busy.length ? view.html() : emptyHTML(agents)
+        profile?.()
         live?.()
         // a board already on screen stays drawn (or goes on drawing) instead of starting over with every rebuild (canvas.js)
         if (typeof canvasHold === 'function') canvasHold(list)

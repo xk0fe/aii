@@ -8,7 +8,7 @@
 const LIGHT = new Set(['yellow', 'lime', 'mint', 'sky', 'peach'])
 const pad = (n) => String(n).padStart(3, '0')
 const slug = (s) => String(s ?? '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
-const FIELDS = ['name', 'area', 'prompt', 'images', 'skills', 'provider', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'contextLimit', 'onContextLimit', 'clones', 'account', 'memory']
+const FIELDS = ['name', 'area', 'prompt', 'images', 'skills', 'mention', 'provider', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'contextLimit', 'onContextLimit', 'clones', 'account', 'memory']
 // How many clones an agent may run at once (core/hub.js MAX_CLONES).
 const CLONES = [1, 2, 3, 4, 5]
 // Context limits offered as one tap (only those below the model's window, at most four); any other can be typed.
@@ -456,11 +456,11 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
     if (!force && editing && name !== editing && dirty() && !confirm('Discard your changes?')) return
     const a = name && agentNamed(name)
     original = a
-      ? { name: a.seed ?? a.name, home: a.home ?? '', area: a.area ?? '', prompt: a.prompt ?? '', images: a.images ?? [], skills: a.skills ?? [], provider: a.provider ?? 'claude', model: a.model ?? '', effort: a.effort ?? '', tier: a.tier ?? '', cwd: a.cwd ?? '', args: a.args ?? '', yolo: a.yolo, on: a.on, avatar: avatarOf(a), contextLimit: a.contextLimit ?? '', onContextLimit: a.onContextLimit ?? 'fresh', clones: a.clones || '', account: a.account ?? '', memory: a.memory === 'ignore' ? 'ignore' : '' }
+      ? { name: a.seed ?? a.name, home: a.home ?? '', area: a.area ?? '', prompt: a.prompt ?? '', images: a.images ?? [], skills: a.skills ?? [], mention: a.mention ?? '', provider: a.provider ?? 'claude', model: a.model ?? '', effort: a.effort ?? '', tier: a.tier ?? '', cwd: a.cwd ?? '', args: a.args ?? '', yolo: a.yolo, on: a.on, avatar: avatarOf(a), contextLimit: a.contextLimit ?? '', onContextLimit: a.onContextLimit ?? 'fresh', clones: a.clones || '', account: a.account ?? '', memory: a.memory === 'ignore' ? 'ignore' : '' }
       : null
     draft = original
       ? structuredClone(original)
-      : { name: '', home: '', area: '', prompt: '', images: [], skills: [], provider: 'claude', model: '', effort: '', tier: '', cwd: '', args: '', yolo: store.get('clique.yolo') === '1', on: true, avatar: randomAvatar(), contextLimit: '', onContextLimit: 'fresh', clones: '', shared: '', account: '', memory: '' }
+      : { name: '', home: '', area: '', prompt: '', images: [], skills: [], mention: '', provider: 'claude', model: '', effort: '', tier: '', cwd: '', args: '', yolo: store.get('clique.yolo') === '1', on: true, avatar: randomAvatar(), contextLimit: '', onContextLimit: 'fresh', clones: '', shared: '', account: '', memory: '' }
     if (home !== undefined && !a) draft.home = home
     editing = a ? a.name : ':new'
     stage = !a && !force
@@ -633,6 +633,12 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
             <div class="ed-list group-list where not-sys"></div>
             <h4 class="section-label not-sys">Behaviour</h4>
             <div class="ed-list group-list behave not-sys"></div>
+            <label class="ed-row sw group-list mention-setting"><b>Turn my name into a mention</b>
+              <select data-k="mention" aria-label="Turn my name into a mention">
+                ${[['always', 'Whenever it’s written'], ['cue', 'With @ or a clear cue'], ['at', 'Only with @']].map(([v, title]) =>
+                  `<option value="${v}" ${(d.mention || defaultMention(d.name)) === v ? 'selected' : ''}>${title}</option>`).join('')}
+              </select>
+            </label>
             <div class="ed-adv group-list ${advOpen ? 'open' : ''}">
               <button class="ed-adv-head" data-act="advanced" aria-expanded="${advOpen}"><i class="ed-adv-chev">${ICONS.chevron}</i><b>Advanced</b><span class="ed-adv-sum"></span></button>
               <div class="ed-adv-body"><div class="limit"></div><div class="flags"></div></div>
@@ -1176,6 +1182,7 @@ function mountCollection(root, { headIn = root, onTerminal, onImport, onMove, on
       return syncStage()
     }
     draft[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value
+    if (k === 'name' && !draft.mention && !stage) card.querySelector('[data-k=mention]').value = defaultMention(draft.name)
     if (k === 'model') drawEffortOnly()
     if (k === 'name' && !stage) card.querySelector('.ed-pane[data-pane=look] .ed-pane-head p').textContent = `Every option shows ${draft.name || 'it'} wearing it.`
     if (k === 'name' && !stage) drawSkills() // (the Skills tab says whose they are)

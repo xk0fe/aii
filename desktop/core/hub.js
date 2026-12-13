@@ -105,7 +105,7 @@ export const openConfig = (also) => new Config(CONFIG, DEFAULTS, {
     also?.(data)
   },
 })
-const AGENT_KEYS = ['system', 'area', 'prompt', 'images', 'skills', 'skillFolders', 'provider', 'cli', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'off', 'avatar', 'contextLimit', 'onContextLimit', 'clones', 'shared', 'account', 'memory']
+const AGENT_KEYS = ['system', 'area', 'prompt', 'images', 'skills', 'skillFolders', 'mention', 'provider', 'cli', 'model', 'effort', 'tier', 'cwd', 'args', 'yolo', 'off', 'avatar', 'contextLimit', 'onContextLimit', 'clones', 'shared', 'account', 'memory']
 const RESERVED = new Set(['you', 'any', 'clique', 'crew']) // (crew: what the app called itself in chats before its rename)
 // an unquoted # starts a comment in the shell, and `clique post` is all that arrives
 const POST_USAGE = 'usage: clique post <channel> "message" (the name alone: an unquoted # starts a shell comment)'
@@ -6349,7 +6349,7 @@ export class Hub extends EventEmitter {
         Object.values(this.providers).map((p) => [p.id, { label: p.label, cli: p.cli ?? 'claude', models: p.models, efforts: p.efforts, modelEfforts: p.modelEfforts, missing: p.missing, fastByDefault: p.fastByDefault, ...(p.meter && { meter: p.meter }) }]),
       ),
       agents: this.ordered().map((a) => ({
-        name: a.name, ...(a.system && { system: true }), area: a.area, prompt: a.prompt, images: a.images, skills: a.skills, ...(a.memory === 'ignore' && { memory: 'ignore' }), provider: this.providerOf(a)?.id ?? a.provider, model: a.model, effort: a.effort, cwd: a.cwd,
+        name: a.name, ...(a.system && { system: true }), area: a.area, prompt: a.prompt, images: a.images, skills: a.skills, ...(a.mention && { mention: a.mention }), ...(a.memory === 'ignore' && { memory: 'ignore' }), provider: this.providerOf(a)?.id ?? a.provider, model: a.model, effort: a.effort, cwd: a.cwd,
         tier: a.tier, fast: this.providerOf(a)?.fastByDefault === undefined ? undefined : a.tier ? a.tier === 'fast' : this.providerOf(a).fastByDefault,
         args: (a.args ?? []).join(' '), avatar: a.avatar, status: this.parked && !a.off && a.status === 'off' ? 'parked' : a.status, since: a.since, activity: a.activity,
         queue: a.inbox.length, yolo: Boolean(a.yolo), pending: Boolean(a.relaunch), on: !a.off, ...this.standInShown(a), stats: this.statsOf(a), nearLimit: this.nearLimit(this.usageKey(a)),
@@ -6407,6 +6407,7 @@ function clean(patch) {
   for (let [k, v] of Object.entries(patch)) {
     if (typeof v === 'string') v = v.trim()
     if (k === 'args' && typeof v === 'string') v = v ? v.split(/\s+/) : undefined
+    if (k === 'mention' && v && !['always', 'cue', 'at'].includes(v)) throw new Error('Unknown mention setting')
     if (k === 'skills') v = Array.isArray(v) ? [...new Set(v.map(String).filter((n) => SKILL_NAME.test(n)))] : undefined // (names, each once)
     out[k] = v === '' || v === false || v === null || (Array.isArray(v) && !v.length) ? undefined : v
   }
