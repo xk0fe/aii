@@ -3,7 +3,7 @@
 /* global store, segmented, clique, esc, md, openLink, morph, notify, errorLine, ICONS, rvFileHTML, ago, keys */
 const PULL_ICON = '<svg class="ti" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3.5" cy="3.5" r="1.8"/><circle cx="3.5" cy="12.5" r="1.8"/><circle cx="12.5" cy="12.5" r="1.8"/><path d="M3.5 5.5v5M12.5 10.5V6a2.5 2.5 0 0 0-2.5-2.5H8M9.8 1.7 8 3.5l1.8 1.8"/></svg>'
 
-function mountPulls(root, { state, active, onSync, details, refresh, more }) {
+function mountPulls(root, { state, active, onSync, details, refresh, more, review }) {
   const refreshIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"><path d="M13.5 7A5.6 5.6 0 1 0 12 12M13.5 3v4h-4"/></svg>'
   root.innerHTML = `
     <div class="pr-tools">
@@ -140,7 +140,7 @@ function mountPulls(root, { state, active, onSync, details, refresh, more }) {
     return p?.number && t && { ...t, repoRef: { ...p, ...t.repoRef } }
   }
   const merges = mountMerge(root, {
-    current, workspace: () => ws, note: () => $('[data-feedback]'), refresh: sync,
+    current, review, workspace: () => ws, note: () => $('[data-feedback]'), refresh: sync,
     redraw: () => { signature = null; draw() },
     advance(t) {
       drafts.delete(selection)

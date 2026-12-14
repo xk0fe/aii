@@ -47,8 +47,11 @@ function fixtures(before) {
         : [{ name: 'Settings', status: 'passed' }, { name: 'Windows', status: 'passed' }] }
     if (act !== 'repository') return call(act, ws, op, arg)
     if (op === 'refresh') return { items: [p], repos: [{ id: repo, name: 'xk0fe/aii' }], issues: [], viewers: { 'github.com': 'xk0fe' } }
-    if (op === 'resolution') return [{ file: 'app/theme.ts', hunks: [{ a: 17, b: 17, lines: [['-', 'const mode = system'], ['+', 'const mode = saved ?? system']] }] }]
-    if (before) throw new Error("The gh account in use, minin-golfdaddy, can read xk0fe/aii but can't change it. Switch to one that can (gh auth switch --user xk0fe).")
+    if (op === 'resolution') return [
+      { file: 'app/theme.ts', hunks: [{ a: 17, b: 17, lines: [['-', 'const mode = system'], ['+', 'const mode = saved ?? system']] }] },
+      { file: 'app/settings.ts', hunks: [{ a: 21, b: 21, lines: [['-', 'apply(system)'], ['+', 'apply(mode)']] }] },
+    ]
+    if (before) throw new Error("The gh account in use, demo-reader, can read xk0fe/aii but can't change it. Switch to one that can (gh auth switch --user xk0fe).")
     writes.push({ op, arg })
     if (op === 'method') t.repoRef.method = arg.method
     if (op === 'merge') t.merge = { state: 'merging', until: Date.now() + 5000, progress: 'Merging #164…' }
@@ -120,20 +123,37 @@ app.whenReady().then(async () => {
       assert.equal(await js("return q('#pulls-tab b').textContent"), '2')
       await click('.ib-row[data-rv-open="5"]')
       await js("targetTask.updated++; Object.assign(targetTask.repoRef, {checks:'passed', running: []}); renderTask()")
-      for (const [reason, message] of [
-        ['access', 'None of your GitHub accounts can change xk0fe/aii. Tried minin-golfdaddy and xk0fe: both can only read.'],
-        ['conflict', 'It conflicts with main in 2 files, and Milo couldn’t resolve it.'],
-        ['resolution', 'Milo resolved a conflict in app/theme.ts. Check the fix before it merges.'],
+      await js("targetTask.merge = { state: 'needs', reason: 'undoInterrupted', message: 'Nothing was sent to GitHub. PR #164 is still open.' }; renderTask()")
+      await pause()
+      assert.match(await js("return q('.rv .mg-card h3').textContent"), /closed during Undo/)
+      await shot('undo-interrupted')
+      await click('.rv .mg-card [data-mg=review]')
+      assert.ok(await js("return !!q('.rv #rv-more')"))
+      await click('.rv .mg-card [data-mg=accept]')
+      assert.ok(await js("return targetTask.merge.until > Date.now()"))
+      await click('.rv .mg-line [data-mg=undo]')
+      await click('.ib-row[data-rv-open="5"]')
+      for (const [reason, message, files] of [
+        ['access', 'None of your GitHub accounts can change xk0fe/aii. Tried demo-reader and xk0fe: both can only read.'],
+        ['conflict', 'It conflicts with main in 5 files, and Milo couldn’t resolve it.', ['app/theme.ts', 'app/settings.ts', 'app/shell.ts', 'styles/app.css', 'styles/settings.css']],
+        ['resolution', 'Milo resolved conflicts in 2 files. Check the fix before it merges.'],
       ]) {
-        await js(`targetTask.merge = ${JSON.stringify({ state: 'needs', reason, message })}; renderTask()`)
+        await js(`targetTask.merge = ${JSON.stringify({ state: 'needs', reason, message, files })}; renderTask()`)
         await pause()
         assert.equal(await js("return q('.rv .mg-card h3').textContent"), "Couldn't merge #164")
         await shot(reason)
+        if (reason === 'conflict') {
+          assert.equal(await js("return q('.mg-files summary').textContent"), '+2 more')
+          await click('.mg-files summary')
+          assert.equal(await js("return [...document.querySelectorAll('.mg-files code')].filter(el => el.offsetWidth).length"), 5)
+        }
         if (reason === 'access') {
           await js(`clique.onGithubTerminal = (fn) => { window.terminalEvent = fn; return () => {} }
             clique.githubLogin = (action) => { if (action === 'start') terminalEvent('data','Finish signing in') }`)
           await click('.rv [data-mg=login]')
           assert.ok(await js("return !!q('.mg-login .xterm')"))
+          assert.match(await js("return q('.mg-login p').textContent"), /active one for gh in your other terminals/)
+          await shot('login')
           await js("terminalEvent('exit', 0)")
           await pause()
           assert.equal(await js('return writes.at(-1).op'), 'merge')
@@ -141,7 +161,7 @@ app.whenReady().then(async () => {
           await click('.ib-row[data-rv-open="5"]')
         }
       }
-      assert.equal(await js("return document.querySelectorAll('.rv [data-resolution]').length"), 1)
+      assert.equal(await js("return document.querySelectorAll('.rv [data-resolution]').length"), 2)
       await js("Object.assign(targetTask,{status:'done',updated:Date.now()-120000,merge:{state:'landed',at:Date.now()-120000,method:'squash',account:'xk0fe'}});targetTask.repoRef.closed = true;renderTask()")
       await pause()
       await click('[data-ib=history]')
