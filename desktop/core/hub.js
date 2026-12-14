@@ -4571,6 +4571,22 @@ export class Hub extends EventEmitter {
       // free, or its own already: it's this agent's now (one answering the holder edits under the holder's lease)
       if (!held || this.mine(held, name) || !there?.holding(there.agents.get(held.name), held)) this.leases.set(key, { name, ws: this.ws, at: Date.now() })
     }
+    // A direct request can become a task on its first write. Keep that
+    // file before it changes, exactly as for an assigned task.
+    if (files.size && !a.taskNow && !a.system && /^(?:Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash|PowerShell|shell|exec_command|local_shell)$/.test(e.tool_name)) {
+      const messages = (a.serving ?? []).filter((m) => m?.from === 'you' && !m.clique && !m.answers && m.text?.trim())
+      const first = messages[0]
+      if (first) {
+        const owner = this.baseOf(name)
+        const t = this.tickets.add({text:first.text,images:first.images ?? [],by:'you',owner,kind:'task'})
+        Object.assign(t,{triaged:true,fixer:owner,contributors:[owner],messages:messages.map((m) => m.id)})
+        this.tickets.move(t.id,'fixing',owner,'started on it')
+        a.taskNow = {kind:'work',id:t.id}
+        this.convoOf(a).ticket = t.id
+        this.saveConvos()
+        this.postTask(t,owner,'filed')
+      }
+    }
     this.keepBefore(a, files)
     return ''
   }

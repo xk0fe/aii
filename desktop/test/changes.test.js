@@ -463,3 +463,16 @@ test('a file a teammate holds is not kept for the one turned away; a removed tas
   await hub.ticket('remove', id)
   assert.equal(fs.existsSync(path.join(process.env.CLIQUE_HOME, 'changes', String(id))), false)
 })
+
+test('a direct request keeps the very first edit as well as subsequent files for review', async () => {
+  fs.writeFileSync(path.join(WORK, 'ui/first.js'), 'before\n')
+  hub.send({from:'you', to:'ada', text:'Fix the menu'})
+  begin('ada')
+  edit('ada','ui/first.js','after\n')
+  edit('ada','ui/second.js','more\n','Write')
+  assert.equal(hub.tickets.all.length,1)
+  const { files } = await hub.ticket('changes',hub.tickets.all[0].id)
+  assert.deepEqual(files.map((f) => [f.file,f.added,f.removed]), [['ui/first.js',1,1],['ui/second.js',1,0]])
+  assert.match(text(files[0]),/-before\n\+after/)
+  await hub.keeping
+})
