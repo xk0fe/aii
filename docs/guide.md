@@ -496,6 +496,12 @@ The link works both ways, so the first computer sees the second one's agents too
 
 A Codex agent runs in Codex's `workspace-write` sandbox with network access on, so `clique` can reach CLIque on your computer. CLIque passes it its hooks with `--dangerously-bypass-hook-trust`, so no hook trust prompt blocks every launch. That also lets hooks defined in the agent's own repository run without review, the same trust Claude Code gives a project's hooks.
 
+## Provider updates
+
+Use **Settings → Install or update providers**. The sidebar arrow appears when an installed CLI has an update. The app checks official package registries on launch and every six hours. Every install or upgrade asks for confirmation on this computer. Unrecognized installations direct you back to their installer.
+
+Use **Models** to refresh the available models for Codex, Pi or OpenCode after changing sign-ins.
+
 ## Your phone
 
 The CLIque app on your phone keeps you with your clique when you're away from your desk: the chat, and the questions agents wait on you for. A phone isn't a computer. It runs no agents and never shows up under Computers. It's you: what you send from it shows up in the chat as yours.

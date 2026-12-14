@@ -32,6 +32,7 @@ import { Calm, morningAfter } from './core/notify.js'
 import { readNotches, hatchOn } from './core/hatch.js'
 import { Permissions, appBundle, bundleIdIn } from './core/permissions.js'
 import { Setup, withSetup, hasAgents } from './core/setup.js'
+import { ProviderManager, refreshCatalog } from './core/provider-manager.js'
 import { keeper, awakeState } from './core/awake.js'
 import { addProvider, removeProvider, checkProvider, keepProvidersInUse } from './core/providers.js'
 import { Updates, restartWords, keepsAgents, checkWords, menuItem, offReason, macSignature, feedFrom, feedConfig, electronUpdater, newer } from './core/updates.js'
@@ -75,6 +76,7 @@ let updates = null // CLIque updating itself (core/updates.js)
 let updating = false // quitting into an update: what closes and quits from here on does so without asking
 let updatesStarted = null // startUpdates, once it's done
 let login = null // Open at login (core/login.js)
+const providers = new ProviderManager({ change: () => clique?.changed() })
 const setup = new Setup() // can Claude Code and Codex run here (core/setup.js): the first-run screen, ui/setup.js
 
 // Something that went wrong in here and nothing caught: written to CLIque's log, and CLIque carries on. Without this
@@ -205,6 +207,9 @@ async function start() {
   })
   wire()
   updatesStarted = startUpdates().catch((e) => logLine('update', e?.stack ?? String(e)))
+  const checkProviders = () => providers.check(setup.status).catch(() => {})
+  setTimeout(checkProviders, 30000).unref()
+  setInterval(checkProviders, 6 * 3600000).unref()
   const key = clique.config.data.hotkey ?? 'Alt+Shift+Space'
   // The chat: by the pill, or under the mouse where the pointer is (and away again).
   const hotkey = () => {
@@ -391,6 +396,7 @@ const keepAwake = awake.check
 // it can't: running from source), and where its floating chat lives.
 const stateNow = (snapshot = clique.snapshot()) => ({
   ...withSetup(snapshot, clique.config.data, setup.status),
+  maintenance: { rows: providers.rows, busy: providers.busy },
   vibe: vibeState(clique, snapshot),
   // Only the desktop needs to resolve explicit @handles in another workspace.
   mentionAgents: [...clique.hubs.values()].flatMap((h) => h === clique.screen ? [] :
@@ -777,6 +783,25 @@ function showDock() {
 
 // Every action the UI can take: clique.call('<name>', ...args). Agents are addressed by the name the UI shows,
 // so an agent on another computer (iris@workstation) is handled there. What the UI does lands in the workspace on screen.
+async function maintainProvider(id, install) {
+  const row = providers.rows.find((r) => r.id === id)
+  if (!row) throw new Error('Check providers first.')
+  const { response } = await dialog.showMessageBox(dash, {
+    type: 'question', message: `${install ? 'Install' : 'Update'} ${row.label} on this computer?`,
+    detail: (install ? 'Install the latest CLI globally using npm.' : row.method || 'Use your original installer.') +
+      '\nThis affects every app using this installation. Running agents keep their session.',
+    buttons: [install ? 'Install' : 'Update', 'Cancel'], defaultId: 1, cancelId: 1,
+  })
+  if (response !== 0) return false
+  await providers.perform(id, install)
+  await setup.refresh()
+  const status = await setup.check({ again: true })
+  await Promise.all([refreshCatalog(clique.config, id), providers.check(status)])
+  const next = providers.rows.find((r) => r.id === id)
+  if (!next?.current || (!install && next.current === row.current && next.update)) throw new Error('Couldn’t verify a new version. Check your installation and try again.')
+  return true
+}
+
 const actions = {
   state: () => stateNow(),
   setVibe: (patch) => setVibe(clique, patch),
@@ -812,9 +837,14 @@ const actions = {
       check: async () => {
         if (await setup.refresh()) clique.config.load() // a key set since CLIque started: providers say so
         const status = await setup.check({ again: true })
+        clique.checkAccounts({ force:true }).catch(() => {})
         clique.changed()
         return status
       },
+      versions: () => providers.check(setup.status),
+      install: () => maintainProvider(id, true),
+      upgrade: () => maintainProvider(id, false),
+      refreshModels: () => refreshCatalog(clique.config, id),
       provider: () => checkProvider(id),
       add: () => addProvider(clique.config, id),
       remove: () => removeProvider(clique.config, id),
@@ -1290,6 +1320,10 @@ function wire() {
   // right now"). Anything else (a bug, a file system error) is logged with its stack too.
   ipcMain.handle('call', async (_e, name, ...args) => {
     try {
+      const desktopSetup = ['install','upgrade','import','quick','imported','scan','clear','versions','refreshModels']
+      if ((name === 'overview' || name === 'setup' && desktopSetup.includes(args[0])) && _e.sender !== dash?.webContents) {
+        throw new Error('Open the desktop dashboard to manage providers, projects or workspace activity.')
+      }
       if (!Object.hasOwn(actions, name)) {
         logLine('action', `a page asked for "${name}", which this CLIque doesn't have`)
         return { error: `${PRODUCT_NAME} can't do that right now. Quit ${PRODUCT_NAME} and open it again, then try once more.` }
