@@ -75,10 +75,10 @@ test('a folder that cannot be moved stays where it is, and is used there', () =>
 test('the windows\' saved settings move with it: Electron\'s folder for Crew becomes CLIque\'s', () => {
   const appData = tmp()
   fs.mkdirSync(path.join(appData, 'Crew', 'Local Storage'), { recursive: true })
-  assert.equal(moveUserData(appData, 'CLIque'), path.join(appData, 'CLIque'))
+  assert.equal(moveUserData(appData, 'CLIque', { env: {} }), path.join(appData, 'CLIque'))
   assert.ok(fs.existsSync(path.join(appData, 'CLIque', 'Local Storage')))
   assert.ok(!fs.existsSync(path.join(appData, 'Crew')))
-  assert.equal(moveUserData(tmp(), 'CLIque').endsWith('CLIque'), true, 'a new install: just where it goes')
+  assert.equal(moveUserData(tmp(), 'CLIque', { env: {} }).endsWith('CLIque'), true, 'a new install: just where it goes')
 })
 
 test('an agent pack exported before the rename still imports', () => {

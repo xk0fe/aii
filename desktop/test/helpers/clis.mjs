@@ -8,6 +8,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+// Set the default before any test's static imports can cache core/home.js.
+// A suite can still select a more specific fixture before importing the hub.
+const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'clique-test-home-'))
+process.env.CLIQUE_HOME = testHome
+process.once('exit', () => {
+  try { fs.rmSync(testHome,{recursive:true,force:true,maxRetries:3}) } catch {}
+})
+
 // The token savers (core/savers.js) are off unless a test turns them on (savers.test.js): the suite pins down how the
 // clique works without them, and quick triage would otherwise call the real Claude Code.
 process.env.CLIQUE_SAVERS ??= 'off'
