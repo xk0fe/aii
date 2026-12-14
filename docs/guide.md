@@ -285,6 +285,10 @@ clique task decline <n> "why"   a task that isn't yours goes to the next owner b
 
 ## Tasks: one conversation per task
 
+In **New task → Routing and budget**, choose an effort preference to break ties between equally suitable agents. A named owner or triage agent takes priority. Set optional caps on reported tokens, active agent minutes, and participating teammates including the lead.
+
+Once a usage cap is reported, CLIque pauses new assignments for that task on this computer. Running turns finish and can exceed a cap. The task details let you extend the budget or remove the limits. Each computer measures its own work.
+
 Handing an agent task after task fills one conversation with unrelated work, and long mixed-up conversations are where agents start getting things wrong. The **Tasks** board (`⌘3`) keeps adding, sorting and doing apart, and runs each task in a **fresh conversation** with just that task in it.
 
 **To do → In progress → Review → Done.**

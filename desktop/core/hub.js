@@ -16,6 +16,7 @@ import { pathKey, resolveCommand, which, withTools } from './launch.js'
 import { Tickets, ticketLine, ticketText, fixPrompt, triagePrompt, quickTriagePrompt, readTriage, TASK_HELP, KINDS, priorityOf, PRIORITY_NAME, doneLine, jargonIn, REPORT_MAX } from './tickets.js'
 import { Schedules, inRepo } from './schedules.js'
 import { Memory, memoryPrompt, memoryNews, textsOf, keptBy } from './memory.js'
+import { taskPolicy, budgetReason, effortRank, policyText } from './task-policy.js'
 import { addSpan, addStep, addFile, clearGitFiles, addCheck, addShare, addHelper, renameWho, inFolder, isCheck } from './tasktime.js'
 import { reviewTicket, readReviewPull } from './taskreview.js'
 import { recoverMerges } from './merges.js'
@@ -2367,6 +2368,7 @@ export class Hub extends EventEmitter {
     if (t) {
       t.spent = { cost: (t.spent?.cost ?? 0) + cost, tokens: (t.spent?.tokens ?? 0) + tokens, added: (t.spent?.added ?? 0) + added, removed: (t.spent?.removed ?? 0) + removed }
       addShare(t, a.name, { tokens, added, removed }) // whose part it was (several agents can be on one task)
+      this.checkTaskBudget(t)
       this.saveTicketsSoon()
     }
     this.changed()
@@ -4136,6 +4138,10 @@ export class Hub extends EventEmitter {
     const there = ch && (carried || (this.channel(ch) && { channelName: this.channel(ch).name, ...(this.channel(ch).brief && { brief: this.channel(ch).brief }) }))
     const awayExtra = there ? { ...extra, channel: ch, ...there } : extra
     this.checkInGate(from, away)
+    const active = this.agents.get(from)?.taskNow
+    const taskId = ticket ?? (active?.kind === 'work' ? active.id : undefined)
+    const budget = !triage && taskId !== undefined && this.tickets.all.find((t) => t.id === taskId && t.policy)
+    if (budget && away.length && !names.length) this.allowTask(budget, away)
     if (away.length && !names.length) return this.relay(from, away, text, images, awayExtra)
     const targets = names.length ? this.recipients(names, from) : [this.route(text, from, ch)]
     if (!targets[0]) throw new Error('no agents to send to')
@@ -4160,6 +4166,7 @@ export class Hub extends EventEmitter {
       throw new Error(`@${call.from} is waiting for your answer to "${gist(call.text, 80)}". Don't hand it back: put what you'd send it in your answer. Your final message goes back to @${call.from} by itself.${targets.length > 1 ? ' (nothing was sent)' : ''}`)
     }
 
+    if (budget) this.allowTask(budget, [...away,...targets.map((a) => a.name)])
     const held = from !== 'you' && !this.space.autopilot && !this.agents.get(from)?.system // (you asked Q: his hand-off is your request going on)
     if (ask) {
       const msg = this.post({ kind: 'msg', from, to: targets[0].name, text, ask: true, ...(images.length && { images }), ...(ch && { channel: ch }), ...carried, queued: !held, held })
@@ -5253,11 +5260,16 @@ export class Hub extends EventEmitter {
   // You add a task (a bug, a feature, a chore) in the chat or on the Tasks board. The triage agent, if you
   // picked one, makes it clear and assigns it; otherwise it goes to whoever's area it matches. With Auto-start
   // on, the owner gets it right away, in a fresh conversation. `owner` (an @name you typed) skips all that.
-  fileTask({ text, short, summary, images = [], by = 'you', kind = 'task', owner }) {
+  fileTask({ text, short, summary, images = [], by = 'you', kind = 'task', owner, policy }) {
+    const preferences = taskPolicy(policy)
     images = [].concat(images).map((p) => movedPath(p)).filter((p) => typeof p === 'string' && p.startsWith(ATTACHMENTS + path.sep))
     if (!String(text ?? '').trim() && images.length) text = attachedAs(images) === 'image' ? 'See the screenshot' : `See the attached file${images.length > 1 ? 's' : ''}`
     owner = owner ? this.taskOwner(owner, by) : null
     const t = this.tickets.add({ text, short, summary, images, by, kind: KINDS.includes(kind) ? kind : 'task', owner })
+    if (preferences) {
+      t.policy = preferences
+      this.tickets.note(t.id, by, 'Task preferences · ' + policyText(preferences))
+    }
     if (owner) {
       t.triaged = true // you said who: nothing to triage
       this.postTask(t, by, 'filed')
@@ -5266,7 +5278,7 @@ export class Hub extends EventEmitter {
     }
     const triage = this.triager()
     if (!triage) {
-      const owner = ownerFor(`${t.title} ${t.body}`, this.teammates())
+      const owner = this.routeTask(t)
       if (owner) this.tickets.edit(t.id, { owner: owner.name }, 'clique')
     }
     this.postTask(t, by, 'filed')
@@ -5294,13 +5306,49 @@ export class Hub extends EventEmitter {
     return [...here, ...(this.directory?.() ?? []).filter((a) => a.on && !a.cloneOf && !a.system).map((a) => ({ name: a.name, area: a.area, status: a.status, queue: a.queue ?? 0, nearLimit: Boolean(a.nearLimit) }))]
   }
 
+  routeTask(t) {
+    const candidates = this.teammates().filter((a) => !t.declined?.includes(this.baseOf(a.name)))
+    const route = t.policy?.route
+    const score = (a) => effortRank(this.agents.get(a.name) ?? a)
+    return ownerFor(`${t.title} ${t.body}`, candidates, { preference: (x,y) =>
+      route === 'economy' ? score(x)-score(y) : route === 'quality' ? score(y)-score(x) : 0 })
+  }
+
+  checkTaskBudget(t) {
+    if (!t.policy || t.budgetHold || t.status === 'done') return
+    const reason = budgetReason(t)
+    if (!reason) return
+    t.budgetHold = reason
+    this.tickets.note(t.id, 'clique', `Reached ${reason}. Further task assignments are paused.`)
+    for (const a of this.agents.values()) {
+      for (const m of [...a.inbox]) {
+        if (m.answers || (m.ticket ?? m.forTask) !== t.id) continue
+        a.inbox.splice(a.inbox.indexOf(m),1)
+        this.amend(m,{ queued:false, budgetPause:t.id })
+      }
+    }
+    const text = `Task #${t.id} reached ${reason}. Open task details to extend its budget.`
+    this.post({kind:'event', from:'clique', text})
+    this.emit('notice', {title:'Task budget reached', body:text, focus:'task:'+t.id})
+  }
+
+  allowTask(t, names) {
+    if (!t?.policy) return
+    if (t.budgetHold) throw new Error(`Task #${t.id} reached ${t.budgetHold}. Extend its budget in task details.`)
+    if (!t.policy.agents) return
+    const members = new Set([...(t.participants ?? []), t.fixer ?? t.owner, ...(t.contributors ?? []), ...names].filter(Boolean).map((n) => this.baseOf(n)))
+    if (members.size > t.policy.agents) throw new Error(`Task #${t.id} is limited to ${t.policy.agents} teammates. Change its budget in task details.`)
+    t.participants = [...members]
+    this.saveTicketsSoon()
+  }
+
   // A task goes to its owner in a fresh conversation with just this task in it. If the owner is still in the
   // conversation where it worked on this task, "send back" goes there, with everything it already tried.
   // quiet: no line in the chat for it (a bulk Start posts one for all of them).
   async dispatch(id, opts) {
     const { to, note, quiet } = opts ?? {} // over CLIque Link a missing argument arrives as null
     const t = this.tickets.get(id)
-    const owner = this.agentName(to || t.owner || ownerFor(`${t.title} ${t.body}`, this.teammates().filter((a) => !t.declined?.includes(this.baseOf(a.name))))?.name)
+    const owner = this.agentName(to || t.owner || this.routeTask(t)?.name)
     if (!owner) throw new Error(`who should fix #${t.id}? Pick an owner first`)
     if (!this.isOn(owner)) throw new Error(`@${owner} is turned off: turn it on to start #${t.id}, or give it to someone else`)
     const here = this.agents.get(owner)
@@ -5310,7 +5358,7 @@ export class Hub extends EventEmitter {
     const on = t.fixer === owner ? this.stillOn(owner, t.id) : null
     const again = Boolean(on)
     const ref = owner.includes('@') ? `${t.id}@${this.self}` : String(t.id)
-    const out = await this.send({ from: 'you', to: on ?? owner, text: fixPrompt(t, ref, note, again), images: again ? [] : t.images, mentions: false, fresh: !again, ticket: t.id, title: t.title, type: t.kind })
+    const out = await this.send({ from: 'you', to: on ?? owner, text: fixPrompt(t, ref, note, again) + (t.policy ? '\nTask preferences · ' + policyText(t.policy) : ''), images: again ? [] : t.images, mentions: false, fresh: !again, ticket: t.id, title: t.title, type: t.kind })
     if (owner !== t.owner) this.tickets.edit(t.id, { owner }, 'you')
     t.fixer = owner
     this.tickets.move(t.id, 'fixing', 'you', again ? `sent it back to @${owner}` : `sent it to @${owner}, in a new conversation`)
@@ -5384,6 +5432,7 @@ export class Hub extends EventEmitter {
     const on = a.taskNow === undefined ? this.taskFor(a) : a.taskNow // (unset: a turn from before a restart)
     const t = on && this.tickets.all.find((x) => x.id === on.id)
     if (!t || !addSpan(t, a.name, status === 'waiting' ? 'you' : on.kind, from, to)) return
+    this.checkTaskBudget(t)
     if (a.cloneOf) (t.time.of ??= {})[a.name] = a.cloneOf // a clone's row goes by its original's name
     this.saveTicketsSoon()
   }
@@ -5718,6 +5767,28 @@ export class Hub extends EventEmitter {
       throw new Error('Open the pull request to send feedback or merge. Its status follows the repository.')
     }
     switch (op) {
+      case 'extendBudget': {
+        if (!t.policy) throw new Error('This task has no budget.')
+        const p = t.policy
+        if (arg === 'remove') {
+          delete p.tokens
+          delete p.minutes
+          delete p.agents
+        } else {
+          if (p.tokens) p.tokens += Math.max(p.tokens, t.spent?.tokens ?? 0)
+          if (p.minutes) p.minutes += Math.max(p.minutes, Math.ceil((t.time?.spans ?? []).reduce((n,x) => x.k === 'work' ? n+x.ms : n,0)/60000))
+        }
+        delete t.budgetHold
+        if (!Object.keys(p).length) delete t.policy
+        this.tickets.note(t.id,'you',arg === 'remove' ? 'Removed task limits' : 'Extended the task budget · ' + policyText(p))
+        for (const m of this.feed.filter((m) => m.budgetPause === t.id)) {
+          const a = this.agents.get(m.to)
+          if (!a || a.off || t.status === 'done') continue
+          this.amend(m, {budgetPause:null, queued:true})
+          this.enqueue(a,m)
+        }
+        return
+      }
       case 'reviewPull': {
         this.pulls ??= new Pulls(this)
         const { picture, ...result } = await readReviewPull(this.pulls, t, arg.url, this.space.folder && expand(this.space.folder), this.space.agents.filter((a) => !a.system && a.cwd).map((a) => expand(a.cwd)))
@@ -6878,12 +6949,12 @@ export function addressees(to, text) {
 // between equally good matches.
 // agents: [{ name, area, status, queue, nearLimit }], already narrowed to the ones that can take work.
 // warm (warmRoute): a tie that's left goes to the one cheaper to wake (Hub.warmth's `wake`), when both say.
-export function bestFor(text, agents, { warm = false } = {}) {
+export function bestFor(text, agents, { warm = false, preference } = {}) {
   const score = areaScore(text)
   const free = (a) => Number((a.status === 'idle' || a.status === 'resting') && !a.queue)
   const near = (a) => Number(Boolean(a.nearLimit))
   const cheap = (x, y) => (warm && x.wake !== undefined && y.wake !== undefined ? x.wake - y.wake : 0)
-  return [...agents].sort((x, y) => score(y) - score(x) || near(x) - near(y) || free(y) - free(x) || x.queue - y.queue || cheap(x, y))[0]
+  return [...agents].sort((x, y) => score(y) - score(x) || near(x) - near(y) || preference?.(x, y) || free(y) - free(x) || x.queue - y.queue || cheap(x, y))[0]
 }
 
 // How well each agent's name and area match a piece of text: shared words, plus shared intents counted double.
@@ -6897,9 +6968,9 @@ function areaScore(text) {
 }
 
 // Who owns a bug by area: the best match, only if its area actually matches (no "whoever's free" fallback).
-export function ownerFor(text, agents) {
+export function ownerFor(text, agents, opts) {
   const score = areaScore(text)
-  const best = bestFor(text, agents)
+  const best = bestFor(text, agents, opts)
   return best && score(best) > 0 ? best : null
 }
 

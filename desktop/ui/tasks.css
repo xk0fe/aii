@@ -547,3 +547,11 @@
 .review-viewer .fxv-stage.zoomed img:active { cursor: grabbing; }
 .review-viewer img + .fx-gone { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); }
 .review-viewer [hidden] { display: none !important; }
+
+.tk-policy { font-size: 12px; border-block: 1px solid var(--line); margin: 5px 0; padding: 8px 4px; color: var(--fg2); line-height: 1.4; }
+.tk-policy summary { cursor: pointer; }
+.tk-policy label { display: flex; align-items: center; justify-content: space-between; margin-block: 6px; }
+.tk-policy input, .tk-policy select { padding: 5px; border: 1px solid var(--line); border-radius: 6px; color: var(--fg); background: var(--fill); }
+.tk-policy input { width: 100px; }
+.tk-policy small { display: block; font-size: 11px; }
+.tk-add-pop .tk-add { overflow: auto; max-height: calc(100vh - 20px); }
