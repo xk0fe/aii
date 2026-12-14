@@ -24,6 +24,7 @@ async function setup(change) {
     { name: 'checkout-flows', from: 'project', description: 'How checkout works, end to end, and where to test it.' },
     { name: 'coupon-rules', from: 'project', description: 'Stacking, expiry and rounding rules for discounts.' },
     ...skills.sort((a, b) => sources.findIndex((s) => s.id === a.from) - sources.findIndex((s) => s.id === b.from)),
+    { name: 'ranked-courses', from: 'claude', linked: '/Users/demo/.claude/skills/bundle/skills/ranked-courses', description: 'Add or remove a course from the ranked matchmaking pool and verify the change.' },
     { name: 'design:components', from: 'plugins', description: 'Use the store’s components and design tokens.' },
     { name: 'old-reports', from: 'missing', description: 'Folder missing' },
   ].map((s) => {
@@ -51,6 +52,14 @@ async function setup(change) {
       if (arg.task) return { skills: [{ name: 'brand-guide', count: 2, agents: { Iris: 2 } }, { name: 'checkout-flows', count: 1, agents: { Milo: 1 } }] }
       if (!arg.cached && window.holdCount) return new Promise(() => {})
       return { skills: [usage, { ...usage, name: 'checkout-flows', count: 41 }, { ...usage, name: 'release-notes', count: 4 }] }
+    }
+    if (op === 'open' && window.failFolder) throw Error(window.failFolder)
+    if (op === 'detail' && arg.id === 'ranked-courses') {
+      if (window.failFolder) throw Error(window.failFolder)
+      const doc = { file: 'SKILL.md', text: '# Ranked courses\n\nCheck the course list and run the matchmaking tests.' }
+      const notes = { file: 'notes.md', text: 'Notes about the pool' }
+      const other = window.failFile ? [{ file: 'missing.md', error: "This file's link points to something that no longer exists." }] : []
+      return { files: [doc, notes, ...other] }
     }
     if (op === 'detail') return { files: files(all.find((s) => s.id === arg.id)), version: '1' }
     if (op === 'pick') return '~/Staging/a11y-checks'
@@ -83,6 +92,8 @@ app.whenReady().then(async () => {
   const change = { file: 'SKILL.md', ...diffLines('Write like a friendly shop assistant.\nNo exclamation marks.\nBerry is for actions only.', 'Write like a friendly shop assistant.\nNo exclamation marks.\nBerry is for actions only. Never use it for headings.\n\nUse the neutral palette for secondary actions.') }
   try {
     for (const theme of ['dark', 'light']) {
+      // Otherwise the second theme restores Skills before its demo IPC is installed.
+      await win.webContents.session.clearStorageData({ storages: ['localstorage'] })
       nativeTheme.themeSource = theme
       if (base) {
         await win.loadFile(path.resolve(base, 'dashboard.html'))
@@ -103,10 +114,43 @@ app.whenReady().then(async () => {
       await js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'/', bubbles:true}))")
       assert.ok(await js("return document.activeElement.matches('.sp-find input')"))
       await js("document.activeElement.blur()")
+      assert.ok(await js("return !document.body.textContent.includes('Something went wrong')"))
       await shot('project', theme)
+      const linked = '.sp-row[data-id="ranked-courses"]'
+      await click(linked)
+      assert.equal(await js(`return q('.sp-desc').textContent === q('.sp-row.selected small').textContent`), true)
+      assert.ok(await js(`return q('.sp-row.selected .sp-linked') && q('.sp-origin code').title.endsWith('/ranked-courses')`))
+      const tooltip = await js("return q('[data-sp=open]').title")
+      assert.ok(tooltip.replaceAll('\\', '/').endsWith('ranked-courses/SKILL.md'))
+      await shot('linked', theme)
+      await click('[data-sp=original]')
+      assert.ok(await js("return window.eventsSeen.includes('original')"))
+      await click('[data-sp=tab][data-value=Edit]')
+      assert.ok(await js(`return !!q('[data-sp=original]') && !!q('[data-sp=open]') && !q('[data-sp=myself]') && !q('.sp-editor') && !q('.sp-dialog[open]')`))
+      await shot('linked-edit', theme)
+      await click('[data-sp=tab][data-value=Overview]')
+      await js("window.failFolder='The linked folder changed. Refresh skills.'")
+      await click('[data-sp=open]')
+      assert.ok(await js("return q('.sp-right').textContent.includes('The linked folder changed. Refresh skills.') && !q('[data-sp=open]')"))
+      await js("window.failFolder='ENOENT'")
+      await click('[data-sp=retry]')
+      assert.ok(await js("return q('.sp-desc').textContent.includes('matchmaking') && !!q('.sp-person') && !q('.sp-right').textContent.includes('ENOENT')"))
+      await js('window.failFolder=false;window.failFile=true')
+      await click('[data-sp=retry]')
+      assert.ok(await js("return q('.sp-right').textContent.includes('no longer exists')"))
+      await click('.sp-card [data-sp=read]')
+      assert.ok(await js(`return q('.sp-dialog pre').textContent.includes('Ranked courses') && q('.sp-dialog').textContent.includes("1 file couldn't be shown")`))
+      await click('.sp-dialog [data-sp=close]')
+      await click('.sp-file [data-value="notes.md"]')
+      assert.equal(await js("return q('.sp-dialog pre').textContent"), 'Notes about the pool')
+      await click('.sp-dialog [data-sp=close]')
+      await js('window.failFile=false')
+      await click('[data-sp=retry]')
+      assert.ok(await js("return !q('[data-sp=retry]') && !!q('.sp-card')"))
       await click('.sp-row[data-id="brand-guide"]')
       await shot('list', theme)
       await click('[data-sp=grid]')
+      assert.ok(await js(`return !!q('.sp-name[data-id="ranked-courses"] .sp-linked')`))
       await click('.sp-box[data-id="release-notes"]')
       assert.equal(await js("return q('.sp-bar').textContent.includes('1 change')"), true)
       assert.equal(await js("return !!q('td .sp-tick')"), true)

@@ -1,4 +1,4 @@
-/* global pageHead, clique, ICONS, esc, shortPath, avatarHTML, shownName, segmented, notify, errorLine, popMenu, store, rvFileHTML, ON_WINDOWS */
+/* global pageHead, clique, ICONS, esc, shortPath, tildePath, avatarHTML, shownName, segmented, notify, errorLine, popMenu, store, rvFileHTML, ON_WINDOWS */
 function mountSkills(root, { headIn, openTask }) {
   const button = (action, title, style = 'btn', attrs = '') => `<button class="${style}" data-sp="${action}" ${attrs}>${title}</button>`
   const more = (act) => button(act, ICONS.more, 'icon', 'aria-label="More options"')
@@ -120,7 +120,8 @@ function mountSkills(root, { headIn, openTask }) {
     const read = ++reads
     if (grid || !s) { right.innerHTML = ''; return }
     if (s.dir && !files) {
-      const next = await api('detail', { id: s.id }).catch((e) => ({ error: errorLine(e), files: [] }))
+      if (tab === 'Overview') drawDetail()
+      const next = await api('detail', { id: s.id }).catch((e) => ({ error: errorLine(e, "Couldn't open this file."), files: [] }))
       if (read !== reads || active() !== s) return
       files = next
     }
@@ -176,7 +177,7 @@ function mountSkills(root, { headIn, openTask }) {
       const title = button('fold', `${ICONS.chevron}<b>${esc(s.label)}</b><span>${esc(path)}</span>${group.length}`, 'sp-group', `aria-expanded="${open}" data-value="${s.from}"`)
       const rows = open ? group.map((item) => {
         const marked = item.id === selected && draft.size
-        const name = `<b>${esc(item.name)}${marked ? dot : ''}</b>`
+        const name = `<b>${esc(item.name)}${marked ? dot : ''}${item.linked ? '<span class="sp-linked">Linked</span>' : ''}</b>`
         const attrs = `data-id="${item.id}" title="${esc(item.dir || item.name)}"`
         if (grid) return `<tr><th scope="row">${button('select', name, 'sp-name', attrs)}</th>${data.agents.map((a) => `<td>${cell(item, a, true)}</td>`).join('')}</tr>`
         return button('select', `<span>${name}<small>${esc(item.description || 'Folder missing')}</small></span><span class="sp-summary">${summary(item)}</span>`, 'sp-row' + (item.id === selected ? ' selected' : ''), attrs)
@@ -194,19 +195,27 @@ function mountSkills(root, { headIn, openTask }) {
     bar.innerHTML = names.length ? `<span>${num(pending.size, 'change')} · ${people(names)} ${names.length === 1 ? 'picks it up' : 'pick them up'} when they’re next free</span>${button('discard', 'Discard')}${button('save', 'Save', 'btn primary')}` : ''
   }
 
-  function listing(list) {
-    return list.map((f) => `<div class="sp-file">${ICONS.doc}<span>${esc(f.file)}</span>${f.script ? '<small>runs code</small>' : ''}</div>`).join('')
+  const fileError = (message) => `<div class="sp-hint">${esc(message)} ${button('retry', 'Retry', 'link')}</div>`
+  function listing(list, readable = false) {
+    return list.map((f) => {
+      const name = readable && f.text != null ? button('read', esc(f.file), 'link', `data-value="${esc(f.file)}"`) : esc(f.file)
+      return `<div class="sp-file">${ICONS.doc}<span>${name}</span>${f.script ? '<small>runs code</small>' : ''}</div>${f.error ? fileError(f.error) : ''}`
+    }).join('')
   }
   function preview(list) {
-    const body = list.find((f) => f.file === 'SKILL.md')?.text?.replace(/^---\r?\n[\s\S]*?\r?\n---\s*/, '') ?? ''
+    const text = list.find((f) => f.file === 'SKILL.md')?.text
+    if (text == null) return ''
+    const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\s*/, '')
     return `<div class="sp-card"><small>SKILL.md</small><p>${esc(body.slice(0, 220))}${body.length > 220 ? '…' : ''}</p>${button('read', 'Read it all', 'link')}</div>`
   }
   function overview(s) {
     const agents = data.agents.map((a) => `<label class="sp-person">${face(a.name, 24)}<span><b>${who(a.name)}</b>${agent(a.name).area ? ' · ' + esc(agent(a.name).area) : ''} · ${brain(a.cli)}</span>${cell(s, a)}</label>`).join('')
+    const contents = !files ? '' : files.error ? fileError(files.error) : listing(files.files, true) + preview(files.files)
+    const count = files && !files.error ? num(files.files.length, 'file') : ''
     return `<p class="sp-desc">${esc(s.description || '')}</p><div class="sp-columns"><div>
       <h4>Who has it <small>${holders(s).length} of ${data.agents.length}</small></h4>${agents}
       <p class="sp-hint">An agent picks up a change when it’s next free, in the same conversation.</p></div>
-      <div><h4>What’s in it <small>${num(files.files.length, 'file')}</small></h4>${listing(files.files)}${preview(files.files)}</div></div>`
+      <div><h4>What’s in it <small>${count}</small></h4>${contents}</div></div>`
   }
   function usageHTML(s) {
     const u = stats(s) ?? { count: 0, agents: {}, daily: Array(30).fill(0), recent: [], previous: 0, tasks: 0 }
@@ -299,6 +308,23 @@ function mountSkills(root, { headIn, openTask }) {
     if (result?.working) timer = setTimeout(() => run(checkProposal), 1500)
   }
 
+  const finder = ON_WINDOWS ? 'Explorer' : 'Finder'
+  function linkedPath(path) {
+    const name = tildePath(path)
+    const parts = name.split(/[\\/]/)
+    const label = name.length > 46 && parts.length > 5
+      ? [...parts.slice(0, 3), '…', parts.at(-1)].join(ON_WINDOWS ? '\\' : '/') : name
+    return `<div class="sp-origin">Linked from <code title="${esc(path)}">${esc(label)}</code></div>`
+  }
+
+  function linkedActions(s, warning) {
+    if (!files || files.error) return ''
+    const file = files.files.find((f) => f.file === 'SKILL.md')
+    const title = 'Opens the original in your editor: ' + tildePath(s.linked) + (ON_WINDOWS ? '\\' : '/') + 'SKILL.md' + (warning ? '\n' + warning : '')
+    const open = file && !file.error ? button('open', 'Open SKILL.md', 'btn', `title="${esc(title)}"`) : ''
+    return `<div class="sp-origin">${open}${button('original', 'Show in ' + finder, 'link')}</div>`
+  }
+
   function drawDetail() {
     const s = active()
     if (!s || grid) return
@@ -306,17 +332,28 @@ function mountSkills(root, { headIn, openTask }) {
       right.innerHTML = `<h2>${esc(s.name)}</h2><p>This folder is missing. ${people(s.given)} can start without it.</p>${addButton} ${button('unassign', 'Take off their lists')}`
       return
     }
-    const edit = tab === 'Edit' && s.from !== 'plugins'
-    const tools = edit ? `<div class="seg">${button('myself', 'Edit myself', '')}${button('agent', 'Ask an agent', '')}</div>`
-      : button('open', 'Open SKILL.md') + button('reveal', ON_WINDOWS ? 'Show in Explorer' : 'Show in Finder') + more('options')
+    const linkedEdit = tab === 'Edit' && s.linked
+    const linkedOverview = tab === 'Overview' && s.linked
+    const incomplete = files?.error || files?.files.some((f) => f.error)
+    const edit = tab === 'Edit' && s.from !== 'plugins' && !linkedEdit && !incomplete
+    const warning = s.linked && (s.from === 'plugins' || /[\\/](plugins|packages|node_modules)[\\/]/i.test(s.linked))
+      ? 'Its plugin may overwrite changes when it updates.' : ''
+    const options = !s.linked || s.from === 'clique' ? more('options') : ''
+    const tools = linkedEdit ? `<div class="sp-origin">${ICONS.link} This skill is a link to another folder, so it can't be edited here.</div>`
+      : edit ? `<div class="seg">${button('myself', 'Edit myself', '')}${button('agent', 'Ask an agent', '')}</div>`
+      : s.linked ? linkedActions(s, warning) + options
+      : button('open', 'Open SKILL.md') + button('reveal', 'Show in ' + finder) + options
     const meta = edit ? '' : `<small title="${esc(s.dir)}">${esc(s.label)} · ${esc(shortPath(s.dir))} · changed ${stamp(s.changed)}</small>`
     const title = `<div class="sp-title"><div><h2>${esc(s.name)}</h2>${meta}</div>${tools}</div>
+      ${linkedOverview ? linkedPath(s.linked) : ''}
       <div class="sp-tabs">${tabs.map((t) => button('tab', t, tab === t ? 'on' : '', `data-value="${t}"`)).join('')}</div>`
     let body = ''
     if (tab === 'Usage') body = usageHTML(s)
-    else if (files?.error) body = esc(files.error)
-    else if (!files) body = ''
     else if (tab === 'Overview') body = overview(s)
+    else if (linkedEdit) {
+      body = files?.error ? fileError(files.error) : (warning ? `<p class="sp-hint">${warning}</p>` : '') + linkedActions(s, warning)
+    } else if (!files) body = ''
+    else if (incomplete) body = fileError(files.error || 'Some files couldn’t be read. Check Overview before editing.')
     else if (!edit) body = `<p>Duplicate to CLIque to change it. A plugin update would overwrite your edits.</p>${button('duplicate', 'Duplicate to CLIque', 'btn primary')}`
     else body = ask ? agentEdit(s) : editor()
     right.innerHTML = title + body
@@ -344,8 +381,10 @@ function mountSkills(root, { headIn, openTask }) {
       <div class="sp-line"><span></span>${choices.map((c, i) => `<button class="btn ${i === choices.length - 1 ? 'primary' : ''}" value="${c}" ${i ? '' : 'formnovalidate'}>${c}</button>`).join('')}</div></form>`)
     return new Promise((resolve) => el.addEventListener('close', () => resolve(input ? el.returnValue === choices.at(-1) && el.querySelector('input').value : el.returnValue)))
   }
-  function read(list) {
-    const el = modal(`<div class="sp-title"><h2>SKILL.md</h2>${button('close', ICONS.close, 'icon')}</div><pre>${esc(list.find((f) => f.file === 'SKILL.md')?.text ?? '')}</pre>`, 'wide')
+  function read(list, name = 'SKILL.md') {
+    const missing = list.filter((f) => f.error).length
+    const note = missing ? `<p class="sp-hint">${num(missing, 'file')} couldn't be shown.</p>` : ''
+    const el = modal(`<div class="sp-title"><h2>${esc(name)}</h2>${button('close', ICONS.close, 'icon')}</div><pre>${esc(list.find((f) => f.file === name)?.text ?? '')}</pre>${note}`, 'wide')
     el.querySelector('button').onclick = () => el.close()
   }
 
@@ -449,7 +488,7 @@ function mountSkills(root, { headIn, openTask }) {
       await detail()
     }, false)
   }
-  const needsWarning = (s) => !['clique', 'project', 'plugins'].includes(s.from) && !store.get('skills.warned.' + s.from)
+  const needsWarning = (s) => !s.linked && !['clique', 'project', 'plugins'].includes(s.from) && !store.get('skills.warned.' + s.from)
   async function switchTab(next) {
     const s = active()
     if (!s || tab === next) return
@@ -481,11 +520,21 @@ function mountSkills(root, { headIn, openTask }) {
       case 'filter': filter = value; return drawList()
       case 'save': return save()
       case 'discard': pending.clear(); drawList(); return drawDetail()
-      case 'open': case 'reveal': return api(act, { id })
+      case 'retry': return load()
+      case 'open': case 'original':
+        try { return await api(act, { id }) }
+        catch (e) {
+          if (!s.linked || active() !== s) throw e
+          files = null
+          await detail()
+          if (!files?.error) throw e
+          return
+        }
+      case 'reveal': return api(act, { id })
       case 'menu': return popMenu(b, [{ act: 'refresh', label: 'Refresh skills' }, { act: 'add', label: 'Pick a folder…' }], (item) => run(() => action(item)))
       case 'options': return popMenu(b, [
         ...(s.from !== 'clique' ? [{ act: 'duplicate', label: 'Duplicate to CLIque' }] : [
-          { act: 'move', label: 'Move to the project', disabled: !data.projects.length },
+          { act: 'move', label: 'Move to the project', disabled: !!s.linked || !data.projects.length },
           { act: 'remove', label: 'Remove', danger: true },
         ]),
       ], (item) => run(() => action(item)))
@@ -502,7 +551,7 @@ function mountSkills(root, { headIn, openTask }) {
       case 'unassign':
         for (const agent of s.given) pending.set(key(s, agent), { id, agent, on: false })
         return drawList()
-      case 'read': return read(files.files)
+      case 'read': return read(files.files, value)
       case 'task': return leave(() => openTask(value))
       case 'file': file = value; return drawDetail()
       case 'new': {

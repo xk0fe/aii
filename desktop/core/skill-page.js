@@ -4,12 +4,17 @@ import { createHash, randomUUID } from 'node:crypto'
 import { HOME } from './home.js'
 import { expand } from './sessions.js'
 import { sourceDirs, listSkills, comesWith, readSkill, removeSkill, NAME, SOURCES } from './skills.js'
-import { tree, describe, edits, verify, differences, replace, revision } from './skill-files.js'
+import { tree, overviewFiles, describe, edits, verify, differences, replace, revision } from './skill-files.js'
 
 const idOf = (dir) => createHash('sha256').update(dir).digest('hex').slice(0, 20)
 const inside = (root, dir) => dir === root || dir.startsWith(root + path.sep)
 const label = (id) => SOURCES.find((s) => s.id === id)?.label
 const special = (s) => ['project', 'plugins'].includes(s.from) || !!s.grant
+
+function linkedFolder(dir) {
+  try { return fs.lstatSync(dir).isSymbolicLink() ? fs.realpathSync(dir) : undefined }
+  catch { return undefined }
+}
 
 function children(dir) {
   try { return fs.readdirSync(dir).filter((f) => NAME.test(f)).map((f) => readSkill(path.join(dir, f))).filter(Boolean) }
@@ -64,7 +69,10 @@ export class SkillPage {
       s.id = idOf(s.dir || s.grant || s.name)
       s.auto = []
       s.given = []
-      if (s.file) s.changed = fs.statSync(s.file, { throwIfNoEntry: false })?.mtimeMs
+      if (s.file) {
+        s.changed = fs.statSync(s.file, { throwIfNoEntry: false })?.mtimeMs
+        s.linked = linkedFolder(s.dir)
+      }
       for (const { name, cli, cwd } of agents) {
         const a = h.agents.get(name)
         const owns = s.from === 'plugins' ? cli === 'claude' : comesWith(s.source ? { from: s.source } : s, cli)
@@ -80,6 +88,24 @@ export class SkillPage {
     const s = this.catalog.get(id)
     if (!s) throw new Error('Open this skill again.')
     return s
+  }
+
+  // Only resolve the installed folder for preview or an explicit external open.
+  // Never use the resolved path for imports, agent copies or writes.
+  installedDir(id) {
+    const s = this.get(id)
+    if (!s.dir) throw new Error('This folder is missing.')
+    if (s.linked !== linkedFolder(s.dir)) {
+      if (s.linked && !fs.existsSync(s.dir)) throw new Error("This file's link points to something that no longer exists.")
+      throw new Error('The linked folder changed. Refresh skills.')
+    }
+    return s.linked || s.dir
+  }
+
+  openFile(id) {
+    const file = path.join(this.installedDir(id), 'SKILL.md')
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error('SKILL.md is missing or is not a regular file.')
+    return file
   }
 
   assign(changes) {
@@ -204,7 +230,7 @@ export class SkillPage {
     if (op === 'add') return this.add(arg)
     const s = this.get(arg.id)
     const d = this.drafts.get(s.id)
-    if (op === 'detail') return describe(tree(s.dir))
+    if (op === 'detail') return overviewFiles(this.installedDir(s.id))
     if (s.from === 'plugins' || !s.dir) throw new Error('Duplicate to CLIque to change it.')
     if (op === 'ask') return this.ask(s, arg)
     if (op === 'proposal') return this.proposal(s, d)

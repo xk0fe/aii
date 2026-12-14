@@ -20,7 +20,12 @@ function size(files) {
   if (files.size > PACK_FILES_MAX || bytes > PACK_SKILL_MAX) throw new Error('A skill can have up to 300 files and 4 MB.')
 }
 
+// Only Overview may keep a partial result. Copies and edits require a complete tree.
 export function tree(dir) {
+  return readTree(dir)
+}
+
+function readTree(dir, failed) {
   if (!fs.lstatSync(dir).isDirectory()) throw new Error('Choose the original folder instead of a link.')
   const files = new Map()
   let entries = 0
@@ -31,19 +36,53 @@ export function tree(dir) {
       const file = prefix + entry.name
       valid(file)
       const p = path.join(root, entry.name)
-      if (entry.isDirectory()) walk(p, file + '/')
-      else {
-        if (!entry.isFile()) throw new Error(`${file} is a link or special file. Only regular files can be copied or edited.`)
-        const { mode, size: bytes } = fs.statSync(p)
-        if (bytes > PACK_FILE_MAX) throw new Error(`${file} is over 1 MB.`)
-        files.set(file, { data: fs.readFileSync(p), mode: mode & 0o777 })
-        size(files)
+      if (entry.isDirectory()) {
+        walk(p, file + '/')
+        continue
       }
+      if (!entry.isFile()) {
+        if (!failed) throw new Error(`${file} is a link or special file. Only regular files can be copied or edited.`)
+        const broken = entry.isSymbolicLink() && !fs.existsSync(p)
+        failed.push({ file, error: broken ? "This file's link points to something that no longer exists." : 'Links and special files can’t be previewed.' })
+        continue
+      }
+      try {
+        const { mode, size: bytes } = fs.statSync(p)
+        if (bytes > PACK_FILE_MAX) {
+          if (!failed) throw new Error(`${file} is over 1 MB.`)
+          failed.push({ file, error: 'This file is over 1 MB.' })
+          continue
+        }
+        files.set(file, { data: fs.readFileSync(p), mode: mode & 0o777 })
+      } catch (e) {
+        if (!failed) throw e
+        failed.push({ file, error: readError(e) })
+      }
+      size(files)
     }
   }
   walk(dir, '')
-  if (!files.has('SKILL.md')) throw new Error('This folder has no SKILL.md')
+  if (!files.has('SKILL.md') && !failed?.some((f) => f.file === 'SKILL.md')) throw new Error('This folder has no SKILL.md')
   return files
+}
+
+function readError(e) {
+  if (e.code === 'EACCES' || e.code === 'EPERM') return "Can't read this file: no permission."
+  return "Couldn't open this file."
+}
+
+export function overviewFiles(dir) {
+  const failed = []
+  try {
+    const result = describe(readTree(dir, failed))
+    if (failed.length) {
+      result.files.push(...failed)
+      delete result.version
+    }
+    return result
+  } catch (e) {
+    return { files: [], error: e.code ? readError(e) : e.message }
+  }
 }
 
 export function revision(files) {
