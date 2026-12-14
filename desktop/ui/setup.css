@@ -231,3 +231,34 @@ html[data-os=win] .fr-skip { right: 150px; } /* (clear of Windows' own window bu
 .su-check.no i { background: var(--needs); box-shadow: none; }
 .su-err { min-height: 18px; margin: 8px 0 0; color: var(--danger); font-size: 12px; }
 .su-err:empty { visibility: hidden; }
+
+/* Shared desktop sheets and compact first run. */
+.quick-setup { background: var(--surface); padding-block: 44px 22px; }
+.qw { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--fg); line-height: 1.45; }
+.qw { width: min(100%, 750px); margin: auto; }
+.qw header, .qw-row, .qw footer, .qw-actions, .qw-choice { display: flex; align-items: center; gap: 12px; }
+.qw header { margin-bottom: 22px; }
+.qw h1 { font-size: 23px; line-height: 1.2; letter-spacing: -.65px; margin: 0; font-weight: 620; }
+.qw h1 span, .qw h3, .qw .plain, .qw small { color: var(--fg2); }
+.qw small { display: block; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.qw .plain:hover { color: var(--fg); }
+.qw section { display: grid; grid-template-columns: minmax(90px,18%) minmax(0,1fr); padding: 14px 0; border-top: 1px solid var(--line); }
+.qw h3 { font-size: 14px; font-weight: 450; margin: 9px 0; }
+.qw b { font-weight: 550; }
+.qw-row { min-height: 40px; padding: 5px 0; }
+.qw-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.qw-row svg { width: 18px; height: 18px; color: var(--fg2); }
+.qw em { font-style: normal; color: var(--working-ink); margin-right: 5px; }
+.qw-logo { font-weight: 650; width: 21px; line-height: 21px; text-align: center; border-radius: 7px; background: var(--fill); }
+.qw-logo[data-id=claude] { color: #db805a; }
+.qw-actions, .qw footer { justify-content: space-between; flex-wrap: wrap; }
+.qw footer { padding-top: 24px; border-top: 1px solid var(--line); }
+.qw footer .err { max-width: 340px; }
+.qw .btn { min-height: 32px; font-size: 13px; }
+.qw .primary { padding: 8px 16px; }
+.qw select { background: var(--fill); border: 1px solid var(--line); border-radius: var(--r-control); padding: 6px; color: inherit; max-width: 100%; }
+.qw-projects { max-height: 220px; overflow-y: auto; }
+.qw-choice { cursor: pointer; padding-block: 6px; font-size: 13px; }
+.qw-choice input { flex: none; accent-color: var(--accent); width: 16px; height: 16px; }
+.qw-faces, .qw-fig { display: inline-flex; gap: 4px; }
+@media(max-width:560px) { .qw section { grid-template-columns: 1fr; } }

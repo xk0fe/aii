@@ -53,7 +53,7 @@ async function firstRun(width, height, work = 'software') {
   })()`)
   const settled = 1800 // past a scene's entrance: his words, then what's under them
 
-  await js("await until('[data-fr=new]'); document.querySelector('[data-fr=new]').click(); await until('.fr[data-step=hello]')")
+  await js("await until('[data-welcome-action=guided]'); document.querySelector('[data-welcome-action=guided]').click(); await until('[data-fr=new]'); document.querySelector('[data-fr=new]').click(); await until('.fr[data-step=hello]')")
   check(`${size} every kind of work is on screen`, await js(`await until('.fr[data-step=work] [data-fr-work=${work}]'); await wait(${settled}); return fits()`))
   check(`${size} the folder, its button and the link line are all on screen`, await js(`document.querySelector('[data-fr-work=${work}]').click(); await until('.fr[data-step=workspace] [data-fr=pick]'); await wait(${settled}); return fits()`))
   check(`${size} and with a folder chosen`, await js("document.querySelector('[data-fr=pick]').click(); await until('[data-fr-name]'); await wait(500); return fits()"))

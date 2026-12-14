@@ -63,7 +63,7 @@ const workspaces = mountWorkspaces({ button: $('.ws-switch'), banner: $('.ws-ban
 // A new install's first run: Q makes its first workspace and clique with you, then shows you around (ui/setup.js). After
 // that, the setup screen: Claude Code and Codex, what to install or sign in to, then the first agent.
 // (onMade: the first run made its workspace. It comes in under the stage with no slide, whose parts would show over it.)
-const setup = mountSetup({ onAdd: () => addAgent(), onWorkspace: () => workspaces.create(), onComputers: () => openComputers(), onMade: async (next) => (push ??= await ready)(next), onTour: () => startTour(), onLand: () => landed() })
+const setup = mountSetup({ onAccounts: () => accounts.open(), onPhone: () => { openComputers(); openPairing({ direct: true }) }, onAdd: () => addAgent(), onWorkspace: () => workspaces.create(), onComputers: () => openComputers(), onMade: async (next) => (push ??= await ready)(next), onTour: () => startTour(), onLand: () => landed() })
 
 // Q's tour of the app (ui/tour.js): where a first run ends, and in the ⋯ menu any time.
 const Q_LOOK = { avatar: { body: 'bean', color: 'pink', eyes: 'sparkle', mouth: 'smile', hat: 'none', cheeks: true } } // (core/system-agent.js)
@@ -808,6 +808,7 @@ function drawSettings() {
       stRow({ act: 'computers', icon: 'computers', name: 'Computers', value: away ? `${away} offline` : c.links.length ? `${c.links.length + 1} linked` : 'Just this one' }),
       stRow({ act: 'setup', icon: 'terminal', name: 'Claude Code and Codex' }),
       clique.dev && stRow({ act: 'config', icon: 'braces', name: 'Open config.json', value: 'developer' }),
+      stRow({ act: 'welcome', icon: 'mark', name: 'Quick setup' }),
     ]),
     group('Experiments', [
       stRow({icon:'mark',name:'Vibe mode',about:'A chat for each workspace. Q runs the team and the tasks.',control:toggle('vibe',state.vibe?.enabled)}),
@@ -856,6 +857,7 @@ settingsDialog.addEventListener('click', (e) => {
   if (act === 'notify') openNotify()
   if (act === 'scheduled') schedules.openList()
   if (act === 'computers') openComputers()
+  if (act === 'welcome') { settingsDialog.close(); setup.welcome() }
   if (act === 'setup') setup.open()
   if (act === 'accounts') accounts.open()
   if (act === 'permissions') clique.call('openPermissions').catch((err) => oops('Couldn’t open that', err))

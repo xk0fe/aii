@@ -31,6 +31,7 @@ import { followWindow } from './core/follow.js'
 import { Calm, morningAfter } from './core/notify.js'
 import { readNotches, hatchOn } from './core/hatch.js'
 import { Permissions, appBundle, bundleIdIn } from './core/permissions.js'
+import { createProjects } from './core/create-projects.js'
 import { Setup, withSetup, hasAgents } from './core/setup.js'
 import { keeper, awakeState } from './core/awake.js'
 import { addProvider, removeProvider, checkProvider, keepProvidersInUse } from './core/providers.js'
@@ -809,6 +810,10 @@ const actions = {
   // GLM or Ollama needs, setup('add' | 'remove', id) offers it in the model picker or stops.
   setup: async (op, id) => {
     const ops = {
+      quick: async () => {
+        const ids = await createProjects(clique.config,id)
+        return { ids, state:stateNow() }
+      },
       check: async () => {
         if (await setup.refresh()) clique.config.load() // a key set since CLIque started: providers say so
         const status = await setup.check({ again: true })
@@ -1290,6 +1295,10 @@ function wire() {
   // right now"). Anything else (a bug, a file system error) is logged with its stack too.
   ipcMain.handle('call', async (_e, name, ...args) => {
     try {
+      const desktopSetup = ['install','upgrade','import','quick','imported','scan','clear','versions','refreshModels']
+      if ((name === 'overview' || name === 'setup' && desktopSetup.includes(args[0])) && _e.sender !== dash?.webContents) {
+        throw new Error('Open the desktop dashboard to manage providers, projects or workspace activity.')
+      }
       if (!Object.hasOwn(actions, name)) {
         logLine('action', `a page asked for "${name}", which this CLIque doesn't have`)
         return { error: `${PRODUCT_NAME} can't do that right now. Quit ${PRODUCT_NAME} and open it again, then try once more.` }
