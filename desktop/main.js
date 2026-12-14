@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-generator'
 import { installThumbnails, localThumbnail } from './core/thumbnails.js'
 import { monitorPresence } from './core/presence.js'
+import { ProjectImport } from './core/project-import.js'
 import { CONFIG, ATTACHMENTS, HOME, saveFile, saveImage } from './core/hub.js'
 import { Clique, CACHE } from './core/clique.js'
 import { inVibe, setVibe, vibeState, vibeAction } from './core/vibe.js'
@@ -93,6 +94,7 @@ protocol.registerSchemesAsPrivileged([FILES_SCHEME]) // before the app is ready:
 // running from source.
 if (WINDOWS) app.setAppUserModelId(app.isPackaged ? APP_ID : process.execPath)
 loadShellEnv()
+const projects = new ProjectImport(HOME)
 
 // One CLIque at a time: opening it again (Dock, Finder, the Start menu or npm start) brings up the one that's running,
 // instead of a second copy launching the same agents.
@@ -818,6 +820,13 @@ const actions = {
       provider: () => checkProvider(id),
       add: () => addProvider(clique.config, id),
       remove: () => removeProvider(clique.config, id),
+      scan: () => projects.scan(clique.config.data),
+      clear: () => projects.clear(),
+      imported: () => clique.screen ? projects.read(clique.screen.ws) : [],
+      import: async () => {
+        const ids = await projects.create(clique.config, id)
+        return { ids, state: stateNow() }
+      },
     }
     if (!Object.hasOwn(ops, op)) throw new Error(`unknown setup action "${op}"`)
     return ops[op]()
@@ -1290,6 +1299,10 @@ function wire() {
   // right now"). Anything else (a bug, a file system error) is logged with its stack too.
   ipcMain.handle('call', async (_e, name, ...args) => {
     try {
+      const desktopSetup = ['install','upgrade','import','quick','imported','scan','clear','versions','refreshModels']
+      if ((name === 'overview' || name === 'setup' && desktopSetup.includes(args[0])) && _e.sender !== dash?.webContents) {
+        throw new Error('Open the desktop dashboard to manage providers, projects or workspace activity.')
+      }
       if (!Object.hasOwn(actions, name)) {
         logLine('action', `a page asked for "${name}", which this CLIque doesn't have`)
         return { error: `${PRODUCT_NAME} can't do that right now. Quit ${PRODUCT_NAME} and open it again, then try once more.` }

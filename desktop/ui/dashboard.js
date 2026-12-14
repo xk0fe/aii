@@ -807,6 +807,8 @@ function drawSettings() {
     group('Connections', [
       stRow({ act: 'computers', icon: 'computers', name: 'Computers', value: away ? `${away} offline` : c.links.length ? `${c.links.length + 1} linked` : 'Just this one' }),
       stRow({ act: 'setup', icon: 'terminal', name: 'Claude Code and Codex' }),
+      stRow({ act: 'projects', icon: 'folder', name: 'Find my projects' }),
+      state.workspace && stRow({ act: 'imported', icon: 'folder', name: 'Imported chats' }),
       clique.dev && stRow({ act: 'config', icon: 'braces', name: 'Open config.json', value: 'developer' }),
     ]),
     group('Experiments', [
@@ -857,6 +859,7 @@ settingsDialog.addEventListener('click', (e) => {
   if (act === 'scheduled') schedules.openList()
   if (act === 'computers') openComputers()
   if (act === 'setup') setup.open()
+  if (act === 'projects' || act === 'imported') { settingsDialog.close(); operations[act]() }
   if (act === 'accounts') accounts.open()
   if (act === 'permissions') clique.call('openPermissions').catch((err) => oops('Couldn’t open that', err))
   if (act === 'config') clique.call('config')
@@ -2160,6 +2163,7 @@ const ready = live((next) => {
   memory.render(state)
   skillPage.render(state)
   setup.render(state)
+  operations.render()
   vibe.render(state)
   drawNav()
   if (membersPop.matches(':popover-open')) drawMembers()
