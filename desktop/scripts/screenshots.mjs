@@ -4101,6 +4101,7 @@ async function dashboard(theme, view, { width = WIN_W, height = WIN_H, fixture, 
   const win = await open('dashboard.html', { theme, width, height, fixture, cache })
   // the places: chat (a channel), clique (Agents), tasks, terminals, usage; grid and focus are Terminals laid out that way
   const place = { grid: 'terminals', focus: 'terminals' }[view] ?? view
+  if (place === 'usage') await js(win, "localStorage.setItem('clique.usage.mode','Tokens')")
   const layout = view === 'focus' ? 'focus' : view === 'grid' ? 'grid' : null
   await js(win, `localStorage.setItem('clique.place', '${place}'); ${layout ? `localStorage.setItem('clique.layout', '${layout}');` : ''} localStorage.setItem('clique.target', 'auto'); localStorage.removeItem('clique.edTab'); for (const k of Object.keys(localStorage)) if (k.startsWith('clique.channel.')) localStorage.removeItem(k); ${reset.map((k) => `localStorage.removeItem('${k}');`).join(' ')}`)
   win.webContents.reload()

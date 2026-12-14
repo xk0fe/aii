@@ -40,7 +40,11 @@ function mountUsage(root, { headIn = root }) {
   const headEl = headIn.querySelector('.page-head[data-for=usage]')
   const rangeBtn = headEl.querySelector('[data-us=range]')
   const scopeSeg = headEl.querySelector('.us-scope')
-  root.innerHTML = `<i class="us-prog" aria-hidden="true"><i></i></i>
+  const modes = ['Cost', 'Tokens', 'Limits', 'Savings']
+  let mode = store.get('clique.usage.mode')
+  if (!modes.includes(mode)) mode = 'Limits'
+  let machine = '', source = '', days = 7
+  root.innerHTML = `<div class="meter-nav"><div class="meter-filters"></div><div class="meter-switch" role="group" aria-label="Usage view">${modes.map((m) => `<button data-mode="${m}">${m}</button>`).join('')}</div><button class="btn plain" data-refresh aria-label="Refresh usage" title="Refresh usage">↻</button></div><i class="us-prog" aria-hidden="true"><i></i></i>
     <div class="us-scroll"><div class="us-wrap"></div></div>
     <div class="us-none empty-state hidden">${ICONS.chart}<h2 class="display">No usage yet</h2><p class="lead">When Claude Code or Codex has worked on ${esc(THIS_COMPUTER)}, in ${esc(PRODUCT_NAME)} or outside it, each day shows up here.</p></div>
     <div class="us-tip" role="tooltip"></div>`
@@ -510,8 +514,100 @@ function mountUsage(root, { headIn = root }) {
     return `From Claude Code’s and Codex’s own logs: ${parts.join('; ')}. A conversation’s workspace is written down as its agent takes a prompt; earlier ones go by the agent’s name and folder.`
   }
 
+  function switchMode(next) {
+    mode = next
+    store.set('clique.usage.mode', mode)
+    root.querySelector('.us-scroll').scrollTop = 0
+    wrap.style.minHeight = ''
+    hideTip()
+    draw()
+  }
+  const nav = root.querySelector('.meter-nav')
+  nav.addEventListener('click', (e) => {
+    const b = e.target.closest('button')
+    if (b?.dataset.mode) switchMode(b.dataset.mode)
+    if (b?.hasAttribute('data-refresh')) {
+      if (mode === 'Limits') clique.call('account','check',{}).catch((e) => oops('Couldn’t check accounts',e))
+      refresh()
+    }
+  })
+  nav.addEventListener('change', ({ target: el }) => {
+    if (el.name === 'machine') machine = el.value
+    if (el.name === 'source') source = el.value
+    if (el.name === 'days') days = Number(el.value)
+    draw()
+  })
+  wrap.addEventListener('click', (e) => {
+    if (e.target.closest('[data-savings]')) openSavers()
+    if (e.target.closest('[data-accounts]')) accounts.open()
+  })
+  const options = (name, values, current) => `<select name="${name}" aria-label="${name}">${values.map(([key, label]) => `<option value="${esc(key)}" ${key === current ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>`
+  function limits() {
+    const machines = usageByComputer(state).map((m) => m.here ? { ...m, key: "@local" } : m)
+    const names = [...new Set(machines.flatMap((m) => m.accounts.map((a) => a.provider.split('@')[0])))]
+    if (!machines.some((m) => m.key === machine)) machine = ''
+    if (!names.includes(source)) source = ''
+    const select = options('machine', [['','All computers'], ...machines.map((m) => [m.key,m.name])], machine)
+      + options('source', [['','All providers'], ...names.map((id) => [id,state.providers?.[id]?.label ?? id])], source)
+    morph(nav.firstElementChild, select)
+    const now = Date.now()
+    const content = machines.filter((m) => !machine || m.key === machine).flatMap((m) => m.accounts.map((a) => {
+      const id = a.provider.split('@')[0]
+      if (source && source !== id) return ''
+      const people = state.agents.filter((p) => p.on && (p.home ?? '') === (m.here ? '' : m.key) && (p.usage ?? p.provider) === a.provider)
+      const bars = a.windows.filter((w) => w.resetsAt > now).map((w) => {
+        const mins = Math.ceil((w.resetsAt - now) / 60000)
+        const len = w.id.startsWith('seven_day') ? 10080 : w.id === 'five_hour' ? 300 : Number(w.id.split('_')[1])
+        const duration = mins >= 1440 ? `${Math.floor(mins/1440)}d ${Math.floor(mins/60)%24}h` : mins >= 60 ? `${Math.floor(mins/60)}h ${mins%60}m` : `${mins}m`
+        const left = Math.max(0, Math.min(100, Math.round(100 - w.pct)))
+        const pace = len > 0 ? Math.min(100, Math.round(100 * mins / len)) : null
+        const desc = pace === null ? '' : `${pace}% of the period left · ${left === pace ? 'on pace' : left < pace ? 'using more than an even share' : 'below an even share'}`
+        return `<div class="meter-limit" title="${esc(desc + '\n' + usageTip(a,m.name))}">
+          <div><small>${esc(limitLong(w).replace(' limit',''))}</small><strong>${left}%</strong> left ${pace === null ? '' : Math.abs(left - pace) <= 5 ? '≈' : left < pace ? '↗' : '↘'}</div>
+          <div class="meter-track" role="img" aria-label="${esc(desc)}"><i style="width:${left}%"></i>${pace === null ? '' : `<b style="left:${pace}%"></b>`}<span>↻ ${duration}</span></div></div>`
+      }).join('')
+      if (!bars) return ''
+      return `<section class="meter-group" data-hue="${hueOf(id)}"><h3>${esc(a.label)} <small>${esc(m.name)}${m.online ? '' : ' · offline'}</small></h3>${bars}<small>${esc(people.map((p) => shownName(p.name)).join(' · '))} ${esc(paceWarning(a))}</small></section>`
+    })).join('')
+    return (content || '<h3>No active limits reported yet</h3><p>Limits appear when a provider reports them during a conversation.</p>') +
+      '<div class="meter-caption">The line shows how much would be left at an even pace. A shared plan may appear on several computers.<button class="btn" data-accounts>Accounts</button></div>'
+  }
+  function savings() {
+    const s = state.savers
+    if (!s?.sheets || typeof saverFigure !== 'function') {
+      morph(nav.firstElementChild,'')
+      return `<section class="meter-group"><h2>Token savers</h2>
+        ${(s?.list ?? []).map((item) => `<div class="ops-row"><div>${esc(item.label)}<small>${esc(item.about)}</small></div><span>${s.on[item.id] ? 'On' : 'Off'}</span>${saverCount(item.id)}</div>`).join('')}
+        <button class="btn" data-savings>Manage token savers</button></section>`
+    }
+    morph(nav.firstElementChild, options('days', [7,30].map((d) => [d, d === 1 ? 'Today' : 'Last ' + d + ' days']), days))
+    const report = s?.sheets?.[days]
+    return `<section class="meter-group"><h2>${big(Math.round(report?.total || 0))} tokens saved</h2>
+      ${(s?.list ?? []).map((item) => {
+        const [value, label] = saverFigure(report?.rows.find((r) => r.id === item.id) ?? { state: s.on[item.id] ? 'idle' : 'off' })
+        return `<div class="ops-row"><div>${esc(item.label)}</div>${esc(value)} <small>${esc(label)}</small></div>`
+      }).join('')}<button class="btn" data-savings>Manage token savers</button></section>`
+  }
+  function costs(rows, r) {
+    const total = sum(rows)
+    const columns = ['provider', 'who', 'ws', 'model']
+    return `${filtersHTML(view)}${noticesHTML()}<div class="meter-group"><small>Estimated cost · ${esc(r.words)}</small><h2>${money(total.cost)}</h2><small>${esc(COST_NOTE)}</small></div>
+      <div class="meter-cost">${columns.map((dim) => `<section><h3>${DIMS[dim].label}</h3>${group(rows,dim).sort((a,b) => b.cost - a.cost).map((g) => `<button class="ops-row" data-f="${dim}" data-v="${esc(g.id)}"><div>${esc(thing(dim,g.id).label)}</div>${money(g.cost)}</button>`).join('')}</section>`).join('')}</div>`
+  }
   function draw() {
-    if (!shown || !data) return
+    if (!shown || !state) return
+    for (const b of nav.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode))
+    if (mode === 'Limits' || mode === 'Savings') {
+      root.querySelector('.us-prog').classList.remove('on')
+      headEl.querySelector('.ph-sub').classList.remove('hidden')
+      headEl.querySelector('.ph-sub').textContent = mode === 'Limits' ? 'Remaining allowance' : 'Token savers'
+      for (const el of [scopeSeg, rangeBtn, root.querySelector('.us-none')]) el.classList.add('hidden')
+      root.querySelector('.us-scroll').classList.remove('hidden')
+      morph(wrap, mode === 'Limits' ? limits() : savings())
+      return
+    }
+    morph(nav.firstElementChild, '')
+    if (!data) return
     const today = new Date()
     const mine = data.computers.find((c) => c.here)
     const reading = mine?.reading
@@ -587,6 +683,7 @@ function mountUsage(root, { headIn = root }) {
       rowsBut: (d) => slice(d).filter((f) => f.day >= from && f.day <= to), rowsButAll: (d) => slice(d),
     }
 
+    if (mode === 'Cost') return morph(wrap, costs(rows, r))
     // ---- the tiles: the range's numbers, and how much of everything this is ----
     // (everything: what the same computers used in the range, nothing else filtered)
     const everything = sum(facts.filter((f) => f.day >= from && f.day <= to && (filters.computer === null || f.computer === filters.computer)), ['tokens']).tokens
@@ -706,7 +803,7 @@ function mountUsage(root, { headIn = root }) {
     }
     const more = e.target.closest('[data-more]')
     if (more) return void (open.has(more.dataset.more) ? open.delete(more.dataset.more) : open.add(more.dataset.more), draw())
-    const row = e.target.closest('.us-row[data-f]')
+    const row = e.target.closest('.us-row[data-f], .meter-cost [data-f]')
     if (row) return setFilter(row.dataset.f, row.dataset.v)
     const c = e.target.closest('.us-c, .us-bar-col[data-day]')
     if (!c) return
@@ -799,6 +896,7 @@ function mountUsage(root, { headIn = root }) {
       if (shown && was !== next?.workspace?.id) (hideTip(), refresh())
       draw()
     },
+    switchMode,
     setVisible(on) {
       if (on === shown) return
       shown = on
