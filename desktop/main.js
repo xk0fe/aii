@@ -31,6 +31,7 @@ import { followWindow } from './core/follow.js'
 import { Calm, morningAfter } from './core/notify.js'
 import { readNotches, hatchOn } from './core/hatch.js'
 import { Permissions, appBundle, bundleIdIn } from './core/permissions.js'
+import { createProjects } from './core/create-projects.js'
 import { Setup, withSetup, hasAgents } from './core/setup.js'
 import { ProviderManager, refreshCatalog } from './core/provider-manager.js'
 import { keeper, awakeState } from './core/awake.js'
@@ -834,6 +835,10 @@ const actions = {
   // GLM or Ollama needs, setup('add' | 'remove', id) offers it in the model picker or stops.
   setup: async (op, id) => {
     const ops = {
+      quick: async () => {
+        const ids = await createProjects(clique.config,id)
+        return { ids, state:stateNow() }
+      },
       check: async () => {
         if (await setup.refresh()) clique.config.load() // a key set since CLIque started: providers say so
         const status = await setup.check({ again: true })

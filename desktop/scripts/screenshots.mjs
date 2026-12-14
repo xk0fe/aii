@@ -895,6 +895,8 @@ const SHOTS = {
     const win = await dashboard(theme, 'chat', { width: 1100, height: 700, fixture: 'first-run', reset: ['clique.firstRun', 'clique.firstWork', 'clique.hints'] })
     await js(win, "const call = clique.call; clique.call = (a, ...rest) => (a === 'pickFolder' ? Promise.resolve('~/Projects/storefront') : call(a, ...rest))")
     const still = async (name) => (await sleep(1500), save(win, `first-run-${name}-${theme}`))
+    await until(win, '[data-welcome-action=guided]')
+    await js(win, click('[data-welcome-action=guided]'))
     await until(win, '[data-fr=new]')
     await still('meet')
     await js(win, click('[data-fr=new]'))
@@ -933,6 +935,8 @@ const SHOTS = {
         win.webContents.reload()
         await new Promise((r) => win.webContents.once('did-finish-load', r))
         await js(win, "const call = clique.call; clique.call = (a, ...rest) => (a === 'pickFolder' ? Promise.resolve('~/Projects/storefront') : call(a, ...rest))")
+        await until(win, '[data-welcome-action=guided]')
+        await js(win, click('[data-welcome-action=guided]'))
         await until(win, '[data-fr=new]') // the fold, then the name rising
         await sleep(700)
         let at = await glide(win, { x: 760, y: 560 }, await center(win, '[data-fr=new]'), 600)

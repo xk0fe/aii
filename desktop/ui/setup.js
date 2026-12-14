@@ -13,7 +13,7 @@ function openAddProvider() {
 
 // onMade(state): the first run made a workspace, so show it. onLand(): the first run is over and its stage has been
 // carried into the app. onTour(): a first run from before that ended with Q's tour (ui/tour.js).
-function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = () => {}, onMade = () => {}, onTour = () => {}, onLand = () => {} } = {}) {
+function mountSetup({ onAccounts, onPhone, onAdd = () => {}, onWorkspace = () => {}, onComputers = () => {}, onMade = () => {}, onTour = () => {}, onLand = () => {} } = {}) {
   const view = Object.assign(document.createElement('section'), { className: 'setup-view', hidden: true })
   view.setAttribute('aria-label', 'Set up Claude Code and Codex')
   const sheet = Object.assign(document.createElement('dialog'), { className: 'sheet su-sheet' })
@@ -103,6 +103,9 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
     const saved = store.get(KEY)
     if (saved === 'done' || saved === 'tour') return
     if (saved === 'ready') return void store.set(KEY, 'done') // (an older first run's last scene)
+    if (!saved && !next.workspace && !next.settingsBroken && typeof mountWelcome === 'function') {
+      return openWelcome()
+    }
     const at = FIRST.indexOf(saved)
     if (!next.workspace) {
       if (next.settingsBroken) return // not a new install: the screen says what's wrong
@@ -149,6 +152,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
     if (land) onLand() // the app is put on #general under the stage, before the stage is carried into it
     const after = () => {
       fr = null
+      view.classList.remove('quick-setup')
       draw() // the screen below, if there's still no workspace (Skip)
       if (how === 'tour') (toured = true), onTour()
     }
@@ -159,7 +163,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
   // The stage is carried into the app: the screen fades, and everyone on it travels to their row in the sidebar.
   // Without motion, or with nowhere to go, it's simply put away.
   function carry(done) {
-    const figs = typeof view.querySelectorAll === 'function' && !quiet() ? [...view.querySelectorAll('.fr-fig:not([hidden]):not(.out)')] : []
+    const figs = typeof view.querySelectorAll === 'function' && !quiet() ? [...view.querySelectorAll('.fr-fig:not([hidden]):not(.out), .qw-fig')] : []
     const side = document.querySelector('.side')
     const list = document.querySelector('.side .roster')?.getBoundingClientRect()
     const moves = figs.map((f) => {
@@ -340,6 +344,11 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
 
   function drawFirstRun() {
     view.hidden = false
+    if (fr.step === 'quick') {
+      view.classList.add('quick-setup')
+      under(true)
+      return welcome.draw(state)
+    }
     view.classList.add('fr-on')
     under(true)
     const s = fr.step
@@ -427,7 +436,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
   // Nothing can run an agent: neither CLI is ready here, and there's no linked computer to lend one (whose agents can
   // take a moment to show up as it connects).
   const lent = () => Boolean(state?.agents?.some((a) => a.home) || state?.computers?.links?.length)
-  const stuck = () => Boolean(status()?.checked && !status().ready && !lent())
+  const stuck = () => Boolean(status()?.checked && !status().ready && !lent() && !state?.agents?.some((a) => a.on && a.provider && !['claude', 'codex'].includes(a.provider)))
   const SHELL = ON_WINDOWS ? 'PowerShell' : 'Terminal'
 
   // ---- the screen ------------------------------------------------------------------------------------------------
@@ -523,6 +532,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
   }
 
   function draw() {
+    if (fr?.step !== 'quick') view.classList.remove('quick-setup')
     if (fr) return drawFirstRun()
     view.classList.remove('fr-on')
     under(false)
@@ -728,14 +738,40 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
     drawSheet()
   })
 
+  let welcome
+  function openWelcome() {
+    manual = false
+    fr = { step: 'quick', existing: !!state?.workspace, out: new Set() }
+    welcome = mountWelcome(view, WORK, {
+      onAccounts, onPhone, onComputers, addProvider,
+      close: () => finish('done'),
+      guided: () => { fr = null; store.set(KEY, 'title'); firstRunFrom(state); draw() },
+      start: async (arg, kind) => {
+        fr.busy = true
+        try {
+          const { ids, state: next } = await clique.call('setup', typeof operations !== 'undefined' && operations.imported ? 'import' : 'quick', arg)
+          for (const id of ids) store.set(`clique.work.${id}`, kind)
+          state = next
+          await onMade(next)
+          finish('land')
+        } finally { if (fr) fr.busy = false }
+      },
+    })
+    draw()
+  }
   setupScreen = {
+    welcome: openWelcome,
     render(next) {
       state = next
       if (!fr) firstRunFrom(next)
       if (fr) {
+        if (fr.step === 'quick' && !fr.busy && !fr.landing && next.workspace && !fr.existing) {
+          welcome.dispose()
+          return finish('land'), drawSheet()
+        }
         // its workspace came another way (a linked computer's) while it asked for one: on to the end
         if (fr.landing) return drawSheet()
-        if (next.workspace && FIRST.indexOf(fr.step) < FIRST.indexOf('clique') && store.get(KEY) !== 'clique') return finish('land'), drawSheet()
+        if (next.workspace && fr.step !== 'quick' && FIRST.indexOf(fr.step) < FIRST.indexOf('clique') && store.get(KEY) !== 'clique') return finish('land'), drawSheet()
         draw()
         return drawSheet()
       }
