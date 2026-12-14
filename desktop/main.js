@@ -807,6 +807,19 @@ async function maintainProvider(id, install) {
 
 const actions = {
   state: () => stateNow(),
+  overview: (since) => [...clique.hubs.values()].map((h) => ({
+    ws: h.ws, name: h.space.name,
+    agents: h.parked ? [] : [...h.agents.values()].filter((a) => !a.off).map((a) => ({
+      name: a.name, status: a.status, activity: a.activity, queue: a.inbox.length, since: a.since,
+      task: a.taskNow?.id, provider: h.providerOf(a)?.id, model: a.model, context: h.convos[a.name]?.context?.pct,
+      waiting: h.waitingOn(a).map((p) => p.name), files: [...h.holdsOf(a.name), ...[...h.leases].filter(([, lease]) => h.mine(lease, a.name)).map(([file]) => path.basename(file))],
+    })),
+    tasks: h.tickets.all.filter((t) => t.updated >= since || t.status === 'check' || t.stalled || t.budgetHold)
+      .sort((a,b) => b.updated - a.updated).slice(0, 100).map((t) => ({
+        id: t.id, title: t.short || t.title, status: t.status, owner: t.owner, updated: t.updated,
+        stalled: !!t.stalled, budgetHold: t.budgetHold, tokens: Object.values(t.time?.by ?? {}).reduce((n,x) => n + x.tokens, 0),
+      })),
+  })),
   setVibe: (patch) => setVibe(clique, patch),
   vibe: (ws, op, id, arg) => vibeAction(clique, ws, op, id, arg),
   // When CLIque may notify you (core/notify.js): notifications({ days, from, to }) is the schedule from the dashboard's
