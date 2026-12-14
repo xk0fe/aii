@@ -1512,15 +1512,15 @@ $('[data-layout]').addEventListener('click', (e) => {
   if (b?.dataset.layout) setLayout(b.dataset.layout)
 })
 // ⌘1 the channel, ⌘2 Team, ⌘3 Tasks, ⌘4 Terminals, ⌘5 Usage; ⌘F searches the messages in a channel and a conversation (elsewhere it
-// finds an agent), ⌘K finds an agent, ⌘N makes one (Ctrl on Windows, where Ctrl+F and Ctrl+N typed in a terminal are
+// finds an agent), ⌘K opens commands, ⌘N makes one (Ctrl on Windows, where Ctrl+F and Ctrl+N typed in a terminal are
 // the agent's: windowsTerminalKey)
 const KEYS = { 1: 'chat', 2: 'clique', 3: 'tasks', 4: 'terminals', 5: 'usage', 6: 'memory', 7: 'skills' }
 document.addEventListener('keydown', (e) => {
-  if (!commandKey(e)) return
+  if (!commandKey(e) || setup.firstRun()) return
   if (document.querySelector('.ed-layer.open, dialog[open]')) return // the agent's sheet or a dialog is in front
   if (KEYS[e.key] && !e.altKey && !e.shiftKey) return void (e.preventDefault(), goPlace(KEYS[e.key]))
   if (e.key === 'f' && !e.shiftKey && !e.altKey) return void (e.preventDefault(), place === 'chat' || place === 'dm' ? openSearch() : place === 'tasks' ? tasks.search() : startFind())
-  if (e.key === 'k' && !e.shiftKey && !e.altKey) return void (e.preventDefault(), startFind())
+  if (e.key === 'k' && !e.shiftKey && !e.altKey) return void (e.preventDefault(), operations.palette())
   if (e.key === 'n' && !e.shiftKey && !e.altKey) return void (e.preventDefault(), addAgent())
 })
 
@@ -1761,7 +1761,7 @@ function stopFind() {
   sec.classList.remove('finding')
   drawRoster()
 }
-$('[data-act=find]').addEventListener('click', startFind)
+$('[data-act=find]').addEventListener('click', () => operations.palette())
 findBox.addEventListener('input', () => {
   find = findBox.value
   cursor = null
@@ -2160,6 +2160,7 @@ const ready = live((next) => {
   memory.render(state)
   skillPage.render(state)
   setup.render(state)
+  operations.render()
   vibe.render(state)
   drawNav()
   if (membersPop.matches(':popover-open')) drawMembers()

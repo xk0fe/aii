@@ -27,7 +27,7 @@ On Windows, ⌘ is Ctrl, and ⌥ and ⌃ are Alt: `⌥⇧Space` is Alt+Shift+Spa
 | `⌥⇧D` | Open the chat and start dictating; with the chat under the mouse, a message box where the pointer is, to talk or type into (`"voiceHotkey"`) |
 | `⌘1` to `⌘6` | Dashboard views: the chat, Team, Tasks, Terminals, Usage, Memory |
 | `⌘F` | Search the messages in a chat (elsewhere, find an agent) |
-| `⌘K` | Find an agent by name or area |
+| `⌘K` | Search commands, agents, workspaces and tasks. Use the arrow keys and Enter to open a result. |
 | `⌘N` | New agent |
 | `⌃1` to `⌃9` | Jump to a workspace; `⌃Tab` and `⌃⇧Tab` go to the next and previous |
 | `⌘S` / `Esc` | Save / close an agent's sheet |
