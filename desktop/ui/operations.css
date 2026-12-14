@@ -1,0 +1,27 @@
+.ops { font-variant-numeric: tabular-nums; font-size:14px; color:var(--fg); line-height:1.45; }
+.ops header, .ops-row { display:flex; align-items:center; gap:12px; }
+.ops .plain, .ops small { color:var(--fg2); }
+.ops small { display:block; font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
+.ops .plain:hover { color:var(--fg); }
+.ops b { font-weight:550; }
+.ops-row > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.ops .btn { min-height:32px; font-size:13px; }
+.ops button.ops-row { cursor:pointer; background:transparent; border:0; border-top:1px solid var(--line); border-radius:6px; font:inherit; padding:11px 10px; }
+.ops button.ops-row:is(:hover,.active) { background:var(--fill-hover); }
+.ops .ops-list { padding-bottom:6px; }
+dialog.ops { width: min(640px, 94vw); max-height: 84vh; overflow: auto; padding: 20px 24px; }
+.ops header { justify-content: space-between; margin-bottom: 14px; }
+.ops h2 { margin: 0; font-size: 18px; }
+.ops-row { text-align: left; width: 100%; padding: 11px 6px; border-top: 1px solid var(--line); overflow-wrap: anywhere; color: inherit; }
+button.ops-row:hover, button.ops-row.active { background: var(--fill); border-radius: 8px; }
+.ops footer { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding-top: 14px; }
+.ops code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ops .ops-list { max-height: 54vh; overflow: auto; }
+.ops > input { box-sizing: border-box; width: 100%; padding: 12px; font-size: 16px; margin-bottom: 8px; }
+.ops .ops-list code { user-select: text; font: inherit; }
+.ops footer small { margin-right: auto; }
+.ops .ops-list > small { display: block; margin-bottom: 12px; }
+
+.ops-button { flex:none; width:30px; height:30px; border-radius:8px; font-size:19px; color:var(--fg2); }
+.ops-button:hover, .ops-button.warn { background:var(--fill); color:var(--fg); }
+.ops-button[hidden] { display:none; }
