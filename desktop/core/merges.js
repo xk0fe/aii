@@ -1,4 +1,4 @@
-import { resolution } from './resolution.js'
+import { conflictFiles, resolution } from './resolution.js'
 
 const transient = /time[ d]?out|timed out|network|resolve host|connect|ECONN|ENOTFOUND|socket|EOF|HTTP (?:429|5\d\d)/i
 const approval = /review required|approv|protected branch|repository rule|changes requested/i
@@ -22,8 +22,12 @@ export function recoverMerges(book) {
       continue
     }
     if (!merging(t) && t.merge?.reason !== 'resolution') continue
-    const reason = merging(t) ? 'interrupted' : 'changed'
-    t.merge = { state: 'needs', reason, message: reasons[reason] }
+    // Starting the first access check replaces the Undo deadline before any network call.
+    const reason = !merging(t) ? 'changed' : t.merge.until ? 'undoInterrupted' : 'interrupted'
+    const message = reason === 'undoInterrupted'
+      ? `Nothing was sent to ${t.repoRef.repo.startsWith('gitlab.com/') ? 'GitLab' : 'GitHub'}. PR #${t.repoRef.number} is still open.`
+      : reasons[reason]
+    t.merge = { state: 'needs', reason, message }
     book.move(t.id, 'check', 'clique', t.merge.message)
   }
 }
@@ -93,7 +97,10 @@ export class MergeQueue {
     if (t.merge?.progress !== progress) this.publish(t, { state: 'merging', method, account, progress })
   }
 
-  schedule(job, delay) {
+  schedule(job, delay, retry = false) {
+    // Reset only after a successful poll or transition. A status read during
+    // a retry doesn't establish that the failed operation itself recovered.
+    if (!retry) job.retries = 0
     job.timer = setTimeout(() => this.run(job), delay)
     job.timer.unref()
   }
@@ -101,7 +108,8 @@ export class MergeQueue {
   fail(job, reason, message = reasons[reason], details) {
     const { t, account, method } = job
     this.finish(job)
-    t.merge = { state: 'needs', reason, message, account, method, details: details?.slice(0, 400) }
+    t.merge = { state: 'needs', reason, message, account, method, details: details?.slice(0, 400),
+      ...(reason === 'conflict' && job.conflicts?.length && { files: job.conflicts }) }
     this.hub.tickets.move(t.id, 'check', 'clique', message)
     this.hub.changed()
   }
@@ -173,7 +181,8 @@ export class MergeQueue {
         if (!diff) return this.fail(job, 'changed')
         if (diff.length) {
           this.diffs.set(t.id, { sha: p.sha, files: diff })
-          return this.fail(job, 'resolution', `${t.fixer} resolved a conflict in ${diff[0].file}. Check the fix before it merges.`)
+          const what = diff.length === 1 ? `a conflict in ${diff[0].file}` : `conflicts in ${diff.length} files`
+          return this.fail(job, 'resolution', `${t.fixer || t.owner} resolved ${what}. Check the fix before it merges.`)
         }
       }
       if (info.sha !== p.sha || t.repoRef.sha !== p.sha || t.repoRef.base !== p.base) return this.fail(job, 'changed')
@@ -198,7 +207,11 @@ export class MergeQueue {
         if (current()) this.schedule(job, 3000)
         return
       }
-      if (info.conflict) return await this.conflict(job)
+      if (info.conflict) {
+        job.conflicts = await conflictFiles(p.repo.cwd, p.sha, info.baseSha)
+        if (current()) return await this.conflict(job)
+        return
+      }
       if (info.behind && !forge.lab) {
         if (job.updated || !info.baseSha) return this.fail(job, 'changed')
         this.progress(job, 'Updating the branch…')
@@ -229,7 +242,7 @@ export class MergeQueue {
         job.retries = (job.retries ?? 0) + 1
         if (job.retries >= 3) return this.fail(job, 'network', undefined, err.message)
         this.progress(job, 'Trying again…')
-        return this.schedule(job, job.retries * 40000)
+        return this.schedule(job, job.retries * 40000, true)
       }
       if (job.resolving) return this.unresolved(job)
       const reason = approval.test(err.message) ? 'review' : /changed|HTTP 409/.test(err.message) ? 'changed' : 'rejected'
@@ -257,7 +270,9 @@ export class MergeQueue {
 
   unresolved(job) {
     const who = job.t.fixer || job.t.owner || 'the agent'
-    this.fail(job, 'conflict', `It conflicts with ${job.p.base}, and ${who} couldn’t resolve it.`)
+    const n = job.conflicts?.length
+    const where = n ? ` in ${n} file${n === 1 ? '' : 's'}` : ''
+    this.fail(job, 'conflict', `It conflicts with ${job.p.base}${where}, and ${who} couldn’t resolve it.`)
   }
 
   async conflict(job) {
@@ -272,7 +287,8 @@ export class MergeQueue {
     // Stay attached through queueing, pickup, and any permission prompts, including on a clone.
     const done = () => {
       for (const a of this.hub.agents.values()) {
-        if ([...a.inbox, ...a.expect?.msgs ?? [], ...a.serving ?? []].some((m) => m.ticket === t.id)) return
+        const queues = [a.inbox, a.expect?.msgs, a.serving, a.carry?.msgs, a.steering?.msgs]
+        if (queues.some((msgs) => msgs?.some((m) => m.ticket === t.id))) return
       }
       job.detach()
       clearTimeout(job.timer)

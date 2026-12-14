@@ -108,6 +108,8 @@
 .mg-card small, .mg-card details { color: var(--fg2); font-size: 12px; }
 .mg-card summary { cursor: pointer; }
 .mg-card > div { flex-wrap: wrap; }
+.mg-card .mg-files { display: grid; gap: 3px; }
+.mg-files code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .mg-line, .mg-row { font-size: 13px; color: var(--fg2); }
 .mg-row { padding: 9px 8px; }
 .mg-row i { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--fg2); border-radius: 50%; animation: mg-spin 1s linear infinite; }
@@ -116,10 +118,13 @@
 .pr-queue .mg-rows h5 { margin: 16px 8px 4px; }
 .mg-login { border-radius: var(--r-card); background: var(--surface); color: var(--fg); padding: 20px; border: 1px solid var(--line); }
 .mg-login::backdrop { background: #0006; }
-.mg-login h3 { margin: 0 0 16px; }
+.mg-login h3 { margin: 0 0 10px; }
+.mg-login p { color: var(--fg2); margin: 0 0 16px; font-size: 13px; }
 .mg-login button { margin-top: 16px; float: right; }
-.mg-strip .btn.primary { background: var(--surface); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); }
-.mg-strip .btn.primary:hover { background: var(--surface-2); }
+.mg-strip .btn.primary:not([data-mg=anyway]) { background: var(--surface); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); }
+.mg-strip .btn.primary:not([data-mg=anyway]):hover { background: var(--surface-2); }
+.mg-strip .btn.primary[data-mg=anyway] { background: var(--needs); color: white; }
+.mg-strip .btn.primary[data-mg=anyway]:hover { background: color-mix(in srgb, var(--needs) 88%, black); }
 .rv-row.st-done .rv-row-t small { white-space: normal; overflow-wrap: anywhere; }
 .mg-narrow { display: none; }
 @container (max-width: 860px) {

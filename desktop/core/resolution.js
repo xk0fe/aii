@@ -10,10 +10,10 @@ import { patchFile } from './repos.js'
 
 const exec = promisify(execFile)
 const oid = /^[0-9a-f]{40}$/
-export async function resolution(cwd, reviewed, base, pushed) {
-  if (![reviewed, base, pushed].every((s) => oid.test(s))) return null
-  const dir = await mkdtemp(path.join(tmpdir(), 'clique-resolution-'))
+async function withMergeRepo(cwd, read) {
+  let dir
   try {
+    dir = await mkdtemp(path.join(tmpdir(), 'clique-resolution-'))
     const opts = { cwd, timeout: 15000, maxBuffer: 4 * 1024 ** 2 }
     const objects = (await exec('git', ['rev-parse', '--path-format=absolute', '--git-path', 'objects'], opts)).stdout.trim()
     await exec('git', ['init', '--bare', '-q', dir], opts)
@@ -21,6 +21,33 @@ export async function resolution(cwd, reviewed, base, pushed) {
     opts.cwd = dir
     opts.env = { ...process.env, GIT_ALTERNATE_OBJECT_DIRECTORIES: objects, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull }
     const git = async (...args) => (await exec('git', args, opts)).stdout
+    return await read(git)
+  } catch {
+    // Missing objects, binary files and older Git versions require a new review.
+    return null
+  } finally {
+    if (dir) await rm(dir, { recursive: true, force: true })
+  }
+}
+
+// These are paths Git actually reports as unmerged, not every path the PR touched.
+export async function conflictFiles(cwd, reviewed, base) {
+  if (![reviewed, base].every((s) => oid.test(s))) return null
+  return withMergeRepo(cwd, async (git) => {
+    try {
+      await git('merge-tree', '--write-tree', '--name-only', '-z', base, reviewed)
+      return []
+    } catch (err) {
+      if (err.code !== 1) throw err
+      const [tree, ...paths] = err.stdout.split('\0\0', 1)[0].split('\0')
+      return oid.test(tree) ? paths : null
+    }
+  })
+}
+
+export async function resolution(cwd, reviewed, base, pushed) {
+  if (![reviewed, base, pushed].every((s) => oid.test(s))) return null
+  return withMergeRepo(cwd, async (git) => {
     await git('merge-base', '--is-ancestor', base, pushed)
     let tree, conflict = false
     try {
@@ -42,10 +69,5 @@ export async function resolution(cwd, reviewed, base, pushed) {
       result.push(file)
     }
     return result
-  } catch {
-    // Missing objects, binary files and older Git versions all require a new review.
-    return null
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }

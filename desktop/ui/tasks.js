@@ -171,6 +171,7 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
   const pulls = mountPulls($('.prs'), {
     state: () => state, active: () => mode === 'pulls', onSync: () => { if (shown) draw() },
     more, refresh: $('[data-pr=refresh]'), details: (id) => open(String(id), { panel: true }),
+    review: (t) => openReview(t.key),
   })
   function openPulls(t) {
     if (mode === 'pulls' && !t) return
@@ -1070,6 +1071,12 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
     workspace: () => state.workspace.id, current: () => ticket(reviewing),
     note: () => rv.querySelector('[data-rv-note]') || { value: unsent.get(inboxStamp(ticket(reviewing))) || '', focus: () => editFeedback(ticket(reviewing)) }, redraw: draw, refresh: () => pulls.sync(),
     advance,
+    review() {
+      rvView = 'receipt'
+      openParts.more = true
+      draw()
+      rv.querySelector('#rv-more')?.scrollIntoView({ block: 'start' })
+    },
   })
   let editing, pickingAgent, feedbackError, sending
   let lastOrder = []

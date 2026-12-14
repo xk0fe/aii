@@ -267,7 +267,8 @@ test('promoting one bubble tracks both deliveries and both active workers, witho
   assert.deepEqual(hub.tickets.get(task).messages, ids)
   assert.deepEqual(hub.tickets.get(task).contributors, ['ada', 'bee'])
   for (const agent of hub.agents.values()) {
-    assert.equal(agent.taskNow.id, task)
+    if (agent.system) assert.equal(agent.taskNow?.id, undefined)
+    else assert.equal(agent.taskNow.id, task)
     assert.equal(agent.inbox.length, 0)
   }
 })
@@ -447,8 +448,85 @@ test('public Send back posts the same note on the PR and to the task agent', asy
   assert.match(hub.agents.get('ada').inbox[0].text, /Cover the menu/)
 })
 
-for (const edited of [true, false]) {
-  test('conflict goes to the owner and waits for the actual turn, code changed = ' + edited, async () => {
+test('conflict waits through steering and a model-limit restart before checking the pushed head', async () => {
+  await on('refresh')
+  const t = hub.tickets.get(1)
+  t.fixer = 'ada'
+  const f = hub.pulls.items.get(pick.key).forge
+  f.status = async () => ({ ...pull, conflict: true })
+  await on('merge')
+  await runQueued()
+  const q = hub.pulls.merges
+  const job = q.jobs.get(t.id)
+  const timeout = job.timer
+  const a = hub.agents.get('ada')
+  const msg = a.inbox.shift()
+  assert.equal(msg.ticket, t.id)
+  const stillWorking = () => {
+    hub.changed()
+    assert.ok(job.timer === timeout, 'the queue must not schedule a head check during the hand-off')
+    assert.equal(t.merge.state, 'merging')
+    assert.deepEqual(writes, [])
+  }
+  a.steering = { msgs: [msg] }
+  stillWorking()
+  a.serving = a.steering.msgs
+  a.steering = null
+  a.current = msg.id
+  stillWorking()
+  hub.launch = () => { a.status = 'starting' }
+  hub.carryTurn(a)
+  assert.deepEqual(a.serving, [])
+  assert.equal(a.carry.msgs[0], msg)
+  stillWorking()
+  a.status = 'idle'
+  hub.continueTurn(a)
+  assert.equal(a.expect.msgs[0], msg)
+  stillWorking()
+  a.serving = a.expect.msgs
+  a.expect = null
+  stillWorking()
+  f.status = async () => ({ ...pull, sha: 'resolved', baseSha: 'base' })
+  q.resolution = async (cwd, head, base, pushed) => {
+    assert.deepEqual([cwd, head, base, pushed], [repo.cwd, 'abc', 'base', 'resolved'])
+    return []
+  }
+  a.serving = []
+  hub.changed()
+  assert.ok(job.timer !== timeout)
+  await runQueued()
+  assert.equal(t.status, 'done')
+  assert.deepEqual(writes, [[17, 'resolved']])
+})
+
+test('successful check polls reset the network failure count', async () => {
+  await on('refresh')
+  const f = hub.pulls.items.get(pick.key).forge
+  await on('merge', { ...pick, auto: true })
+  for (let i = 0; i < 3; i++) {
+    f.status = async () => { throw new Error('HTTP 502') }
+    await runQueued()
+    assert.equal(hub.tickets.get(1).merge.state, 'merging')
+    f.status = async () => ({ ...pull, checks: 'pending' })
+    await runQueued()
+  }
+  assert.deepEqual(writes, [])
+  f.status = async () => pull
+  await runQueued()
+  assert.deepEqual(writes, [[17, pull.sha]])
+})
+
+test('a successful status read does not mask repeated failures at the merge step', async () => {
+  await on('refresh')
+  const f = hub.pulls.items.get(pick.key).forge
+  f.merge = async () => { throw new Error('HTTP 502') }
+  await on('merge')
+  for (let i = 0; i < 3; i++) await runQueued()
+  assert.equal(hub.tickets.get(1).merge.reason, 'network')
+})
+
+for (const files of [[], [{ file: 'menu.js' }], [{ file: 'menu.js' }, { file: 'settings.js' }]]) {
+  test('conflict goes to the owner and waits for the actual turn, files changed = ' + files.length, async () => {
     await on('refresh')
     const t = hub.tickets.get(1)
     t.fixer = 'ada'
@@ -459,14 +537,14 @@ for (const edited of [true, false]) {
     const a = hub.agents.get('ada')
     assert.match(a.inbox[0].text, /#17 conflicts with main/)
     assert.equal(t.merge.state, 'merging')
-    const files = edited ? [{ file: 'menu.js' }] : []
     hub.pulls.merges.resolution = async () => files
     f.status = async () => ({ ...pull, sha: 'rebased' })
     a.inbox = []
     hub.changed()
     await runQueued()
-    if (edited) {
+    if (files.length) {
       assert.equal(t.merge.reason, 'resolution')
+      assert.match(t.merge.message, files.length === 1 ? /a conflict in menu\.js/ : /conflicts in 2 files/)
       assert.equal(t.status, 'check')
       assert.deepEqual(await on('resolution', { ticket: 1, sha: 'rebased' }), files)
       assert.deepEqual(writes, [])
@@ -478,7 +556,7 @@ for (const edited of [true, false]) {
 }
 
 test('compare the real rebased tree to Git’s merge, isolating the hand-edited resolution', async () => {
-  const { resolution } = await import('../core/resolution.js')
+  const { conflictFiles, resolution } = await import('../core/resolution.js')
   const cwd = fs.mkdtempSync(path.join(dir, 'conflict-'))
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Example', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim()
   const commit = (file, text) => {
@@ -498,6 +576,19 @@ test('compare the real rebased tree to Git’s merge, isolating the hand-edited 
   git('switch', '-q', '-c', 'resolved')
   commit('unchanged', 'reviewed')
   const head = commit('settings', 'both changes')
+  assert.deepEqual(await conflictFiles(cwd, old, base), ['settings'])
+  assert.deepEqual(await conflictFiles(cwd, ancestor, base), [])
+  requests = [{ ...pull, sha: old }]
+  await on('refresh')
+  const item = hub.pulls.items.get(pick.key)
+  item.repo = { ...repo, cwd }
+  item.forge.status = async () => ({ ...pull, sha: old, baseSha: base, conflict: true })
+  await on('merge', { ...pick, sha: old })
+  await runQueued()
+  const failure = hub.tickets.get(1).merge
+  assert.match(failure.message, /conflicts with main in 1 file,/)
+  assert.deepEqual(failure.files, ['settings'])
+  assert.deepEqual(writes, [])
   const diff = await resolution(cwd, old, base, head)
   assert.deepEqual(diff.map((f) => f.file), ['settings'])
   assert.ok(diff[0].hunks[0].lines.some(([sign, text]) => sign === '+' && text === 'both changes'))
@@ -512,6 +603,10 @@ test('restart does not replay a merge or allow unseen resolution changes', async
   hub.pulls.merges.dispose()
   const book = new Tickets(hub.tickets.file)
   book.get(2).merge = { state: 'needs', reason: 'resolution' }
+  recoverMerges(book)
+  assert.equal(book.get(1).merge.reason, 'undoInterrupted')
+  assert.match(book.get(1).merge.message, /Nothing was sent to GitHub. PR #17 is still open/)
+  book.get(1).merge = { state: 'merging', progress: 'Checking access…' }
   recoverMerges(book)
   assert.equal(book.get(1).merge.reason, 'interrupted')
   assert.equal(book.get(2).merge.reason, 'changed')

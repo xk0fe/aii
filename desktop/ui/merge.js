@@ -1,5 +1,5 @@
 // Shared decision controls for Tasks and Pull requests. The main process owns every timer
-// that can lead to a write. Renderer timers only hide the four-second acknowledgement.
+// that can lead to a write. Renderer timers only hide expired Undo buttons.
 const mergePending = (t) => t?.merge?.state === 'merging'
 const mergeHidden = (t) => mergePending(t) || t?.merge?.state === 'later'
 const mergeReceipt = (t) => `Merged · ${esc(t.merge.method)} · as ${esc(t.merge.account)} · ${esc(tookText(Math.max(0, Date.now() - t.merge.at)))} ago`
@@ -22,7 +22,15 @@ function mergeButton(r, pr = false) {
   </div>`
 }
 
-function mountMerge(root, { workspace, current, note, advance, redraw, refresh }) {
+function mergeFiles(names) {
+  if (!names?.length) return ''
+  const list = (paths) => paths.map((path) => `<code>${esc(path)}</code>`).join('')
+  const rest = names.slice(3)
+  return `<div class="mg-files">${list(names.slice(0, 3))}
+    ${rest.length ? `<details><summary>+${rest.length} more</summary>${list(rest)}</details>` : ''}</div>`
+}
+
+function mountMerge(root, { workspace, current, note, advance, redraw, refresh, review }) {
   let choice, error, busy, timer, diff
   const call = (op, t, args = {}) => {
     const r = t.repoRef
@@ -65,6 +73,7 @@ function mountMerge(root, { workspace, current, note, advance, redraw, refresh }
     const open = ['open', 'Open on ' + host]
     const actions = {
       access: ['login', 'Sign in another account', ...open],
+      undoInterrupted: ['accept', 'Accept and merge', 'review', 'Open review'],
       conflict: ['conflict', who ? 'Send back to ' + who : 'Send to agent', 'open', 'Open the conflict'],
       resolution: ['accept', 'Accept and merge', 'back', 'Send back'],
       checks: ['failures', 'Send back with the failures', 'anyway', 'Merge anyway'],
@@ -72,7 +81,7 @@ function mountMerge(root, { workspace, current, note, advance, redraw, refresh }
       changed: ['refresh', 'Refresh', ...open],
     }
     let [a, first, b, second] = actions[m.reason] ?? ['accept', 'Try again', ...open]
-    let patch = ''
+    let patch = mergeFiles(m.files)
     if (m.reason === 'resolution') {
       if (diff?.key !== identity(t)) {
         const entry = diff = { key: identity(t) }
@@ -82,10 +91,13 @@ function mountMerge(root, { workspace, current, note, advance, redraw, refresh }
           redraw()
         })
       }
-      if (diff.files) patch = diff.files.map((f, i) => rvFileHTML(f, i, true).replace('data-rv-df', 'data-resolution')).join('')
-      else [a, first] = open
+      if (diff.files) {
+        if (diff.files.length > 1) patch = mergeFiles(diff.files.map((f) => f.file))
+        patch += diff.files.map((f, i) => rvFileHTML(f, i, true).replace('data-rv-df', 'data-resolution')).join('')
+      } else [a, first] = open
     }
-    return `<section class="mg-card"><h3>Couldn't merge #${t.repoRef.number}</h3><p>${esc(m.message)}</p>
+    const title = m.reason === 'undoInterrupted' ? 'Not merged: the app closed during Undo' : `Couldn't merge #${t.repoRef.number}`
+    return `<section class="mg-card"><h3>${esc(title)}</h3><p>${esc(m.message)}</p>
       ${m.account ? `<small>${esc(t.repoRef.repo.split('/').slice(1).join('/'))} · as ${esc(m.account)}</small>` : ''}
       ${m.details ? `<details><summary>Details</summary>${esc(m.details)}</details>` : ''}
       ${patch}<div>${button(a, first, true)}${button(b, second)}</div></section>`
@@ -108,6 +120,7 @@ function mountMerge(root, { workspace, current, note, advance, redraw, refresh }
     busy = true
     try {
       if (action === 'cancel') return
+      if (action === 'review') return review(t)
       if (action === 'refresh') return refresh()
       if (action === 'open') return clique.call('openUrl', t.repoRef.url)
       if (action === 'method') {
@@ -171,7 +184,9 @@ function githubSignIn() {
   return new Promise((resolve) => {
     const sheet = document.createElement('dialog')
     sheet.className = 'mg-login'
-    sheet.innerHTML = '<h3>Sign in another GitHub account</h3><div></div><button class="btn">Cancel</button>'
+    sheet.innerHTML = `<h3>Sign in another GitHub account</h3>
+      <p><span aria-hidden="true">ⓘ</span> Signing in here also makes this account the active one for <code>gh</code> in your other terminals.</p>
+      <div></div><button class="btn">Cancel</button>`
     document.body.append(sheet)
     sheet.showModal()
     const term = new Terminal({ cols: 76, rows: 16, fontSize: 13, theme: THEME })
