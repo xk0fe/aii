@@ -33,9 +33,14 @@
 .sp-row small, .sp-title small, .sp-line small { font-size: 12px; display: block; margin-top: 3px; color: var(--fg2); }
 .sp-summary { font-size: 12px; gap: 0; max-width: 55%; }
 .sp-summary > * + * { margin-left: -4px; }
-.sp-summary small, .sp-file small { padding: 2px 6px; border-radius: 6px; margin: 0 0 0 6px; background: var(--fill); font: 11px var(--ui); color: var(--fg2); }
+.sp-linked, .sp-summary small, .sp-file small { padding: 2px 6px; border-radius: 6px; margin: 0 0 0 6px; background: var(--fill); font: 11px var(--ui); color: var(--fg2); }
 .sp-right { min-height: 0; overflow: auto; padding: 24px clamp(16px, 2.4vw, 32px) 94px; }
 .sp-title { align-items: flex-start; flex-wrap: wrap; }
+.sp-origin { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; color: var(--fg2); font-size: 12px; }
+.sp-origin svg { width: 15px; height: 15px; }
+.sp-origin code { font: 12px var(--mono, monospace); overflow-wrap: anywhere; }
+.sp-origin .link, .sp-hint .link { color: var(--sp-ink); }
+.sp-file .link { font: inherit; padding: 0; }
 .sp-title h2 { margin: 0; font-size: 22px; letter-spacing: -.5px; overflow-wrap: anywhere; }
 .sp-title > div:first-child { min-width: 150px; }
 .sp-tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin: 14px 0 16px; }

@@ -946,6 +946,11 @@ const actions = {
       const result = await dialog.showOpenDialog(dash, { title: 'Add a skill', properties: ['openDirectory'] })
       return result.filePaths[0]
     }
+    if (op === 'original') {
+      const original = page.get(arg.id).linked
+      if (original) shell.showItemInFolder(original)
+      return
+    }
     if (op === 'reveal') return shell.showItemInFolder(page.get(arg.id).file)
     if (op === 'open') {
       const error = await shell.openPath(page.get(arg.id).file)
