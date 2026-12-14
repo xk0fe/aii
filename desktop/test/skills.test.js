@@ -372,6 +372,7 @@ test('Overview reads an installed skill through a folder link without allowing e
   const { id } = skill
   const { files, version } = page.action('detail', { id })
   assert.equal(skill.linked, fs.realpathSync(dir))
+  assert.equal(page.openFile(id), path.join(skill.linked, 'SKILL.md'))
   assert.equal(files[0].text, fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8'))
   assert.equal(files[1].text, 'Notes')
   assert.throws(() => page.preview({ dir: link }), /link/)
@@ -379,8 +380,11 @@ test('Overview reads an installed skill through a folder link without allowing e
   assert.throws(() => page.action('save', { id, version, changes: [{ file: 'notes.md', text: 'Changed' }] }), /link/)
   assert.equal(fs.readFileSync(path.join(dir, 'notes.md'), 'utf8'), 'Notes')
   fs.unlinkSync(link)
+  assert.throws(() => page.action('detail', { id }), /no longer exists/)
+  assert.throws(() => page.openFile(id), /no longer exists/)
   fs.symlinkSync(make('claude', 'bundle/other', 'New target'), link, process.platform === 'win32' ? 'junction' : 'dir')
   assert.throws(() => page.action('detail', { id }), /changed/)
+  assert.throws(() => page.openFile(id), /changed/)
 })
 
 test('Overview keeps readable files when one file cannot be previewed, without giving a partial edit revision', () => {

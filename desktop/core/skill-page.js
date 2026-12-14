@@ -90,6 +90,24 @@ export class SkillPage {
     return s
   }
 
+  // Only resolve the installed folder for preview or an explicit external open.
+  // Never use the resolved path for imports, agent copies or writes.
+  installedDir(id) {
+    const s = this.get(id)
+    if (!s.dir) throw new Error('This folder is missing.')
+    if (s.linked !== linkedFolder(s.dir)) {
+      if (s.linked && !fs.existsSync(s.dir)) throw new Error("This file's link points to something that no longer exists.")
+      throw new Error('The linked folder changed. Refresh skills.')
+    }
+    return s.linked || s.dir
+  }
+
+  openFile(id) {
+    const file = path.join(this.installedDir(id), 'SKILL.md')
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error('SKILL.md is missing or is not a regular file.')
+    return file
+  }
+
   assign(changes) {
     const h = this.hub
     const pending = new Map()
@@ -212,12 +230,7 @@ export class SkillPage {
     if (op === 'add') return this.add(arg)
     const s = this.get(arg.id)
     const d = this.drafts.get(s.id)
-    if (op === 'detail' && s.dir) {
-      // Only resolve the installed folder for reading. Never follow links inside it
-      // or use the resolved path for imports, agent copies or writes.
-      if (s.linked !== linkedFolder(s.dir)) throw new Error('The linked folder changed. Refresh skills.')
-      return overviewFiles(s.linked || s.dir)
-    }
+    if (op === 'detail') return overviewFiles(this.installedDir(s.id))
     if (s.from === 'plugins' || !s.dir) throw new Error('Duplicate to CLIque to change it.')
     if (op === 'ask') return this.ask(s, arg)
     if (op === 'proposal') return this.proposal(s, d)

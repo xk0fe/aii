@@ -53,8 +53,9 @@ async function setup(change) {
       if (!arg.cached && window.holdCount) return new Promise(() => {})
       return { skills: [usage, { ...usage, name: 'checkout-flows', count: 41 }, { ...usage, name: 'release-notes', count: 4 }] }
     }
+    if (op === 'open' && window.failFolder) throw Error(window.failFolder)
     if (op === 'detail' && arg.id === 'ranked-courses') {
-      if (window.failFolder) throw Error('ENOENT')
+      if (window.failFolder) throw Error(window.failFolder)
       const doc = { file: 'SKILL.md', text: '# Ranked courses\n\nCheck the course list and run the matchmaking tests.' }
       const notes = { file: 'notes.md', text: 'Notes about the pool' }
       const other = window.failFile ? [{ file: 'missing.md', error: "This file's link points to something that no longer exists." }] : []
@@ -91,6 +92,8 @@ app.whenReady().then(async () => {
   const change = { file: 'SKILL.md', ...diffLines('Write like a friendly shop assistant.\nNo exclamation marks.\nBerry is for actions only.', 'Write like a friendly shop assistant.\nNo exclamation marks.\nBerry is for actions only. Never use it for headings.\n\nUse the neutral palette for secondary actions.') }
   try {
     for (const theme of ['dark', 'light']) {
+      // Otherwise the second theme restores Skills before its demo IPC is installed.
+      await win.webContents.session.clearStorageData({ storages: ['localstorage'] })
       nativeTheme.themeSource = theme
       if (base) {
         await win.loadFile(path.resolve(base, 'dashboard.html'))
@@ -111,21 +114,26 @@ app.whenReady().then(async () => {
       await js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'/', bubbles:true}))")
       assert.ok(await js("return document.activeElement.matches('.sp-find input')"))
       await js("document.activeElement.blur()")
+      assert.ok(await js("return !document.body.textContent.includes('Something went wrong')"))
       await shot('project', theme)
       const linked = '.sp-row[data-id="ranked-courses"]'
       await click(linked)
       assert.equal(await js(`return q('.sp-desc').textContent === q('.sp-row.selected small').textContent`), true)
       assert.ok(await js(`return q('.sp-row.selected .sp-linked') && q('.sp-origin code').title.endsWith('/ranked-courses')`))
+      const tooltip = await js("return q('[data-sp=open]').title")
+      assert.ok(tooltip.replaceAll('\\', '/').endsWith('ranked-courses/SKILL.md'))
       await shot('linked', theme)
       await click('[data-sp=original]')
       assert.ok(await js("return window.eventsSeen.includes('original')"))
       await click('[data-sp=tab][data-value=Edit]')
-      assert.ok(await js(`return !!q('[data-sp=original]') && !q('[data-sp=myself]') && !q('.sp-editor') && !q('.sp-dialog[open]')`))
+      assert.ok(await js(`return !!q('[data-sp=original]') && !!q('[data-sp=open]') && !q('[data-sp=myself]') && !q('.sp-editor') && !q('.sp-dialog[open]')`))
       await shot('linked-edit', theme)
       await click('[data-sp=tab][data-value=Overview]')
-      await click('.sp-row[data-id="checkout-flows"]')
-      await js('window.failFolder=true')
-      await click(linked)
+      await js("window.failFolder='The linked folder changed. Refresh skills.'")
+      await click('[data-sp=open]')
+      assert.ok(await js("return q('.sp-right').textContent.includes('The linked folder changed. Refresh skills.') && !q('[data-sp=open]')"))
+      await js("window.failFolder='ENOENT'")
+      await click('[data-sp=retry]')
       assert.ok(await js("return q('.sp-desc').textContent.includes('matchmaking') && !!q('.sp-person') && !q('.sp-right').textContent.includes('ENOENT')"))
       await js('window.failFolder=false;window.failFile=true')
       await click('[data-sp=retry]')

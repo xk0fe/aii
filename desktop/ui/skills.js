@@ -121,7 +121,7 @@ function mountSkills(root, { headIn, openTask }) {
     if (grid || !s) { right.innerHTML = ''; return }
     if (s.dir && !files) {
       if (tab === 'Overview') drawDetail()
-      const next = await api('detail', { id: s.id }).catch(() => ({ error: "Couldn't open this file.", files: [] }))
+      const next = await api('detail', { id: s.id }).catch((e) => ({ error: errorLine(e, "Couldn't open this file."), files: [] }))
       if (read !== reads || active() !== s) return
       files = next
     }
@@ -314,7 +314,15 @@ function mountSkills(root, { headIn, openTask }) {
     const parts = name.split(/[\\/]/)
     const label = name.length > 46 && parts.length > 5
       ? [...parts.slice(0, 3), '…', parts.at(-1)].join(ON_WINDOWS ? '\\' : '/') : name
-    return `<div class="sp-origin">Linked from <code title="${esc(path)}">${esc(label)}</code> ${button('original', 'Show in ' + finder, 'link')}</div>`
+    return `<div class="sp-origin">Linked from <code title="${esc(path)}">${esc(label)}</code></div>`
+  }
+
+  function linkedActions(s, warning) {
+    if (!files || files.error) return ''
+    const file = files.files.find((f) => f.file === 'SKILL.md')
+    const title = 'Opens the original in your editor: ' + tildePath(s.linked) + (ON_WINDOWS ? '\\' : '/') + 'SKILL.md' + (warning ? '\n' + warning : '')
+    const open = file && !file.error ? button('open', 'Open SKILL.md', 'btn', `title="${esc(title)}"`) : ''
+    return `<div class="sp-origin">${open}${button('original', 'Show in ' + finder, 'link')}</div>`
   }
 
   function drawDetail() {
@@ -328,10 +336,13 @@ function mountSkills(root, { headIn, openTask }) {
     const linkedOverview = tab === 'Overview' && s.linked
     const incomplete = files?.error || files?.files.some((f) => f.error)
     const edit = tab === 'Edit' && s.from !== 'plugins' && !linkedEdit && !incomplete
+    const warning = s.linked && (s.from === 'plugins' || /[\\/](plugins|packages|node_modules)[\\/]/i.test(s.linked))
+      ? 'Its plugin may overwrite changes when it updates.' : ''
     const options = !s.linked || s.from === 'clique' ? more('options') : ''
     const tools = linkedEdit ? `<div class="sp-origin">${ICONS.link} This skill is a link to another folder, so it can't be edited here.</div>`
       : edit ? `<div class="seg">${button('myself', 'Edit myself', '')}${button('agent', 'Ask an agent', '')}</div>`
-      : button('open', 'Open SKILL.md') + (linkedOverview ? '' : button('reveal', 'Show in ' + finder)) + options
+      : s.linked ? linkedActions(s, warning) + options
+      : button('open', 'Open SKILL.md') + button('reveal', 'Show in ' + finder) + options
     const meta = edit ? '' : `<small title="${esc(s.dir)}">${esc(s.label)} · ${esc(shortPath(s.dir))} · changed ${stamp(s.changed)}</small>`
     const title = `<div class="sp-title"><div><h2>${esc(s.name)}</h2>${meta}</div>${tools}</div>
       ${linkedOverview ? linkedPath(s.linked) : ''}
@@ -340,8 +351,7 @@ function mountSkills(root, { headIn, openTask }) {
     if (tab === 'Usage') body = usageHTML(s)
     else if (tab === 'Overview') body = overview(s)
     else if (linkedEdit) {
-      const plugin = s.from === 'plugins' || /[\\/](plugins|packages|node_modules)[\\/]/i.test(s.linked)
-      body = (plugin ? '<p class="sp-hint">Its plugin may overwrite changes when it updates.</p>' : '') + button('original', 'Show original in ' + finder)
+      body = files?.error ? fileError(files.error) : (warning ? `<p class="sp-hint">${warning}</p>` : '') + linkedActions(s, warning)
     } else if (!files) body = ''
     else if (incomplete) body = fileError(files.error || 'Some files couldn’t be read. Check Overview before editing.')
     else if (!edit) body = `<p>Duplicate to CLIque to change it. A plugin update would overwrite your edits.</p>${button('duplicate', 'Duplicate to CLIque', 'btn primary')}`
@@ -511,7 +521,16 @@ function mountSkills(root, { headIn, openTask }) {
       case 'save': return save()
       case 'discard': pending.clear(); drawList(); return drawDetail()
       case 'retry': return load()
-      case 'open': case 'reveal': case 'original': return api(act, { id })
+      case 'open': case 'original':
+        try { return await api(act, { id }) }
+        catch (e) {
+          if (!s.linked || active() !== s) throw e
+          files = null
+          await detail()
+          if (!files?.error) throw e
+          return
+        }
+      case 'reveal': return api(act, { id })
       case 'menu': return popMenu(b, [{ act: 'refresh', label: 'Refresh skills' }, { act: 'add', label: 'Pick a folder…' }], (item) => run(() => action(item)))
       case 'options': return popMenu(b, [
         ...(s.from !== 'clique' ? [{ act: 'duplicate', label: 'Duplicate to CLIque' }] : [

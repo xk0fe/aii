@@ -947,13 +947,12 @@ const actions = {
       return result.filePaths[0]
     }
     if (op === 'original') {
-      const original = page.get(arg.id).linked
-      if (original) shell.showItemInFolder(original)
+      if (page.get(arg.id).linked) shell.showItemInFolder(page.installedDir(arg.id))
       return
     }
     if (op === 'reveal') return shell.showItemInFolder(page.get(arg.id).file)
     if (op === 'open') {
-      const error = await shell.openPath(page.get(arg.id).file)
+      const error = await shell.openPath(page.openFile(arg.id))
       if (error) throw new Error(error)
       return
     }
