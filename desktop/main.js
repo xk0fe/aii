@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-generator'
 import { installThumbnails, localThumbnail } from './core/thumbnails.js'
 import { monitorPresence } from './core/presence.js'
+import { ProjectImport } from './core/project-import.js'
 import { CONFIG, ATTACHMENTS, HOME, saveFile, saveImage } from './core/hub.js'
 import { Clique, CACHE } from './core/clique.js'
 import { inVibe, setVibe, vibeState, vibeAction } from './core/vibe.js'
@@ -96,6 +97,7 @@ protocol.registerSchemesAsPrivileged([FILES_SCHEME]) // before the app is ready:
 // running from source.
 if (WINDOWS) app.setAppUserModelId(app.isPackaged ? APP_ID : process.execPath)
 loadShellEnv()
+const projects = new ProjectImport(HOME)
 
 // One CLIque at a time: opening it again (Dock, Finder, the Start menu or npm start) brings up the one that's running,
 // instead of a second copy launching the same agents.
@@ -853,6 +855,13 @@ const actions = {
       provider: () => checkProvider(id),
       add: () => addProvider(clique.config, id),
       remove: () => removeProvider(clique.config, id),
+      scan: () => projects.scan(clique.config.data),
+      clear: () => projects.clear(),
+      imported: () => clique.screen ? projects.read(clique.screen.ws) : [],
+      import: async () => {
+        const ids = await projects.create(clique.config, id)
+        return { ids, state: stateNow() }
+      },
     }
     if (!Object.hasOwn(ops, op)) throw new Error(`unknown setup action "${op}"`)
     return ops[op]()

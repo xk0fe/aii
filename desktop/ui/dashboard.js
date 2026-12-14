@@ -808,6 +808,8 @@ function drawSettings() {
       stRow({ act: 'computers', icon: 'computers', name: 'Computers', value: away ? `${away} offline` : c.links.length ? `${c.links.length + 1} linked` : 'Just this one' }),
       stRow({ act: 'updates', icon: 'terminal', name: 'Install or update providers' }),
       stRow({ act: 'setup', icon: 'terminal', name: 'Claude Code and Codex' }),
+      stRow({ act: 'projects', icon: 'folder', name: 'Find my projects' }),
+      state.workspace && stRow({ act: 'imported', icon: 'folder', name: 'Imported chats' }),
       clique.dev && stRow({ act: 'config', icon: 'braces', name: 'Open config.json', value: 'developer' }),
       stRow({ act: 'welcome', icon: 'mark', name: 'Quick setup' }),
     ]),
@@ -861,6 +863,7 @@ settingsDialog.addEventListener('click', (e) => {
   if (act === 'computers') openComputers()
   if (act === 'welcome') { settingsDialog.close(); setup.welcome() }
   if (act === 'setup') setup.open()
+  if (act === 'projects' || act === 'imported') { settingsDialog.close(); operations[act]() }
   if (act === 'accounts') accounts.open()
   if (act === 'permissions') clique.call('openPermissions').catch((err) => oops('Couldn’t open that', err))
   if (act === 'config') clique.call('config')

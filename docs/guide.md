@@ -480,6 +480,12 @@ A workspace has a memory: a short list of what every conversation there should k
 
 What an agent keeps goes into every teammate's instructions, so CLIque gives it to them as facts teammates kept, with you, an agent's own instructions and a channel's brief coming first, and with nothing in it that can pass for one of CLIque's own lines. In a workspace's folder, the list is `memory.json`; in `config.json` a workspace's `"memory"` is `"off"`, `"use"` or `"learn"`, `"cliMemory": true` keeps each CLI's own, and an agent's `"memory": "ignore"` goes without.
 
+### Import local projects
+
+Choose **Find my projects** in Settings to scan local session history. Review the selected folders and choose whether to keep recent chat excerpts. The first workspace opens immediately and the rest start parked.
+
+A bounded scan can miss older conversations. Each project can keep up to 20 recent excerpts locally. **Imported chats** lets you read them and prepare a draft. Nothing is sent until you choose to send it.
+
 ## Computers: one clique across your computers
 
 Each agent runs on one computer. Link your computers, Macs and PCs alike, and each one's workspaces show up on the other, marked as that computer's. In a workspace on both, its clique is both computers' agents: you can chat with any of them, watch and type into its terminal, edit it, and agents hand work to each other across computers. An agent on another computer shows up as **name@computer** (`rex@workstation`). To add this computer's agents to another computer's workspace, choose **Who works here** in it.
