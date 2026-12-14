@@ -144,20 +144,20 @@ const RV_NOTHING = {
 }
 
 // One file of what a task changed: its name, what came and went, and its lines when it's open.
-function rvFileHTML(f, i, open) {
+function rvFileHTML(f, i, open, viewed = null) {
   const tag = { new: 'New file', gone: 'Deleted' }[f.state] ?? ''
   const why = f.state === 'hidden' ? RV_NOTHING[f.why] : f.state === 'same' ? RV_NOTHING.same : null
   const nothing = typeof why === 'function' ? why(f) : why
   const count = f.added || f.removed ? `<span class="df-n">${f.added ? `<b class="add">+${f.added}</b>` : ''}${f.removed ? `<b class="cut">−${f.removed}</b>` : ''}</span>` : ''
   return `<details class="df-file" data-rv-df="${i}"${open ? ' open' : ''}>
-      <summary><span class="df-chev">${ICONS.chevron}</span><span class="df-name" title="${esc(f.file)}">${esc(f.file)}</span>${tag ? `<small class="df-tag">${tag}</small>` : ''}<span class="grow"></span>${count}</summary>
+      <summary><span class="df-chev">${ICONS.chevron}</span><span class="df-name" title="${esc(f.file)}">${esc(f.file)}</span>${tag ? `<small class="df-tag">${tag}</small>` : ''}<span class="grow"></span>${count}${viewed === null ? '' : `<button type="button" class="btn sm" data-round="${i}" aria-pressed="${viewed}">${viewed ? '✓ Viewed' : 'Mark viewed'}</button>`}</summary>
       ${open ? (nothing ? `<p class="rv-none df-none">${esc(nothing)}</p>` : `${f.hunks.length ? `<div class="df-body">${rvHunksHTML(f)}</div>` : ''}${f.cut ? `<p class="rv-none df-none">${f.hunks.length ? 'The rest of this file isn’t shown: it’s a long one.' : 'Not shown: this task changed more lines than fit here.'}</p>` : ''}`) : ''}
     </details>`
 }
 
 // What a task changed, line by line: each file it wrote, as it was before the task touched it against how the task
 // left it. got: null while it's being read, { error }, or { files } (core/changes.js diff); shut: the files folded away.
-function rvDiffHTML(t, x, got, { agentOf, at = null, shut = new Set() } = {}) {
+function rvDiffHTML(t, x, got, { agentOf, round, at = null, shut = new Set() } = {}) {
   const head = rvHeadHTML(t, x, { agentOf, at, view: 'diff' })
   if (!got) return `${head}<p class="rv-none df-wait">Reading what changed…</p>`
   if (got.error) return `${head}<p class="rv-none">What it changed can’t be shown: ${esc(got.error)}</p>`
@@ -170,7 +170,8 @@ function rvDiffHTML(t, x, got, { agentOf, at = null, shut = new Set() } = {}) {
   const live = t.status === 'fixing' ? ' · still under way, so as the files stand now' : ''
   return `${head}<section class="rv-sec rv-diff">
       <h5 class="section-label">${rvPlural(files.length, 'file')} <small>${rvLines([added, removed])} lines${live}</small></h5>
-      ${files.map((f, i) => rvFileHTML(f, i, !shut.has(f.file))).join('')}
+      ${round?.controls ?? ''}
+      ${files.map((f, i) => round && !round.show(i) ? '' : rvFileHTML(f, i, !shut.has(f.file), round?.seen(i))).join('')}
       ${got.more ? `<p class="rv-none">And ${rvPlural(got.more, 'more file')} changed: a task keeps ${files.length}.</p>` : ''}
     </section>`
 }
@@ -317,4 +318,55 @@ function rvBarHTML(t, x, tracked) {
   }
   if (t.status === 'done') return `<span class="rv-landed">${ICONS.check}Landed ${esc(new Date(t.updated).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</span><span class="grow"></span><button class="btn lg" data-rv="reopen">Reopen</button>`
   return '<span class="grow"></span>'
+}
+
+// Local review progress. Fingerprint the displayed patch, never keep source
+// text or comments here. Partial and unavailable patches always stay visible.
+const reviewPrints = new WeakMap()
+function reviewPrint(f) {
+  if (f.cut || f.state === 'hidden' || !f.hunks?.length) return null
+  if (!reviewPrints.has(f)) {
+    const s = JSON.stringify([f.file, f.state, f.hunks])
+    let x = 2166136261, y = 5381
+    for (let i=0; i<s.length; i++) {
+      x = Math.imul(x ^ s.charCodeAt(i),16777619)
+      y = Math.imul(y,33) ^ s.charCodeAt(i)
+    }
+    reviewPrints.set(f, [s.length,x,y].join('/'))
+  }
+  return reviewPrints.get(f)
+}
+function reviewKeyFor(ws, t) {
+  const ref = t.repoRef ?? t
+  return 'clique.review.' + JSON.stringify([ws,ref.number ? ref.repo ? ref.repo+'#'+ref.number : ref.key : [t.key,t.created]])
+}
+function reviewRound(key, files) {
+  let prefs
+  try { prefs = JSON.parse(store.get(key)) } catch {}
+  const seen = new Set(Array.isArray(prefs?.seen) ? prefs.seen : [])
+  const before = new Set(Array.isArray(prefs?.before) ? prefs.before : [])
+  const current = files.map(reviewPrint)
+  const changed = current.filter((id) => !before.has(id)).length
+  const only = before.size > 0 && !!prefs.only
+  function save(only, base = [...before]) {
+    store.set(key, JSON.stringify({ seen:[...seen].slice(-400), before:base, only }))
+  }
+  return {
+    sent: () => save(true,current.filter(Boolean)),
+    show: (i) => !only || !before.has(current[i]),
+    seen: (i) => current[i] ? seen.has(current[i]) : null,
+    click(button) {
+      if (button.dataset.round === 'all') return save(false)
+      if (button.dataset.round === 'since') return save(true)
+      const id = current[Number(button.dataset.round)]
+      if (!id) return
+      if (seen.has(id)) seen.delete(id)
+      else seen.add(id)
+      save(only)
+    },
+    controls: `<div class="round-controls">${before.size ? `<button class="btn sm" data-round="since" aria-pressed="${only}">Since feedback · ${changed}</button><button class="btn sm" data-round="all" aria-pressed="${!only}">All files · ${files.length}</button>` : ''}
+      <span>${current.filter((id) => seen.has(id)).length} of ${files.length} viewed</span>
+      ${only && !changed ? '<span>No new or changed patches in this list.</span>' : ''}
+      ${only && current.includes(null) ? '<span>Includes files without a complete diff.</span>' : ''}</div>`,
+  }
 }

@@ -299,6 +299,10 @@ clique release [thing]      give it back
 clique task decline <n> "why"   a task that isn't yours goes to the next owner by area
 ```
 
+### Reviewing changes after feedback
+
+Use **Mark viewed** on individual files. A changed patch loses its viewed mark. After sending feedback, **Since feedback** shows new or changed patches and files whose diff was incomplete. **All files** restores the full list. The desktop remembers patch fingerprints locally.
+
 ## Tasks: one conversation per task
 
 Handing an agent task after task fills one conversation with unrelated work, and long mixed-up conversations are where agents start getting things wrong. The **Tasks** board (`⌘3`) keeps adding, sorting and doing apart, and runs each task in a **fresh conversation** with just that task in it.
