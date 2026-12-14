@@ -327,8 +327,8 @@ function mountPulls(root, { state, active, onSync, details, refresh, more, revie
       if (loaded !== item) return
       if (item.tab === 'changes') {
         item.files = result.files
-        content.innerHTML = result.files.map((f, i) => rvFileHTML(f, i, i === 0)).join('') || '<p>No file changes available.</p>'
-        if (result.more) content.insertAdjacentHTML('beforeend', `<p>Open the request for ${result.more} more files.</p>`)
+        item.more = result.more
+        drawFiles(item)
       } else {
         content.innerHTML = result.map((m, i) => `<article><div class="rv-crumb"><b>@${esc(m.author)}</b> ${esc(m.file)} · ${esc(ago(m.at))}</div>${article(m, item, i)}</article>`).join('') || '<p class="rv-none">No comments yet.</p>'
         fxLoadTiles(content)
@@ -337,12 +337,26 @@ function mountPulls(root, { state, active, onSync, details, refresh, more, revie
       if (loaded === item) content.innerHTML = `<p class="rv-none">${esc(errorLine(err))}</p><button class="btn" data-pr="retry">Try again</button>`
     }
   }
+  function drawFiles(item, open = null) {
+    const round = reviewRound(reviewKeyFor(ws,item),item.files)
+    const first = item.files.findIndex((_,i) => round.show(i))
+    content.innerHTML = round.controls + (item.files.length ? item.files.map((f,i) => round.show(i)
+      ? rvFileHTML(f, i, open ? open.has(String(i)) : i === first, round.seen(i)) : '').join('') : '<p>No file changes available.</p>')
+    if (item.more) content.insertAdjacentHTML('beforeend', `<p>Open the request for ${item.more} more files.</p>`)
+  }
+  content.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-round]')
+    if (!b || loaded?.tab !== 'changes') return
+    e.preventDefault()
+    reviewRound(reviewKeyFor(ws,loaded),loaded.files).click(b)
+    drawFiles(loaded,new Set([...content.querySelectorAll('details[open]')].map((d) => d.dataset.rvDf)))
+  })
   content.addEventListener('toggle', (e) => {
     const el = e.target
     if (!el.open || !el.matches('[data-rv-df]') || el.children.length > 1 || !el.isConnected) return
     const index = Number(el.dataset.rvDf)
     const box = document.createElement('div')
-    box.innerHTML = rvFileHTML(loaded.files[index], index, true)
+    box.innerHTML = rvFileHTML(loaded.files[index], index, true, reviewRound(reviewKeyFor(ws,loaded),loaded.files).seen(index))
     el.replaceChildren(...box.firstElementChild.childNodes)
   }, true)
 
@@ -405,7 +419,14 @@ function mountPulls(root, { state, active, onSync, details, refresh, more, revie
     const mine = busy = {}
     draw()
     try {
+      let round
+      if (op === 'send' || op === 'comment') {
+        const files = loaded?.key === p.key && loaded.tab === 'changes' && Array.isArray(loaded.files) && loaded.files || (await call('changes',p).catch(() => null))?.files
+        if (mine !== busy || selection !== p.key) return
+        round = reviewRound(reviewKeyFor(ws,p),files ?? [])
+      }
       const result = await call(op, p, { ...d, ticket: $('[data-link]')?.value })
+      round?.sent()
       if (mine !== busy) return
       const here = selection === p.key && active()
       if (op === 'track') {

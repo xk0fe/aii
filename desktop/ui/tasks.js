@@ -1251,7 +1251,9 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
       const composer = editing && !remote ? inboxComposer(t, pickingAgent, state.agents, feedbackError, sending) : ''
       if (rvView === 'diff') {
         readChanges(t, x.patch)
-        morph(scroll, rvDiffHTML(t, x, rvDiff?.key === t.key ? rvDiff.got : null, { agentOf: rowAgent, shut: rvDiff?.shut }))
+        const got = rvDiff?.key === t.key ? rvDiff.got : null
+        const round = got?.files?.length ? reviewRound(reviewKeyFor(state.workspace.id,t),got.files) : null
+        morph(scroll, rvDiffHTML(t, x, got, { agentOf:rowAgent, shut:rvDiff?.shut, round }))
       } else if (t.merge?.reason === 'resolution') morph(scroll, top + card + composer)
       else morph(scroll, top + card + inboxReceipt(t, x, { agentOf: rowAgent, open: openParts, expanded, skills: skillsUsed(t), composer }))
       fxLoadTiles(scroll)
@@ -1275,7 +1277,7 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
   // The review's second view of a task. Its lines are asked for when it's opened, and again once the task has moved on
   // (an agent still at work on it changes them). A long diff starts with its later files folded.
   function readChanges(t, patch) {
-    const stamp = `${t.key}:${t.updated}:${t.status}`
+    const stamp = `${t.key}:${t.updated}:${t.status}:${t.repoRef?.sha}:${patch?.files.length}`
     if (rvDiff?.stamp === stamp) return
     const again = rvDiff?.key === t.key // the same task, further on: what's shown stays until the new lines are here
     rvDiff = { key: t.key, stamp, got: again ? rvDiff.got : null, shut: again ? rvDiff.shut : new Set() }
@@ -1307,7 +1309,11 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
   function showDiff(file = null) {
     rvView = 'diff'
     rvGoto = file
-    if (file) rvDiff?.shut.delete(file)
+    if (file) {
+      rvDiff?.shut.delete(file)
+      const t = ticket(reviewing)
+      if (t) reviewRound(reviewKeyFor(state.workspace.id,t),[]).click({dataset:{round:'all'}})
+    }
     draw()
     if (!file) rv.querySelector('.rv-scroll').scrollTop = 0
   }
@@ -1350,15 +1356,30 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
     focusFeedback()
   }
 
+  async function feedbackBaseline(ws,t) {
+    const r = t.repoRef
+    const key = reviewKeyFor(ws,t)
+    try {
+      const data = livePull(t)
+        ? await clique.call('repository',ws,'changes',{key:r.repo+'#'+r.number, sha:r.sha,base:r.base, as:r.account})
+        : await clique.call('task','changes',t.key)
+      return reviewRound(key, data?.files ?? [])
+    } catch { return reviewRound(key,[]) }
+  }
   async function deliver(ws, t, note, to) {
+    const baseline = await feedbackBaseline(ws,t)
     const current = ticket(t.key)
     if (state.workspace.id !== ws || !current || current.status !== 'check' || mergePending(current)
         || inboxStamp(current) !== inboxStamp(t)) throw new Error('The review changed. Please check it again.')
     if (!note?.trim()) throw new Error('Write feedback first.')
-    if (!livePull(t)) return clique.call('task', 'reviewFeedback', t.key, note)
+    if (!livePull(t)) {
+      await clique.call('task', 'reviewFeedback', t.key, note)
+      return baseline.sent()
+    }
     const r = t.repoRef
     const op = to ? 'send' : inboxPublic(t) ? 'publicFeedback' : 'sendBack'
-    return clique.call('repository', ws, op, { key: r.repo + '#' + r.number, sha: r.sha, base: r.base, as: r.account, note, to })
+    await clique.call('repository', ws, op, { key: r.repo + '#' + r.number, sha: r.sha, base: r.base, as: r.account, note, to })
+    baseline.sent()
   }
   async function sendFeedback(t, batch) {
     if (sending) return
@@ -1519,6 +1540,12 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
     if (skill) return onSkill?.(skill.dataset.used, skill.dataset.source)
     if (rvLink(e)) return // a link in what was asked or what came back: your browser (review.js)
     const t = reviewing ? ticket(reviewing) : null
+    const mark = e.target.closest('[data-round]')
+    if (mark && t && rvDiff?.key === t.key && rvDiff.got?.files) {
+      e.preventDefault()
+      reviewRound(reviewKeyFor(state.workspace.id,t),rvDiff.got.files).click(mark)
+      return draw()
+    }
     const toggle = e.target.closest('[data-rv-toggle]')
     if (toggle) {
       const id = toggle.dataset.rvToggle
@@ -1816,7 +1843,11 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
     }
     if (op === 'send-back') {
       const box = tp.querySelector('[data-sendback-note]')
-      await call('sendBack', t.key, box.value.trim()).catch(() => {})
+      const ws = state.workspace.id
+      const baseline = await feedbackBaseline(ws,t)
+      if (ws !== state.workspace.id || ticket(t.key)?.updated !== t.updated) return notify('The task changed. Review it again.')
+      try { await call('sendBack', t.key, box.value.trim()) } catch { return }
+      baseline.sent()
       sendingBack = false
       notify(t.fixer ? `Sent #${t.id} back to @${t.fixer}` : `#${t.id} is open again`)
       return drawPanel()
