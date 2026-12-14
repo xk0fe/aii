@@ -1,0 +1,63 @@
+/* The workspace keeps its navigation and footer in both sidebar modes. */
+.side .work-switch { display: flex; flex: none; gap: 3px; align-items: center; margin: 0 10px 7px; padding: 3px; background: var(--fill); border-radius: 10px; }
+.work-switch button, .work-list button, .work-new, .work-line {
+  font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: left;
+}
+.work-switch button { display: flex; align-items: center; justify-content: center; flex: 1; gap: 5px; min-height: 29px; font-size: 12px; font-weight: 550; color: var(--fg2); border-radius: 7px; }
+.work-switch button.icon { flex: 0 0 25px; }
+.work-switch button svg { width: 14px; height: 14px; }
+.work-switch button[aria-pressed=true] { color: var(--fg); background: var(--float); box-shadow: var(--lift); }
+.side .work-switch .need-badge { margin: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+.work-switch button:hover, .work-new:hover, .work-list button:hover, .work-line:hover { background: var(--fill); color: var(--fg); }
+:is(.work-switch, .work-list, .work-view) button:focus-visible, .work-new:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.side:not(.work-on) :is(.work-list, .work-new), .work-on :is(.chan-sec, .channels, .q-row, .dm-sec, .roster, .nav-needs) { display: none; }
+.side.work-on .side-nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; margin: 0 9px; padding: 0 0 7px; border-bottom: 1px solid var(--line); }
+.side.work-on .side-nav .nv { justify-content: center; height: 29px; padding: 0; position: relative; }
+.work-on .side-nav .nv > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.work-on .side-nav .nv-n { display: none; }
+.work-on .side-nav .nv > svg { color: var(--fg2); }
+.work-on .side-nav .nv:is(:hover,[aria-current]) > svg { color: var(--accent); }
+.work-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: transparent transparent; padding: 3px 7px 12px; }
+.work-list:is(:hover, :focus-within) { scrollbar-color: var(--track) transparent; }
+.work-list p { padding: 8px 10px; color: var(--fg2); font-size: 13px; }
+.work-list section + section { margin-top: 4px; border-top: 1px solid var(--line); padding-top: 4px; }
+.work-list [data-fold-work] { display: flex; align-items: center; width: 100%; padding: 9px; gap: 6px; font-size: 12px; font-weight: 600; color: var(--fg2); border-radius: 7px; }
+.work-list [data-fold-work] span { color: var(--fg3); font-variant-numeric: tabular-nums; }
+.work-list [data-fold-work] svg { margin-left: auto; height: 13px; width: 13px; }
+.work-list [aria-expanded=true] svg { transform: rotate(90deg); }
+.work-list .work-row { width: 100%; display: grid; gap: 3px; padding: 9px 10px 10px; border-radius: 10px; }
+.work-list .work-row[aria-current=true] { background: var(--row-on); box-shadow: var(--lift); }
+.work-row strong, .work-row small, .work-card .tc-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-row strong { font-size: 13px; font-weight: 550; line-height: 18px; }
+.work-row small, .work-row time { color: var(--fg2); font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; }
+.work-row > span { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.work-status { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; line-height: 16px; font-weight: 600; color: var(--fg2); }
+.work-status::before { content: ""; width: 7px; height: 7px; box-sizing: border-box; border-radius: 50%; border: 1px solid currentColor; }
+.work-status[data-group=attention] { color: var(--needs-ink); }
+.work-status[data-group=attention]::before { background: currentColor; }
+.work-status[data-group=working] { color: var(--working-ink); }
+.work-status[data-group=working]::before { border: 1.5px solid; border-top-color: transparent; width: 10px; height: 10px; }
+@media (prefers-reduced-motion: no-preference) { .work-status[data-group=working]::before { animation: work-turn 1.4s linear infinite; } }
+@keyframes work-turn { to { transform: rotate(360deg); } }
+.work-status[data-group=reviewed]::before { width: 10px; height: 6px; margin-top: -3px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; border-radius: 0; transform: rotate(-45deg); }
+.side .work-new { margin: 4px 8px 7px; color: var(--fg2); font-size: 13px; font-weight: 550; border-radius: 8px; padding: 8px 10px; }
+.work-view { position: absolute; inset: 0; overflow: auto; padding: 0 var(--gx, 24px) 32px; user-select: text; }
+.work-view article { width: min(100%, 690px); margin: 28px auto; overflow-wrap: anywhere; }
+.work-view h1 { font-size: clamp(22px, 2.3vw, 29px); line-height: 1.2; font-weight: 650; letter-spacing: -.035em; margin: 10px 0 14px; text-wrap: balance; }
+.work-meta, .work-by { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg2); }
+.work-meta .work-status { font-size: 13px; }
+.work-by .faces { display: flex; }
+.work-by .av + .av { margin-left: -4px; }
+.work-view section { margin-top: 26px; }
+.work-view h2 { display: flex; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 600; margin: 0 0 10px; }
+.work-view h2 span { color: var(--fg3); font-weight: 500; }
+.work-view h2 button { margin-left: auto; font-size: 13px; font-weight: 500; }
+.work-view p { white-space: pre-wrap; font-size: 15px; line-height: 1.5; margin: 0; }
+.work-view .work-summary { border-radius: 13px; border: 1px solid var(--line); background: var(--surface-2); padding: 17px 19px; }
+.work-summary h2 { margin-bottom: 6px; color: var(--fg2); }
+.work-actions { margin: 16px 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.work-view .work-line { display: grid; width: 100%; gap: 5px; border-top: 1px solid var(--line); padding: 13px 8px; }
+.work-line > span:first-child { display: flex; align-items: center; gap: 8px; color: var(--fg2); font-size: 12px; }
+.work-line b { font-weight: 600; color: var(--fg); }
+.work-line svg { margin-left: auto; height: 14px; width: 14px; flex: none; }
+.work-line > span:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.5; color: var(--fg2); }

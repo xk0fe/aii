@@ -721,7 +721,7 @@ const SHOTS = {
       const win = await dashboard(theme, 'chat', { width: 1180, height: 900, fixture: 'threads' })
       await js(win, REACT_SETUP(mode))
       await sleep(900)
-      await js(win, click('.thread-card[data-thread="y0"]'))
+      await js(win, "openThread('y0')")
       await sleep(700)
       const rows = await js(win, "return { channel: document.querySelectorAll('.feed .feed-list:not(.typing-list) > .item, .feed .feed-list:not(.typing-list) > .thread-card').length, thread: document.querySelectorAll('.thread-list .thread-row').length }")
       console.log(`reactions (${mode}): ${rows.channel} rows in the channel, ${rows.thread} in the thread`)
