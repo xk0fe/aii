@@ -1408,11 +1408,11 @@ function dayLabel(ts, now = Date.now()) {
   return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date(now).getFullYear() && { year: 'numeric' }) })
 }
 
-const feedView = (feed, agents, open, limit, drafts = new Map(), { reads, divider, only, here, queued = false, face = 28, rows = false, channels = [], channel = null, threads = false, threadSeen } = {}) => {
+const feedView = (feed, agents, open, limit, drafts = new Map(), { reads, divider, only, here, queued = false, face = 28, rows = false, channels = [], channel = null, threads = false, threadSeen, work } = {}) => {
   const merged = mergeSends(feed)
   const visible = merged.shown.filter((e) => !e.answers)
   const picked = only ? visible.filter(only) : visible
-  const shown = sameEvents(threads ? withThreadCards(picked, feed, merged.as, agents, threadSeen) : picked)
+  const shown = sameEvents(threads ? withThreadCards(picked, feed, merged.as, agents, threadSeen, work) : picked)
   const as = merged.as
   // the last `limit` entries, plus questions still waiting for you from before them
   const items = [...shown.slice(0, -limit).filter((e) => e.kind === 'ask' && !e.answer), ...shown.slice(-limit)]
@@ -1437,7 +1437,7 @@ const feedView = (feed, agents, open, limit, drafts = new Map(), { reads, divide
 // had it open (the time of its newest line: it has news once there's a newer one); undefined if you never have.
 const threadKey = (id, as) => as[id]?.id ?? id
 const busyOn = (a) => a.status === 'working' || a.status === 'waiting'
-function withThreadCards(list, feed, as, agents, threadSeen) {
+function withThreadCards(list, feed, as, agents, threadSeen, work) {
   const lines = new Map()
   for (const e of feed) {
     if (!e.thread || e.answers) continue
@@ -1453,8 +1453,9 @@ function withThreadCards(list, feed, as, agents, threadSeen) {
       continue
     }
     const key = threadKey(e.thread, as)
-    if (done.has(key)) continue
-    done.add(key)
+    const item = work?.forThread(e.thread)
+    if (done.has(item ?? key)) continue
+    done.add(item ?? key)
     const all = lines.get(key) ?? [e]
     const onlyIn = all.filter(inThread)
     const hidden = onlyIn.filter((x) => !x.echo).length ? onlyIn.filter((x) => !x.echo) : onlyIn
@@ -1469,7 +1470,8 @@ function withThreadCards(list, feed, as, agents, threadSeen) {
       kind: 'thread', id: `t-${key}`, thread: key, from: opener, ts: e.ts, channel: e.channel, opener, others: people.filter((n) => n !== opener), n: hidden.length,
       span: (all.at(-1)?.ts ?? e.ts) - e.ts, asking: asking?.from, working: working.length > 0, latest,
       fresh: had !== undefined && (latest?.ts ?? 0) > had,
-      sig: `${hidden.length}|${asking?.id ?? ''}|${working.map((a) => a.name)}|${latest?.id ?? ''}|${had ?? ''}`,
+      work: item,
+      sig: `${item ? JSON.stringify([item.key, item.title, item.group, item.label, item.lines.length]) : ''}|${hidden.length}|${asking?.id ?? ''}|${working.map((a) => a.name)}|${latest?.id ?? ''}|${had ?? ''}`,
     })
   }
   return out
@@ -1478,6 +1480,14 @@ function withThreadCards(list, feed, as, agents, threadSeen) {
 function threadCard(t, ctx) {
   const agent = (n) => ctx.byName[n] ?? cloneGhost(n, ctx.byName) ?? { name: n }
   const say = (n) => esc(agent(n).seed ?? displayName(agent(n)))
+  if (t.work) {
+    const { title, key, group, label, people, lines } = t.work
+    return `<button type="button" class="thread-card work-card" id="m-${esc(t.id)}" data-open-work="${esc(key)}">
+      <span class="tc-faces">${faceStack(people.map(agent), 4)}</span>
+      <span class="tc-text"><b class="tc-title">${esc(title)}</b>
+      <span class="tc-sub"><span class="work-status" data-group="${group}">${esc(label)}</span> · ${esc(plural(lines.length, 'message'))}</span></span>
+      <span class="tc-chev">${ICONS.chevron}</span></button>`
+  }
   const title = t.others.length ? `<b>${say(t.opener)}</b> opened a thread with <b>${esc(nameList(t.others.map((n) => agent(n).seed ?? displayName(agent(n)))))}</b>` : `<b>${say(t.opener)}</b>'s thread`
   const sub = t.asking
     ? `<span class="tc-asks">${say(familyOf(t.asking))} is asking you something</span>`
@@ -2472,7 +2482,7 @@ function markWords(root, words) {
 // onFound: a search result was clicked, so the search is over and the chat shows that message where it was.
 // welcome(): what everyone's chat shows while it has no messages at all (the dashboard's first steps), or nothing.
 // onChannel(id): a jump to a message in another channel (the dashboard opens that channel).
-function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLeave, onChannel, onReply, onThread, onTicket = (key) => clique.call('dashboard', `task:${key}`), onFound, welcome, limit = 200, inline = false, face = 28, headSays = false } = {}) {
+function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLeave, onChannel, onReply, onThread, onTicket = (key) => clique.call('dashboard', `task:${key}`), onFound, welcome, work, limit = 200, inline = false, face = 28, headSays = false } = {}) {
   const open = new Set()
   const seen = new Set()
   const reacted = new Set() // `${id}|${by}|${emoji}`: the reactions already drawn, so only a new one pops
@@ -2708,6 +2718,8 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
       typingAll = fold.dataset.typing === 'all'
       return last && api.render(last)
     }
+    const request = ev.target.closest('[data-open-work]')
+    if (request && work) return work.open(request.dataset.openWork)
     const thread = ev.target.closest('[data-thread]')
     if (thread && onThread) return onThread(thread.dataset.thread)
     const to = ev.target.closest('[data-jump]')
@@ -3021,7 +3033,7 @@ function mountFeed(el, { onAgent, onTerminal = onAgent, onConvo = onAgent, onLea
       // in a channel, threads are a card each. A conversation with one agent shows all of its lines, and a search finds any.
       const threads = !convo && !words.length
       const readTo = threads ? threadReads.all(workspace) : null
-      const view = feedView(feed, agents, open, limit, drafts, { reads, divider: words.length ? null : divider, only: only(), here: talkingTo, queued: !inline, face, rows: inline, channels, channel: convo ? null : channel, threads, threadSeen: (id) => readTo?.[id] })
+      const view = feedView(feed, agents, open, limit, drafts, { reads, divider: words.length ? null : divider, only: only(), here: talkingTo, queued: !inline, face, rows: inline, channels, channel: convo ? null : channel, threads, work, threadSeen: (id) => readTo?.[id] })
       shown = new Map(view.items.map((e) => [e.id, e]))
       // (a line others joined, sameEvents, counts them; a usage line turns to "reset" once its window has; a canvas
       // someone drew on is changed in place, core/hub.js canvas)

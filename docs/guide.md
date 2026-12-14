@@ -193,7 +193,7 @@ Q is the queue in CLIque (CLI agent queue, CLI queue, CLIque) and the clique's o
 
   Every hand-off and reply shows up in the chat, with the agent's face beside it.
 - **Threads.** Each reply, and each hand-off an agent makes while working on your request, quotes the message it answers, with a bar in its sender's color. Click the quote to jump back. Your messages link forward too ("@iris replied"), so with several messages and several agents in flight you can always tell what answers what. Prompts you type straight into an agent's terminal show up in the chat too, tagged *in terminal*.
-- **Threads between agents.** What agents say to each other on the way (hand-offs, what they tell each other when they finish) goes in a thread under your message, so one request stays a few rows in the channel however many messages it takes. The channel shows one card for it, with who opened it with whom and its latest line: click it to read the whole thread. A question in a thread that nobody there answered comes out to you.
+- **Threads between agents.** What agents say to each other on the way (hand-offs, what they tell each other when they finish) goes in a thread under your message, so one request stays a few rows in the channel however many messages it takes. On desktop, the channel groups related threads into a work card. Open it to see the request and its latest update, then select a message to read the original thread. A question in a thread that nobody there answered comes out to you.
 - **Rich text.** Replies show Markdown: bold, italics, `code`, code blocks, lists, quotes, links and tables (links open in your browser). Wide tables scroll sideways. Long replies fold with a fade; click to unfold.
 - **Autopilot off** makes hand-offs between agents wait in the chat until you click **Send it** or **Drop**.
 - **Spend check-in.** With Autopilot on, agents can hand work to each other for hours. A check-in is a soft limit on that. It is off until you set it: **Settings** › **Spend check-in** has a row per provider, each in what its CLI reports. Claude: dollars, as Claude Code counts them at API rates (a bill with an API key, a yardstick on a subscription). Codex: tokens, cached reads included. Nothing is converted, and agents on different providers are never added together; a provider whose CLI reports neither (GLM) has no row. What's counted is one request: everything that followed from one message of yours, across that provider's agents it was handed on to. **When it's reached** is one of two things. **Ask me**: one card in **Needs You** says who has used how much since you last spoke, with **Keep going** and **Stop**. Until you answer, nothing new starts: hand-offs and questions to and from those agents wait in the chat (tagged *held for the check-in*), and a turn that is already running finishes, because CLIque can't stop a CLI in the middle of a tool call. **Keep going** delivers what waited and allows as much again. **Stop** drops it and interrupts the turns still running (as Esc in their terminals does). Sending those agents a message is the same as Keep going, and a message of yours is never held. **Just tell me**: one line in the chat and a notification each time, and nothing is held. Each computer counts its own agents and asks in its own chat. In config.json: `"checkIn": { "at": { "claude": 5, "codex": 5000000 }, "then": "tell" }`.
@@ -302,6 +302,16 @@ clique task decline <n> "why"   a task that isn't yours goes to the next owner b
 ### Reviewing changes after feedback
 
 Use **Mark viewed** on individual files. A changed patch loses its viewed mark. After sending feedback, **Since feedback** shows new or changed patches and files whose diff was incomplete. **All files** restores the full list. The desktop remembers patch fingerprints locally.
+
+## Work in the sidebar
+
+**Work** groups the current workspace’s tasks and team conversations by request. It uses the task and message links, so unrelated requests to the same agent stay separate. **Messages** brings back the channels and direct messages.
+
+- **Needs you** shows questions, permissions, stalled work and results awaiting review. Open a row to answer or review it. Opening a result keeps it in the list until you decide.
+- **In progress** shows work agents are doing now. **Up next** holds queued tasks and deferred reviews.
+- **Reviewed by you** shows tasks you accepted or merged and results you explicitly marked reviewed. **Closed** keeps other completed tasks separate.
+
+The conversation shows the latest four messages by default. **Show all** reveals the rest of the available messages. Select a message to open it in context. For a request without a ticket, **Track as task** links it to the Tasks board. **Mark reviewed** records your decision on this computer. A new reply brings the conversation back to your attention.
 
 ## Tasks: one conversation per task
 

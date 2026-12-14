@@ -23,6 +23,7 @@ const feed = mountFeed($('.feed'), {
   onLeave: () => composer.setTarget('auto'),
   onChannel: (id) => setChannel(id, { go: false }),
   onTicket: (key) => openTask(key),
+  work: { forThread: (id) => work.forThread(id), open: (key) => work.open(key) },
   onReply: (e) => composer.replyTo(e),
   onThread: (id, at) => openThread(id, at),
   onFound: () => closeSearch({ keep: true }),
@@ -92,7 +93,7 @@ function landed() {
   composer.focus()
 }
 function startTour() {
-  if (state?.workspace && !tour.isOn()) tour.start()
+  if (state?.workspace && !tour.isOn()) { work.messages(); tour.start() }
 }
 
 // Where you are: 'chat' (the channel open, see setChannel), 'dm' (the conversation the composer is aimed at), 'clique' (Team, the cards),
@@ -195,6 +196,8 @@ function showPlace(next) {
   $('.chat').classList.toggle('hidden', place !== 'chat' && place !== 'dm')
   $('.collection').classList.toggle('hidden', place !== 'clique')
   $('.tasks-view').classList.toggle('hidden', place !== 'tasks')
+  $('.work-view').classList.toggle('hidden', place !== 'work')
+  work.display(place === 'work')
   $('.terms-view').classList.toggle('hidden', place !== 'terminals' && !dock)
   $('.terms-view').classList.toggle('docked', dock)
   $('.stage').classList.toggle('docked', dock)
@@ -1606,6 +1609,7 @@ function workspaceChanged(next) {
   const first = shownWorkspace === null
   shownWorkspace = id
   if (first) return
+  if (place === 'work') place = 'chat'
   for (const t of terms.values()) dropTile(t)
   terms.clear()
   selected = null
@@ -1758,6 +1762,7 @@ function toggleFold(key) {
 const findBox = $('[data-find]')
 const sec = $('.dm-sec')
 function startFind() {
+  work.messages()
   sec.classList.add('finding')
   findBox.focus()
   findBox.select()
@@ -2117,10 +2122,31 @@ clique.onFocus(handleFocus)
 
 // ---- render ----------------------------------------------------------------
 
+const work = mountWork({
+  side: $('.side'), view: $('.work-view'), heads: $('.heads'),
+  show: () => goPlace('work'), chat: () => goPlace('chat'),
+  commands: () => operations.palette(), terminal: (name) => select(name),
+  create: () => { goPlace('tasks'); tasks.focus() },
+  openTask(t) {
+    goPlace('tasks')
+    tasks.open(t.key, { panel: Boolean(t.budgetHold || t.stalled || t.merge?.state === 'later' || mergePending(t)) })
+  },
+  refresh: () => feed.refresh(),
+  jump(line, reply) {
+    const ws = state.workspace?.id
+    setChannel(channelOf(line, channelsNow()))
+    requestAnimationFrame(() => {
+      if (ws !== state.workspace?.id || place !== 'chat') return
+      if (reply) composer.replyTo(line)
+      feed.jump(line.id)
+    })
+  },
+})
 const vibe = mountVibeDashboard()
 const ready = live((next) => {
   workspaceChanged(next)
   state = next
+  work.prepare(state)
   renderMentions(state)
   syncChannel()
   workspaces.render(state)

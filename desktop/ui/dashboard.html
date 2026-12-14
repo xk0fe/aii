@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="tasks.css">
   <link rel="stylesheet" href="pulls.css">
   <link rel="stylesheet" href="inbox.css">
+  <link rel="stylesheet" href="work.css">
   <link rel="stylesheet" href="usage.css">
   <link rel="stylesheet" href="memory.css">
   <link rel="stylesheet" href="skills.css">
@@ -837,6 +838,10 @@
         <button class="ws-switch" aria-haspopup="menu" aria-expanded="false"></button>
         <button class="icon" data-act="add" title="New agent (⌘N)" aria-label="New agent"></button>
       </div>
+      <div class="work-switch">
+        <button data-side="work">Work</button><button data-side="messages">Messages</button>
+        <button class="icon" data-work-search title="Search and run commands (⌘K)" aria-label="Search and run commands"></button>
+      </div>
       <div class="side-nav">
         <button class="nv nav-needs" disabled><span>Needs You</span><i class="need-badge"></i></button>
         <button class="nv" data-place="clique" title="Every agent as a card: turn them on and off, edit, compare (⌘2)"><span class="nv-icon"></span><span>Team</span><i class="nv-n"></i></button>
@@ -846,6 +851,8 @@
         <button class="nv" data-place="memory" title="What this workspace keeps for every conversation, and how its agents use it (⌘6)"><span class="nv-icon"></span><span>Memory</span><i class="nv-n"></i></button>
         <button class="nv" data-place="skills" title="Skills (⌘7)"><span class="nv-icon"></span><span>Skills</span><i class="nv-n"></i></button>
       </div>
+      <div class="work-list" aria-label="Workspace requests"></div>
+      <button class="work-new" data-work-new>＋ New task</button>
       <div class="side-sec chan-sec">
         <span class="sec-label">Channels</span>
         <button class="icon" data-act="new-channel" title="New channel" aria-label="New channel"></button>
@@ -883,6 +890,7 @@
         </div>
         <div class="collection hidden"></div>
         <div class="tasks-view hidden"></div>
+        <div class="work-view hidden" aria-label="Work details"></div>
         <div class="usage-view hidden" aria-label="Usage"></div>
         <div class="skills-view hidden" aria-label="Skills"></div>
         <div class="memory-view hidden" aria-label="Memory"></div>
@@ -1007,6 +1015,8 @@
   <script src="pulls.js"></script>
   <script src="commands.js"></script>
   <script src="inbox.js"></script>
+  <script src="work.js"></script>
+  <script src="work-view.js"></script>
   <script src="tasks.js"></script>
   <script src="review.js"></script>
   <script src="usage.js"></script>
