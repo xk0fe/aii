@@ -805,6 +805,7 @@ function drawSettings() {
       update,
     ]),
     group('Connections', [
+      stRow({ act: 'recap', icon: 'mark', name: 'While you were away' }),
       stRow({ act: 'computers', icon: 'computers', name: 'Computers', value: away ? `${away} offline` : c.links.length ? `${c.links.length + 1} linked` : 'Just this one' }),
       stRow({ act: 'setup', icon: 'terminal', name: 'Claude Code and Codex' }),
       clique.dev && stRow({ act: 'config', icon: 'braces', name: 'Open config.json', value: 'developer' }),
@@ -855,6 +856,7 @@ settingsDialog.addEventListener('click', (e) => {
   if (act === 'tools') openTools()
   if (act === 'notify') openNotify()
   if (act === 'scheduled') schedules.openList()
+  if (act === 'recap') { settingsDialog.close(); operations.recap() }
   if (act === 'computers') openComputers()
   if (act === 'setup') setup.open()
   if (act === 'accounts') accounts.open()
@@ -2160,6 +2162,7 @@ const ready = live((next) => {
   memory.render(state)
   skillPage.render(state)
   setup.render(state)
+  operations.render()
   vibe.render(state)
   drawNav()
   if (membersPop.matches(':popover-open')) drawMembers()

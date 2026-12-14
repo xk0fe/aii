@@ -17,6 +17,10 @@ The examples in this guide use a small made-up clique working on an online shop,
 - **Quitting doesn't stop the agents.** Their terminals live in a small process of their own, the terminal host, so an agent in the middle of a task carries on while CLIque is closed, crashes, or restarts after an update. Open CLIque again and it picks every agent up where it is, with one line in the chat saying so: a reply it finished meanwhile shows up threaded to what it answered, and its queue, its clones and its teammates' questions are still there. While CLIque is closed, agents can't reach each other (`clique send` and `clique ask` say CLIque is not running) and a permission prompt waits in the agent's terminal. **Quit** keeps them running; **Stop Agents and Quit** ends them.
 - Open **Settings** at the bottom of the sidebar. Under **Theme**, choose **Light**, **Dark** or **Auto** to follow your system. Terminals stay dark in every theme.
 
+### While you were away
+
+After 30 minutes away, a sidebar button opens a summary of tasks updated since your last visit, outstanding reviews and blocked work. Open the same view from **Settings** at any time. Without an absence to summarize it covers the last day.
+
 ### Keyboard shortcuts
 
 On Windows, ⌘ is Ctrl, and ⌥ and ⌃ are Alt: `⌥⇧Space` is Alt+Shift+Space, `⌘F` is Ctrl+F and `⌃1` is Alt+1.

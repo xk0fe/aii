@@ -779,6 +779,19 @@ function showDock() {
 // so an agent on another computer (iris@workstation) is handled there. What the UI does lands in the workspace on screen.
 const actions = {
   state: () => stateNow(),
+  overview: (since) => [...clique.hubs.values()].map((h) => ({
+    ws: h.ws, name: h.space.name,
+    agents: h.parked ? [] : [...h.agents.values()].filter((a) => !a.off).map((a) => ({
+      name: a.name, status: a.status, activity: a.activity, queue: a.inbox.length, since: a.since,
+      task: a.taskNow?.id, provider: h.providerOf(a)?.id, model: a.model, context: h.convos[a.name]?.context?.pct,
+      waiting: h.waitingOn(a).map((p) => p.name), files: [...h.holdsOf(a.name), ...[...h.leases].filter(([, lease]) => h.mine(lease, a.name)).map(([file]) => path.basename(file))],
+    })),
+    tasks: h.tickets.all.filter((t) => t.updated >= since || t.status === 'check' || t.stalled || t.budgetHold)
+      .sort((a,b) => b.updated - a.updated).slice(0, 100).map((t) => ({
+        id: t.id, title: t.short || t.title, status: t.status, owner: t.owner, updated: t.updated,
+        stalled: !!t.stalled, budgetHold: t.budgetHold, tokens: Object.values(t.time?.by ?? {}).reduce((n,x) => n + x.tokens, 0),
+      })),
+  })),
   setVibe: (patch) => setVibe(clique, patch),
   vibe: (ws, op, id, arg) => vibeAction(clique, ws, op, id, arg),
   // When CLIque may notify you (core/notify.js): notifications({ days, from, to }) is the schedule from the dashboard's
@@ -1290,6 +1303,10 @@ function wire() {
   // right now"). Anything else (a bug, a file system error) is logged with its stack too.
   ipcMain.handle('call', async (_e, name, ...args) => {
     try {
+      const desktopSetup = ['install','upgrade','import','quick','imported','scan','clear','versions','refreshModels']
+      if ((name === 'overview' || name === 'setup' && desktopSetup.includes(args[0])) && _e.sender !== dash?.webContents) {
+        throw new Error('Open the desktop dashboard to manage providers, projects or workspace activity.')
+      }
       if (!Object.hasOwn(actions, name)) {
         logLine('action', `a page asked for "${name}", which this CLIque doesn't have`)
         return { error: `${PRODUCT_NAME} can't do that right now. Quit ${PRODUCT_NAME} and open it again, then try once more.` }
