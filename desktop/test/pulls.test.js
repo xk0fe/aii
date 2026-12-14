@@ -423,6 +423,32 @@ for (const reason of ['network', 'review', 'checks', 'access', 'conflict', 'chan
   })
 }
 
+test('a branch update that never reached GitHub retries with the approved head and stops after three failures', async () => {
+  await on('refresh')
+  const f = hub.pulls.items.get(pick.key).forge
+  const heads = []
+  f.status = async () => ({ ...pull, behind: true, baseSha: 'base' })
+  f.update = async (p) => { heads.push(p.sha); throw new Error('HTTP 502') }
+  await on('merge')
+  for (let i = 0; i < 3; i++) await runQueued()
+  assert.deepEqual(heads, ['abc', 'abc', 'abc'])
+  assert.equal(hub.tickets.get(1).merge.reason, 'network')
+  assert.deepEqual(writes, [])
+})
+
+test('a lost update response followed by a different head needs a fresh review', async () => {
+  await on('refresh')
+  const f = hub.pulls.items.get(pick.key).forge
+  f.status = async () => ({ ...pull, behind: true, baseSha: 'base' })
+  f.update = async () => { throw new Error('ECONNRESET') }
+  await on('merge')
+  await runQueued()
+  f.status = async () => ({ ...pull, sha: 'unknown' })
+  await runQueued()
+  assert.equal(hub.tickets.get(1).merge.reason, 'changed')
+  assert.deepEqual(writes, [])
+})
+
 test('updating a behind branch only follows the expected merge commit and checks again', async () => {
   await on('refresh')
   const t = hub.tickets.get(1)
@@ -491,12 +517,69 @@ test('conflict waits through steering and a model-limit restart before checking 
     assert.deepEqual([cwd, head, base, pushed], [repo.cwd, 'abc', 'base', 'resolved'])
     return []
   }
-  a.serving = []
-  hub.changed()
+  hub.setStatus(a, 'idle')
   assert.ok(job.timer !== timeout)
   await runQueued()
   assert.equal(t.status, 'done')
   assert.deepEqual(writes, [[17, 'resolved']])
+})
+
+test('conflict follows a turn through a model reset even after its messages have been settled', async () => {
+  await on('refresh')
+  const t = hub.tickets.get(1)
+  t.fixer = 'ada'
+  const f = hub.pulls.items.get(pick.key).forge
+  f.status = async () => ({ ...pull, conflict: true })
+  await on('merge')
+  await runQueued()
+  const job = hub.pulls.merges.jobs.get(t.id)
+  const timeout = job.timer
+  const a = hub.agents.get('ada')
+  const first = hub.post({ kind: 'msg', from: 'you', to: 'ada', text: 'Also check the menu' })
+  const msg = a.inbox.shift()
+  a.serving = [first, msg]
+  a.current = first.id
+  hub.changed()
+  hub.waitForReset(a, 'opus', 'Opus', Date.now() + 60000)
+  assert.deepEqual(a.serving, [])
+  assert.deepEqual(a.carry.msgs, [])
+  assert.ok(job.timer === timeout, 'waiting for reset')
+  a.carry.until = Date.now() - 1
+  hub.continueTurn(a)
+  assert.equal(a.expect.id, first.id)
+  assert.ok(job.timer === timeout, 'waiting for pickup')
+  a.expect = null
+  hub.changed()
+  assert.ok(job.timer === timeout, 'resumed with no messages')
+  hub.setStatus(a, 'idle')
+  assert.ok(job.timer !== timeout, 'finished, despite the old current id')
+  await runQueued()
+  assert.equal(t.merge.reason, 'conflict')
+  assert.deepEqual(writes, [])
+})
+
+test('a limit prompt keeps the conflict open until the user chooses Leave it', async () => {
+  await on('refresh')
+  const t = hub.tickets.get(1)
+  t.fixer = 'ada'
+  hub.pulls.items.get(pick.key).forge.status = async () => ({ ...pull, conflict: true })
+  await on('merge')
+  await runQueued()
+  const job = hub.pulls.merges.jobs.get(t.id)
+  const timeout = job.timer
+  const a = hub.agents.get('ada')
+  const msg = a.inbox.shift()
+  a.serving = [msg]
+  a.current = msg.id
+  hub.stopAtLimit(a, { model: 'opus' }, 'Ran out of Opus')
+  assert.equal(a.status, 'waiting')
+  assert.ok(job.timer === timeout)
+  const [id, ask] = [...hub.asks].find(([, q]) => q.stuck === 'limit')
+  hub.answerStuck(id, ask, { answers: { [ask.entry.ask.questions[0].question]: 'Leave it' } })
+  assert.ok(job.timer !== timeout)
+  await runQueued()
+  assert.equal(t.merge.reason, 'conflict')
+  assert.deepEqual(writes, [])
 })
 
 test('successful check polls reset the network failure count', async () => {

@@ -215,8 +215,8 @@ export class MergeQueue {
       if (info.behind && !forge.lab) {
         if (job.updated || !info.baseSha) return this.fail(job, 'changed')
         this.progress(job, 'Updating the branch…')
-        job.updating = info.baseSha
         await forge.update(p)
+        job.updating = info.baseSha
         if (current()) this.schedule(job, 5000)
         return
       }
@@ -285,10 +285,21 @@ export class MergeQueue {
     await this.pulls.feedback(t, p, { to: owner }, note)
     if (this.jobs.get(t.id) !== job) return
     // Stay attached through queueing, pickup, and any permission prompts, including on a clone.
+    // waitForReset settles the messages but preserves the turn id through "continue".
+    // A batched turn's id can differ from the conflict message's own id.
+    const turns = new Set()
+    const pending = (msgs, turn) => {
+      const msg = msgs?.find((m) => m.ticket === t.id)
+      if (!msg) return false
+      turns.add(turn ?? msg.id)
+      return true
+    }
     const done = () => {
       for (const a of this.hub.agents.values()) {
-        const queues = [a.inbox, a.expect?.msgs, a.serving, a.carry?.msgs, a.steering?.msgs]
-        if (queues.some((msgs) => msgs?.some((m) => m.ticket === t.id))) return
+        if (pending(a.serving, a.current) || pending(a.expect?.msgs, a.expect?.id) ||
+            pending(a.carry?.msgs, a.carry?.id) || pending(a.inbox) || pending(a.steering?.msgs)) return
+        if (turns.has(a.carry?.id) || turns.has(a.expect?.id)) return
+        if (!a.expect && (a.status === 'working' || a.status === 'waiting') && turns.has(a.current)) return
       }
       job.detach()
       clearTimeout(job.timer)
@@ -296,7 +307,7 @@ export class MergeQueue {
     }
     job.detach = () => this.hub.off('change', done)
     this.hub.on('change', done)
-    job.timer = setTimeout(() => this.unresolved(job), 3600000)
+    job.timer = setTimeout(() => this.fail(job, 'timeout', 'Still waiting for conflict resolution after an hour. Check the request before trying again.'), 3600000)
     job.timer.unref()
     done()
   }
