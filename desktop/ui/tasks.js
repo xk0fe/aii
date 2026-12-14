@@ -96,6 +96,14 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
         <div class="tk-add" data-kind="task">
           <textarea rows="1" spellcheck="true" data-add></textarea>
           <div class="thumbs tk-add-shots hidden"></div>
+          <details class="tk-policy"><summary>Routing and budget</summary>
+            <label>Prefer <select name="route"><option value="">Automatic</option><option value="economy">Lower effort</option><option value="balanced">Balanced</option><option value="quality">Higher effort</option></select></label>
+            <small>Breaks ties between area matches. A named owner or triage agent takes priority.</small>
+            <label>Tokens <input name="tokens" type="number" min="1" max="1000000000" placeholder="Unlimited"></label>
+            <label>Agent minutes <input name="minutes" type="number" min="1" max="10080" placeholder="Unlimited"></label>
+            <label>Agents including lead <input name="agents" type="number" min="1" max="100" placeholder="Unlimited"></label>
+            <small>Pauses new assignments on this computer after usage is reported. Running turns can finish.</small>
+          </details>
           <div class="tk-add-foot">
             <button class="btn sm has-menu tk-kind" data-kind-pick title="Kind (click to change)" aria-haspopup="menu"></button>
             <span class="tk-to"></span>
@@ -337,6 +345,10 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
 
   const composer = $('.tk-add')
   const addPop = $('.tk-add-pop')
+  const policyBox = composer.querySelector('.tk-policy')
+  policyBox.addEventListener('toggle', () => {
+    if (composeAt && composer.parentElement === addPop) placeAddPop(composeFrom)
+  })
   const attach = mountAttach({
     zone: composer,
     field: add,
@@ -425,7 +437,11 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
     const start = composeAt === 'fixing'
     addGo.disabled = true
     try {
-      const out = (await clique.call('task', 'file', null, { text, images, kind: addKind, ...(owner && { owner }) })).trim()
+      const fields = [...policyBox.querySelectorAll('[name]')]
+      const policy = Object.fromEntries(fields.filter((el) => el.value).map((el) => [el.name,el.value]))
+      const out = (await clique.call('task', 'file', null, { text, images, kind: addKind, ...(owner && { owner }), ...(Object.keys(policy).length && { policy }) })).trim()
+      for (const el of fields) el.value = ''
+      policyBox.open = false
       const id = out.match(/#(\d+)/)?.[1] ?? null
       fresh = id
       add.value = ''
@@ -1700,7 +1716,12 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
     }
     morph(tp.querySelector('.tp-head'), `${KIND_ICON[t.kind]}<span class="tk-id">#${t.id}</span><span class="tp-status st-${t.status}">${STATUS_ICON[t.status]}${STATUS_LABEL[t.status]}</span>${t.dupOf ? `<span class="tp-status">same as #${t.dupOf}</span>` : ''}`)
     morph(tp.querySelector('.tp-props'), propsHTML(t))
-    morph(tp.querySelector('.tp-live-slot'), liveHTML(t))
+    const p = t.policy
+    const limits = p && [p.route, p.tokens && `${(t.spent?.tokens ?? 0).toLocaleString()} of ${p.tokens.toLocaleString()} tokens`,
+      p.minutes && `${Math.floor((t.time?.spans ?? []).reduce((n,x) => x.k === 'work' ? n+x.ms : n,0)/60000)} of ${p.minutes} agent minutes`,
+      p.agents && `Up to ${p.agents} agents`].filter(Boolean).join(' · ')
+    morph(tp.querySelector('.tp-live-slot'), liveHTML(t) + (limits ? `<div class="tk-policy"><b>${t.budgetHold ? 'Assignments paused' : 'Routing and budget'}</b><p>${esc(limits)}</p>
+      ${!t.home && t.status !== 'done' && (p.tokens || p.minutes || p.agents) ? `${t.budgetHold ? '<button data-tp="extend" class="btn">Extend budget</button>' : ''} <button data-tp="unlimit" class="btn">Remove limits</button>` : ''}</div>` : ''))
     const team = [...new Set([t.fixer, t.owner, ...(t.contributors ?? []), ...state.agents.filter((a) => String(a.onTask) === t.key).map((a) => a.cloneOf ?? a.name)].filter(Boolean))]
     const helpers = state.agents.filter((a) => a.on && !a.home && !a.cloneOf && !a.system && a.name !== (t.fixer ?? t.owner))
     const canHelp = !t.home && t.status !== 'done' && (t.owner || t.fixer) && helpers.length
@@ -1769,6 +1790,7 @@ function mountTasks(root, { headIn = root, onSkill, onQuestion, onCount, onAgent
     const op = e.target.closest('[data-tp]')?.dataset.tp
     if (!op) return
     if (op === 'close') return close()
+    if (op === 'extend' || op === 'unlimit') return call('extendBudget',t.key,op === 'unlimit' ? 'remove' : 'extend').catch(() => {})
     if (op === 'pull') {
       if (t.home || t.repoRef.closed) return t.repoRef.url && clique.call('openUrl', t.repoRef.url)
       return openPulls(t)
