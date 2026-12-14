@@ -34,6 +34,14 @@ export function limitsFrom(s, now = Date.now()) {
     if (pct === null || resets === null || resets * 1000 <= now) continue
     windows.push({ id, pct: clamp(pct), resetsAt: Math.round(resets * 1000) })
   }
+  // New Claude model-specific weekly windows use the same percentage/reset shape.
+  for (const [id, raw] of Object.entries(r)) {
+    if (!/^seven_day_[a-z0-9_]{1,50}$/i.test(id)) continue
+    const pct = real(raw?.used_percentage), reset = real(raw?.resets_at)
+    if (pct === null || !reset || reset * 1000 <= now) continue
+    const model = id.slice(10).replaceAll('_', ' ')
+    windows.push({ id, label: 'Weekly · ' + model[0].toUpperCase() + model.slice(1), pct: clamp(pct), resetsAt: Math.round(reset * 1000) })
+  }
   return windows.length ? windows : null
 }
 

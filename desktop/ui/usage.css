@@ -220,3 +220,30 @@ button.us-row .us-name, .us-row.key .us-name { display: flex; align-items: basel
 .us-key { flex: none; display: block; width: 10px; height: 3px; border-radius: 2px; }
 /* the header in a narrow window: its switch and its range stay whole, the line about them goes */
 @container (max-width: 1000px) { .page-head[data-for=usage] .ph-sub { display: none; } }
+
+.meter-nav, .meter-filters, .meter-switch, .meter-caption { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.meter-nav { border-bottom: 1px solid var(--line); padding: 8px var(--gx,24px); }
+.meter-switch { padding: 3px; gap: 2px; border-radius: 9px; background: var(--fill); }
+.meter-switch button, .meter-filters select, .tk-policy select { background: transparent; padding: 5px 10px; color: var(--fg2); border: none; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.meter-switch button:is([aria-pressed=true],:hover), .meter-filters select:hover { background: var(--fill-hover); color: var(--fg); }
+.meter-filters { flex: 1; }
+.meter-filters select { max-width: 190px; padding-left: 0; color: var(--fg); }
+.meter-group { font-size: 14px; margin-block: 4px; font-variant-numeric: tabular-nums; }
+.meter-group small, .meter-caption, .meter-cost small { color: var(--fg2); font-size: 12px; font-weight: 400; }
+.meter-caption { justify-content: space-between; }
+.meter-group h3, .meter-cost h3 { margin: 6px 0 10px; font-weight: 560; font-size: 15px; }
+.meter-group h3 small { margin-left: 8px; }
+.meter-group h2 { margin: 8px 0; font-weight: 530; font-size: 30px; }
+.meter-limit { display: grid; grid-template-columns: 150px 1fr; align-items: center; padding: 16px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; color: var(--fg2); font-size: 12px; }
+.meter-limit small { display: block; margin-bottom: 6px; color: var(--fg); font-size: 14px; }
+.meter-limit strong { color: var(--fg); font-size: 27px; font-weight: 540; }
+.meter-track { position: relative; height: 32px; background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--hue) 30%, transparent) 0px 1px, transparent 1px 5px); border-radius: 6px; overflow: hidden; }
+.meter-track i, .meter-track b { display: block; height: 100%; }
+.meter-track i { background: color-mix(in srgb,var(--hue) 55%,var(--surface)); border-radius: 5px; }
+.meter-track b { width: 2px; background: var(--fg); position: absolute; top: 0; box-shadow: 0 0 0 2px var(--surface); }
+.meter-track span { color: var(--fg); position: absolute; top: 50%; transform: translateY(-50%); right: 6px; background: color-mix(in srgb, var(--surface) 88%, transparent); padding: 3px 5px; border-radius: 5px; }
+.meter-cost { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit,minmax(260px,1fr)); }
+@container usage (width < 480px) { .meter-limit { grid-template-columns: 1fr; gap: 10px; } }
+.meter-cost .ops-row, .meter-group .ops-row { display:flex; gap:10px; padding:12px; color:inherit; text-align:left; border-top:1px solid var(--line); width:100%; }
+.meter-cost .ops-row > div, .meter-group .ops-row > div { flex:1; overflow-wrap:anywhere; }
+.meter-cost .ops-row:hover { background:var(--fill); }

@@ -368,6 +368,8 @@ Every agent shows how full its current conversation is: a little ring that fills
 
 A Claude Code agent's terminal footer shows its context too: `context 34% · 68k of 200k · 5 tasks in this conversation` (or `of 250k limit`). If you have a status line of your own in Claude Code's settings, it still shows. Codex agents are read from Codex's session log after each step.
 
+The **Usage** page offers **Cost**, **Tokens**, **Limits** and **Savings**. Cost uses available API list prices and excludes models without a known price. Limits shows remaining allowance, time until reset and a marker for an even pace. Filter by computer or provider. Shared plans can appear on multiple machines. Savings opens the controls for individual token savers.
+
 ### Usage limits
 
 On a Claude subscription, CLIque shows how much of the account's 5-hour and weekly limits is used: `5h 64% · week 38%` in the sidebar and the menu bar, next to the ring in each Claude agent's terminal header and sheet, and at the end of its terminal footer (`· 5h limit 64%`). The numbers turn pink and red like the ring, and hovering them says when each limit resets. Codex agents show their account's limits the same way (`week 5%`), and with both reporting, each says which account it is. Hovering a Codex number also says how many credits are left. Agents on one provider share its account, so the newest reading from any of them counts; a limit drops off once it resets, until the next reply reports the new one. GLM and local models don't report limits, so their agents show none.
