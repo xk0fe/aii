@@ -16,6 +16,19 @@ const METERS = {
   tokens: { unit: 'tokens', presets: [2e6, 5e6, 10e6, 25e6] },
 }
 
+// An Anthropic-compatible provider is scoped to its own child process. Never
+// forward a second credential or a cached plan's model overrides to its endpoint.
+function gateway(label, endpoint, key, models, useKey = false) {
+  const token = '${' + key + '}'
+  const env = {
+    ANTHROPIC_BASE_URL: endpoint, ANTHROPIC_API_KEY: useKey ? token : '',
+    ANTHROPIC_AUTH_TOKEN: useKey ? '' : token, CLAUDE_CODE_OAUTH_TOKEN: '',
+    ANTHROPIC_MODEL: models[0], CLAUDE_CODE_SUBAGENT_MODEL: models[0],
+  }
+  for (const alias of ['HAIKU', 'SONNET', 'OPUS']) env['ANTHROPIC_DEFAULT_' + alias + '_MODEL'] = models[0]
+  return { label, cli: 'claude', needs: [key], env, models, efforts: [] }
+}
+
 export const BUILT_IN = {
   claude: {
     label: 'Claude',
@@ -56,6 +69,10 @@ export const BUILT_IN = {
     models: [],
     efforts: [], // (a model's variants are opencode's to pick, in its terminal)
   },
+  deepseek: gateway('DeepSeek', 'https://api.deepseek.com/anthropic', 'DEEPSEEK_API_KEY', ['deepseek-flash', 'deepseek-v4-pro'], true),
+  minimax: gateway('MiniMax', 'https://api.minimax.io/anthropic', 'MINIMAX_API_KEY', ['MiniMax-M4']),
+  openrouter: gateway('OpenRouter', 'https://openrouter.ai/api', 'OPENROUTER_API_KEY', ['openrouter/auto', 'openrouter/pareto-code']),
+
   // Open-weight models on your machine through Ollama, driven by Codex.
   local: {
     label: 'Ollama',
@@ -71,7 +88,7 @@ export function providersFrom(config, discovered = {}) {
   const all = {}
   for (const [id, p] of Object.entries({ ...BUILT_IN, ...config.providers })) {
     const found = discovered[id] ?? {}
-    all[id] = { id, label: id, models: [], efforts: [], ...p, ...found, missing: (p.needs ?? []).filter((v) => !process.env[v]) }
+    all[id] = { id, label: id, models: [], efforts: [], ...p, ...found, missing: (p.needs ?? []).filter((v) => !process.env[v]?.trim()) }
   }
   return all
 }
@@ -173,13 +190,13 @@ export const PI_MODELS_MAX = 200
 // Claude and Codex always, and providers of your own (config.json "providers"). GLM, Ollama and Pi wait behind "Add
 // provider…" until you add one (config.json "addedProviders": ["glm"]); one an agent of yours already runs on (a shared
 // agent's, or a workspace's own) counts as added, so it stays where it was.
-export const OPTIONAL = ['glm', 'local', 'pi', 'opencode']
+export const OPTIONAL = ['glm', 'local', 'pi', 'opencode', 'deepseek', 'minimax', 'openrouter']
 
 const listOf = (v) => (Array.isArray(v) ? v : [])
 
 // The providers your agents run on, as config.json has them.
 export function providersInUse(config) {
-  const agents = [...listOf(config.agents), ...listOf(config.workspaces).flatMap((w) => listOf(w?.agents))]
+  const agents = [...listOf(config.agents), ...listOf(config.workspaces).flatMap((w) => [w?.system, ...listOf(w?.agents)])]
   return new Set(agents.map((a) => a?.provider).filter((id) => typeof id === 'string'))
 }
 
@@ -230,7 +247,7 @@ export async function checkProvider(id, { env = process.env, fetch = globalThis.
     const found = await opencode({ env })
     return { id, installed: Boolean(found), models: found?.models.length ?? 0 }
   }
-  if (id === 'glm') return { id, key: Boolean(env.ZAI_API_KEY) }
+  if (OPTIONAL.includes(id) && BUILT_IN[id].needs) return { id, key: BUILT_IN[id].needs.every((k) => Boolean(env[k]?.trim())) }
   // Pi: installed, and signed in to at least one provider (it lists a model only when it could run it)
   if (id === 'pi') {
     const found = await pi({ env })

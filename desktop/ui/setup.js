@@ -640,6 +640,10 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
   // ---- Add provider… ---------------------------------------------------------------------------------------------
 
   const PROVIDERS = [
+    ...[['deepseek', 'DeepSeek', 'DEEPSEEK_API_KEY'], ['minimax', 'MiniMax', 'MINIMAX_API_KEY'], ['openrouter', 'OpenRouter', 'OPENROUTER_API_KEY']].map(([id, name, key]) => ({
+      id, name, key, cli: 'claude', by: 'Through Claude Code · billed by ' + name,
+      needs: `Set ${key} in your environment. Prompts and agent context go to ${name}.${id === 'openrouter' ? ' Auto selects a model. Use a separate CLI profile if a cached Anthropic login conflicts.' : ''}`,
+    })),
     { id: 'glm', name: 'GLM', by: 'Z.ai’s models, through Claude Code', needs: 'Needs your Z.ai API key in your environment, as ZAI_API_KEY.', cli: 'claude' },
     { id: 'local', name: 'Ollama', by: 'Open models on this computer, through Codex', needs: 'Needs the Ollama app installed and running.', cli: 'codex' },
     // an agent CLI of its own, not models through one of the two (cli: null: it needs neither)
@@ -650,6 +654,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
   function providerLines(p) {
     const c = checks[p.id]
     const lines = []
+    if (c && p.key) lines.push([c.key, c.key ? 'Key found' : 'Key missing · check again after adding it'])
     if (c && p.id === 'glm') {
       lines.push(c.key ? [true, 'Your key is set.'] : [false, ON_WINDOWS ? `No key yet. Add ZAI_API_KEY to your environment variables in Windows settings, then quit ${PRODUCT_NAME} and open it again.` : 'No key yet. Add ZAI_API_KEY to your shell profile, then check again.'])
     }
@@ -664,7 +669,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
         ? [false, 'opencode isn’t installed here, or isn’t on your PATH.', 'https://opencode.ai', 'Get opencode']
         : [true, `opencode is here, with ${c.models} model${c.models === 1 ? '' : 's'} it can run.`])
     }
-    if (p.cli && status()?.checked && !ready(p.cli)) lines.push([false, `It runs through ${p.cli === 'claude' ? 'Claude Code' : 'Codex'}, which isn’t ready on this computer yet.`])
+    if (p.cli && status()?.checked && !ready(p.cli) && !((p.key || p.id === 'glm') && rowOf('claude')?.state === 'signin')) lines.push([false, `It runs through ${p.cli === 'claude' ? 'Claude Code' : 'Codex'}, which isn’t ready on this computer yet.`])
     if (!c) lines.push([null, 'Checking…'])
     return lines
       .map(([ok, text, url, label]) => `<div class="su-check ${ok === true ? 'ok' : ok === false ? 'no' : ''}"><i></i><span>${esc(text)}${url ? ` <button type="button" class="su-link" data-url="${esc(url)}">${esc(label)}</button>` : ''}</span></div>`)
@@ -675,7 +680,7 @@ function mountSetup({ onAdd = () => {}, onWorkspace = () => {}, onComputers = ()
     if (!sheet.open) return
     const providers = state?.providers ?? {}
     morph(sheet, `<h2 class="sheet-title">Add a provider</h2>
-      <p class="lead">Claude Code and Codex are always in the model menu. These add other models run through them, and two more agent CLIs, both open source.</p>
+      <p class="lead">Add a provider to the model menu. Pi and OpenCode also offer connected models such as Gemini and GitHub Copilot.</p>
       <div class="sheet-body"><div class="group-list su-plist">${PROVIDERS.map((p) => {
         const { added, optional } = providers[p.id] ?? {}
         // one of your own in config.json's providers stays: only what Add put there can be removed

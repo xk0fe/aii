@@ -83,6 +83,18 @@ A skill is a folder with a `SKILL.md` in it: instructions for one kind of work (
 
 Skills are instructions an agent follows and scripts it may run, so add one as you'd install a program: read it first. In `config.json` an agent's are `"skills": ["brand-guide", "figma-handoff"]`.
 
+## More model providers
+
+Open **Add a provider** from the model picker. The DeepSeek, MiniMax and OpenRouter presets use your installed Claude Code CLI. Each preset sends prompts and project context to the service you select. Usage is billed by that service.
+
+| Provider | Environment variable |
+|---|---|
+| DeepSeek | `DEEPSEEK_API_KEY` |
+| MiniMax | `MINIMAX_API_KEY` |
+| OpenRouter | `OPENROUTER_API_KEY` |
+
+Set the key outside the app, click **Check again**, and select the preset and model for an agent. A detected key confirms the variable is present. The provider validates it on the first request.
+
 ## Pi: an open-source agent CLI
 
 [pi](https://github.com/earendil-works/pi) is an open-source coding agent (MIT) that runs on the models of every provider you sign it in to: Anthropic, OpenAI, Google, Z.ai, OpenRouter, a local Ollama or llama.cpp, and more. In CLIque it's a third agent CLI beside Claude Code and Codex, and a pi agent is one of the clique like any other.
