@@ -2160,6 +2160,7 @@ const ready = live((next) => {
   memory.render(state)
   skillPage.render(state)
   setup.render(state)
+  operations.render()
   vibe.render(state)
   drawNav()
   if (membersPop.matches(':popover-open')) drawMembers()

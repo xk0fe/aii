@@ -33,6 +33,10 @@ On Windows, ⌘ is Ctrl, and ⌥ and ⌃ are Alt: `⌥⇧Space` is Alt+Shift+Spa
 | `⌘S` / `Esc` | Save / close an agent's sheet |
 | `⌘A` | Pick every task shown on the board |
 
+### Live activity
+
+Choose **Live activity** at the foot of the sidebar. The list refreshes while open. An agent’s row shows its workspace, model, current task, queue, waits and files it holds. Select a row to open that conversation.
+
 ## Three views
 
 - **Menu bar** (on Windows, CLIque's icon in the taskbar): the clique, grouped by computer, one line per agent with its creature, its name and what it's doing. YOLO and Fast show as small marks when they're on; hover a row for the YOLO, Fast and power switches. Agents that are off fold into one line ("3 off"). It scrolls once the clique is taller than the screen allows. Autopilot sits under the clique.
